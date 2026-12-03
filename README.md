@@ -119,7 +119,7 @@ flowchart LR
 │   └── check-secrets.mjs     # Falla si hay claves privadas versionadas
 ├── supabase/
 │   ├── schema.sql            # Esquema completo (base nueva)
-│   └── migrations/           # 001 … 012, idempotentes
+│   └── migrations/           # 001 … 022, idempotentes (reversas en down/)
 ├── src/
 │   ├── _headers              # CSP, HSTS y cache de Cloudflare
 │   ├── robots.txt
@@ -287,8 +287,10 @@ recuperación. Fatiga alta o molestias declaradas frenan las subidas.
 - Cada persona tiene su cuenta: perfil, cuestionario, rutinas, configuración de máquinas, historial,
   informes, metas y mediciones. RLS impide leer o escribir datos ajenos (probado).
 - `partner_links`: vínculo opcional por correo, que la otra persona debe aceptar.
-- `share_routine_with_partner`: la otra persona recibe una **copia inactiva** sin cargas; cada quien la edita
-  y progresa con su historial.
+- `share_routine_with_partner`: ya no escribe en la cuenta de la otra persona; crea una **oferta**
+  (`routine_share_offers`, sin cargas) y devuelve su id, igual con o sin lesiones de la otra persona.
+  `accept_routine_share` crea una **copia inactiva** a su nombre solo con los ejercicios no bloqueados para ella
+  (y lista lo omitido por código); `decline_routine_share` la rechaza. Cada quien edita y progresa con su historial.
 - `partner_weekly_summary`: solo conteos (sesiones, minutos, series por grupo) y solo si la otra persona
   activó compartir. Nunca pesos, repeticiones ni datos de salud, y nada de esto alimenta recomendaciones.
 
@@ -296,8 +298,28 @@ recuperación. Fatiga alta o molestias declaradas frenan las subidas.
 
 - `export_my_data()` (JSON completo) y CSV con una fila por serie; `import_my_workouts()` importa con
   `client_id` (no duplica) y rechaza completos los entrenamientos inválidos, informando el motivo.
-- `audit_log`: cada `UPDATE`/`DELETE` de series, entrenamientos, mediciones, configuración, metas y perfil
-  guarda el valor anterior y el nuevo. Solo lectura para su dueño.
+- `audit_log`: cada `UPDATE`/`DELETE` deja una entrada (operación, tabla, fila, fecha y quién). Qué
+  guarda de los valores:
+  - `health_profiles`, `injury_records`, `body_metrics`, `body_measurements` y `profiles`: **ningún
+    valor**, solo los nombres de las columnas cambiadas (`old_data = {"redacted": true, "changed_columns": […]}`).
+  - `set_logs`, `workout_logs` y `fitness_goals`: valor anterior y nuevo **salvo** las columnas sensibles,
+    que se quitan y solo se nombran en `old_data.redacted_columns`: `bodyweight_kg` y `note` (series);
+    `readiness`, `fatigue`, `discomfort_areas`, `discomfort_note` y `notes` (entrenamientos);
+    `start_value` y `target_value` (metas, de cualquier tipo).
+  - `exercise_load_settings` y `load_recommendations`: valor anterior y nuevo.
+
+  Solo lectura para su dueño; nadie lo escribe por la API (solo el disparador). Al borrar la cuenta se
+  borra su historial (clave foránea con cascada). Ver [Retención del historial](#retención-del-historial).
+- `save_onboarding(p_health jsonb, p_injuries jsonb default null)`: guarda el cuestionario de salud y las
+  lesiones en **una sola transacción** (o todo o nada), SECURITY INVOKER, con dueño `auth.uid()` (un
+  `user_id` en el payload se ignora).
+  - `p_health`: columnas de `health_profiles`; las claves ausentes no se modifican; `consent_at` lo fija
+    el servidor.
+  - `p_injuries`: `null` u omitido **no toca** las lesiones; una lista (aunque esté vacía) **reemplaza**
+    la lista completa (máx. 30; `year` entre 1950 y el año actual o `null`; `description` ≤ 300).
+    La app envía siempre la lista.
+  - Errores: `42501` sin sesión; `22023` tipos, tamaños o años no válidos; `22P02` número mal formado;
+    `23514` valores fuera de los permitidos; `23503` zona corporal inexistente.
 - `log_workout` es idempotente por `client_id` (los reintentos sin conexión no duplican) y rechaza unidades
   desconocidas, ejercicios inexistentes y fechas futuras.
 - `scripts/backup.sh`: respaldo con `pg_dump` (carpeta `backups/`, ignorada por git, permisos 600).
@@ -336,12 +358,12 @@ SUPABASE_URL=http://127.0.0.1:54421 SUPABASE_SERVICE_ROLE_KEY=<service_role loca
   node scripts/import-exercises.mjs
 ```
 
-Después aplica las migraciones nuevas (el esquema base llega hasta la 012):
+`schema.sql` ya incluye la estructura hasta la migración 019. Después de importar los ejercicios, carga los
+datos del catálogo avanzado (migración 014, generada por `scripts/build-catalog-sql.mjs`):
 
 ```bash
-for f in supabase/migrations/01[3-8]_*.sql; do
-  docker exec -i supabase_db_dinovance-gym psql -U postgres -v ON_ERROR_STOP=1 --single-transaction < "$f"
-done
+docker exec -i supabase_db_dinovance-gym psql -U postgres -v ON_ERROR_STOP=1 --single-transaction \
+  < supabase/migrations/014_catalog_seed.sql
 ```
 
 La clave local la muestra `npx supabase status`. El script carga
@@ -376,13 +398,55 @@ SUPABASE_DB_URL="postgresql://..." scripts/migrate.sh             # aplica las p
 | `016` | `load_recommendations`, `weekly_reports`, `fitness_goals`, `body_measurements`; RIR, tempo, justificación y objetivo en rutinas |
 | `017` | Vínculo de pareja y sus funciones |
 | `018` | `audit_log`, `export_my_data`, `import_my_workouts` |
+| `020` | Núcleo de seguridad: `safety_rules`, `exercise_block_reasons` y comprobación en `insert_routine_exercise` (`save_routine`, `replace_day_exercises`) y `swap_exercise` |
+| `021` | Endurecimiento: trigger en `routine_exercises` que valida contra el dueño de la rutina y compartir rutina mediante ofertas (`routine_share_offers`, `accept_routine_share`, `decline_routine_share`) |
+| `019` | Saneamiento (Etapa 0): privilegios mínimos de `anon`/`authenticated`, `audit_log` sin valores sensibles y con borrado al eliminar la cuenta, `purge_audit_log`, `log_workout` idempotente ante envíos simultáneos, pareja sin enumeración de correos, `save_onboarding` |
 
-Las migraciones 013 a 018 tienen reversa en `supabase/migrations/down/` y se pueden revertir con
+Las migraciones 013 y 015 a 021 tienen reversa en `supabase/migrations/down/` y se pueden revertir con
 `scripts/migrate-down.sh NNN` (haz antes un respaldo con `scripts/backup.sh`). La reversa conserva el
-historial de entrenamientos; solo se pierde lo que agregan esas migraciones.
+historial de entrenamientos; solo se pierde lo que agregan esas migraciones. La reversa de la 019 no
+devuelve los valores anonimizados de `audit_log`, ni vuelve a copiar valores sensibles en el historial,
+ni devuelve los privilegios retirados.
+
+Privilegios por defecto (019): las funciones que cree `postgres` en cualquier esquema ya no son
+ejecutables por `PUBLIC`. En `public`, `authenticated` recibe `EXECUTE` por el privilegio por defecto del
+esquema; en otros esquemas (incluidos `extensions` y los temporales) hace falta un `grant` explícito.
+Aun así, cada función nueva lleva su `revoke ... from public, anon` y `grant ... to authenticated`.
+
+### Retención del historial
+
+- Anonimización: la migración 019 reemplazó en las filas que ya existían los valores de las columnas
+  sensibles descritas arriba (también en filas sin dueño), con `UPDATE` y sin borrar entradas. No se
+  puede deshacer, y la reversa de la 019 conserva la ocultación (no vuelve al `audit_row` de la 018).
+- `audit_log` conserva las correcciones y borrados para poder reconstruir qué se registró. Política
+  propuesta: **13 meses**. La purga no está programada: la ejecuta a mano quien administra la base (nunca
+  la app; `authenticated` no tiene permiso):
+
+  ```sql
+  select public.purge_audit_log();                     -- borra lo anterior a 13 meses
+  select public.purge_audit_log(interval '24 months'); -- otro plazo (mínimo 30 días)
+  ```
+
+- En el teléfono, los entrenamientos que el servidor rechazó se conservan **30 días** desde el rechazo
+  (`rejected_at`; caducan a las 30 × 24 h exactas) y después se borran de `localStorage`, también los
+  de otras personas que usaron el mismo teléfono (al arrancar la app). El borrador del cuestionario no
+  guarda la nota médica ni la descripción libre de las lesiones.
+- Al borrar una cuenta, su historial se borra por la clave foránea `audit_log_owner_fkey` (`on delete
+  cascade`). Se creó `NOT VALID` para no fallar con filas antiguas de cuentas ya borradas. Para revisarlas
+  y, si el propietario lo decide, borrarlas y validar la restricción:
+
+  ```sql
+  select count(*) from public.audit_log a
+  where a.owner_id is not null and not exists (select 1 from auth.users u where u.id = a.owner_id);
+  -- delete from public.audit_log a where … (mismo filtro);
+  -- alter table public.audit_log validate constraint audit_log_owner_fkey;
+  ```
 
 Modelo de seguridad de datos: cada tabla de usuario tiene una política `propio` (`user_id = auth.uid()`),
-los catálogos son de solo lectura y las funciones RPC son `SECURITY INVOKER` con `search_path` fijo.
+los catálogos son de solo lectura y las funciones RPC son `SECURITY INVOKER` con `search_path` fijo, salvo
+funciones `SECURITY DEFINER` (pareja y ofertas de rutinas, auditoría, alta de usuario y validación de seguridad), todas con `search_path` vacío, `auth.uid()`
+comprobado y privilegios restringidos. `anon` no tiene
+ningún privilegio en `public`.
 
 ## Calidad y pruebas
 
@@ -394,7 +458,7 @@ los catálogos son de solo lectura y las funciones RPC son `SECURITY INVOKER` co
 | `npm run test:unit` | Pruebas unitarias (Vitest): generador, cargas, marcas, equipo |
 | `npx playwright test` | Pruebas e2e (Chrome instalado) |
 | `node scripts/check-secrets.mjs` | Busca claves privadas en archivos versionados |
-| `scripts/test-db.sh` | Pruebas de integración de la base sobre una copia desechable: migraciones dos veces, RLS entre dos personas, unidades, idempotencia, pareja, auditoría, importación y reversas |
+| `scripts/test-db.sh` | Pruebas de la base sobre una copia desechable: todas las migraciones posteriores a la 012 dos veces, `supabase/tests/*.sql` (integración, aislamiento y seguridad), todas las reversas y otra vez las pruebas. Muestra la salida completa de cada fallo y no se detiene en el primero |
 
 Pruebas unitarias actuales: 109 (generador, aductores, progresión con escenarios reales, informe semanal,
 cargas, CSV/JSON). La auditoría anterior cubrió: 64 pruebas unitarias, e2e, 28 flujos funcionales en navegador,
@@ -432,15 +496,26 @@ npx ng build
 npx wrangler deploy
 ```
 
+Guía paso a paso para desplegar, verificar y revertir: [docs/DEPLOY.md](docs/DEPLOY.md).
+
 Las migraciones se aplican en el paso previo al despliegue. Para volver atrás el código:
-`npx wrangler rollback` (las migraciones no se revierten: solo agregan estructura).
+`npx wrangler rollback` (las migraciones solo agregan estructura; sus reversas están en `supabase/migrations/down/` y se aplican con `scripts/migrate-down.sh NNN`, de la más reciente a la más antigua. Ojo: la 019 no deshace la anonimización de `audit_log`, la 021 pierde las ofertas de rutina y la 022 elimina los datos adaptativos. Haz un respaldo antes; ver [docs/DEPLOY.md](docs/DEPLOY.md)).
 
 ## Seguridad
 
 - **RLS** en todas las tablas de usuario; catálogos de solo lectura. Un índice único garantiza una sola
   rutina activa por usuario.
 - **RPC `SECURITY INVOKER`** (`save_routine`, `replace_day_exercises`…): validan pertenencia, límites y
-  rangos; operaciones atómicas.
+  rangos; operaciones atómicas. Las excepciones son funciones `SECURITY DEFINER` (pareja y ofertas de rutinas, auditoría, alta de
+  usuario y validación de seguridad), con `search_path` vacío y privilegios restringidos.
+- **Validación de seguridad compartida (cliente + base de datos):** las contraindicaciones (lesiones activas,
+  embarazo, posparto, condición médica, 60+ años) tienen una fuente única,
+  `src/app/core/safety/contraindications.ts`. La usan el generador, el creador manual (`validatePlan`) y la
+  base: `scripts/build-safety-sql.mjs` las vuelca a `public.safety_rules` y `public.exercise_block_reasons`
+  rechaza el guardado (`CONTRA_LESION: …`) en `save_routine`, `replace_day_exercises` y `swap_exercise`.
+  `node scripts/build-safety-sql.mjs --check` falla si el SQL no coincide con el TS.
+  Un trigger en `routine_exercises` (migración 021) repite la validación contra el DUEÑO de la rutina en cualquier
+  INSERT/UPDATE de `exercise_id`, también los directos, por lo que no se puede evadir sin pasar por las RPC.
 - **Validación en capas:** restricciones `CHECK` en la base de datos y saneamiento en el cliente (marcas,
   frecuencias, rangos).
 - **Cabeceras** (`src/_headers`): CSP estricta (`script-src 'self'`, `object-src 'none'`,
@@ -479,7 +554,7 @@ público).
 - Con el maniquí de frente, las pantorrillas se eligen desde la vista de espalda o la lista de zonas.
 - Las fichas «sirve para / a favor / ojo» son resúmenes por patrón de movimiento, no por ejercicio.
 - Los estándares de fuerza por peso corporal son referencias prácticas (Rippetoe), no un diagnóstico.
-- El migrador es propio y mínimo (sin migraciones de reversa): las migraciones solo agregan estructura.
+- El migrador es propio y mínimo: las migraciones solo agregan estructura y las reversas existen en `supabase/migrations/down/` (se aplican con `scripts/migrate-down.sh`).
 - La velocidad de barra (VBT) no se mide: requiere un sensor.
 - 102 ejercicios tienen ficha verificada; el resto (≈780) conserva los músculos del dataset y su patrón está
   deducido del nombre o pendiente. La interfaz lo indica en cada ficha.

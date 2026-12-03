@@ -42,6 +42,31 @@
       </ion-card-content>
     </ion-card>
 
+    <!-- Estado de envío: discreto, debajo de la acción principal -->
+    <div role="status">
+      @if (pendingText(); as p) {
+        <div class="notice">
+          <ion-icon name="cloud-upload-outline" aria-hidden="true"></ion-icon>
+          <p>
+            <strong>{{ p.title }}</strong> {{ p.body }}
+          </p>
+        </div>
+      }
+    </div>
+    @if (rejectedText(); as r) {
+      <div class="notice warn" role="alert">
+        <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
+        <div>
+          <p>
+            <strong>{{ r.title }}</strong> {{ r.body }}
+          </p>
+          <ion-button fill="outline" color="danger" [disabled]="discarding()" (click)="discardRejected()">
+            Descartar…
+          </ion-button>
+        </div>
+      </div>
+    }
+
     @if (summary(); as s) {
       <ion-card>
         <ion-card-header>

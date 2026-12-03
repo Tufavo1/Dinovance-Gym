@@ -1,18 +1,14 @@
 import type { Exercise } from '../models';
 import { adviseLoad, loadModeOf, type LoadAthlete, type LoadMode } from '../training/load-advisor';
 import { DEFAULT_LOAD_SETTINGS, formatLoad, incrementFor, type LoadKind, type LoadSettings } from './load-units';
-import {
-  recommendProgression,
-  type ExerciseSession,
-  type ProgressionAdvice,
-  type ProgressionTarget,
-} from './progression';
+import { adviceFromEngine, engineLevel, type PlanLike } from '../engine/advice';
+import type { ExerciseSession, ProgressionAdvice, ProgressionTarget } from './progression';
 
 /**
  * Qué carga proponer al empezar un ejercicio en el entrenamiento guiado.
  *
  * Orden de las fuentes (de más a menos fiable). Solo las dos primeras rellenan el campo de carga:
- *  1. Registros reales de la persona en este ejercicio -> progresión por reglas.
+ *  1. Registros reales de la persona en este ejercicio -> motor adaptativo (`engine/advice.ts`).
  *  2. Carga inicial que la persona configuró para su máquina.
  *  3. Marca de fuerza que la persona declaró en su perfil -> estimación, avisando que lo es.
  *  4. Nada propio: el campo queda vacío. Como ayuda se muestra una referencia orientativa por
@@ -57,7 +53,15 @@ export function adviseSession(
   athlete: LoadAthlete,
   sessions: ExerciseSession[],
   userSettings: LoadSettings | null,
-  opts: { timed?: boolean; assisted?: boolean; rejectedLoad?: number | null } = {},
+  opts: {
+    timed?: boolean;
+    assisted?: boolean;
+    rejectedLoad?: number | null;
+    /** Plan del motor para este ejercicio (con la semana del mesociclo). Sin él se usan solo las decisiones. */
+    planned?: PlanLike | null;
+    /** Áreas corporales que trabaja el ejercicio (regla de dolor). */
+    exerciseAreas?: readonly string[];
+  } = {},
 ): SessionAdvice {
   const mode = loadModeOf(ex, !!opts.timed, !!opts.assisted);
   const settings = userSettings ?? defaultSettingsFor(ex, mode);
@@ -79,7 +83,19 @@ export function adviseSession(
     };
   }
 
-  const progression = recommendProgression({ target, settings, isolation, sessions });
+  const progression = adviceFromEngine(
+    {
+      exerciseId: ex.id,
+      sessions,
+      target,
+      settings,
+      isolation,
+      level: engineLevel(athlete.rank),
+      cautious: athlete.cautious,
+      exerciseAreas: opts.exerciseAreas,
+    },
+    opts.planned ?? null,
+  );
   if (progression.action !== 'sin_datos') {
     // La persona rechazó este cambio de carga: se respeta y se mantiene la carga actual.
     const rejected =
@@ -128,7 +144,7 @@ export function adviseSession(
     settings.unit === 'kg' &&
     (settings.kind === 'total' || settings.kind === 'por_lado' || settings.kind === 'asistido')
   ) {
-    const legacy = adviseLoad(ex, { reps_min: target.repsMin, reps_max: target.repsMax }, athlete, [], opts);
+    const legacy = adviseLoad(ex, { reps_min: target.repsMin, reps_max: target.repsMax }, athlete, opts);
     if (legacy.kg !== null && legacy.basis === 'marca') {
       return {
         ...base,

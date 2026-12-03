@@ -1,4 +1,5 @@
 import type { HealthProfile } from '../models';
+import { repsRest, type ExerciseRole } from '../prescription/set-plan';
 
 /**
  * Reglas de programación basadas en evidencia. Cada número viene de un meta-análisis o de los
@@ -90,6 +91,24 @@ export function programmeFor(i: ProgrammeInput): Programme {
   return { approach, weeklySets, maxSetsPerExercise, rir, maxDays, maxExercises, mesocycleWeeks };
 }
 
+/**
+ * Rango semanal de series fraccionales por grupo grande (R-02): principiante 6-10, intermedio 10-16,
+ * avanzado 12-20. Con cautela o recuperación insuficiente se apunta al extremo bajo.
+ * Fuente única: la usan el generador y el creador manual.
+ */
+export function bigGroupRange(o: {
+  rank: number;
+  beginner: boolean;
+  cautious: boolean;
+  poorSleep: boolean;
+  goal?: string;
+}): [number, number] {
+  // Resistencia: el volumen de fuerza no es el objetivo (4-12 series por grupo).
+  if (o.goal === 'resistencia') return [4, 12];
+  const [lo, hi]: [number, number] = o.beginner ? [6, 10] : o.rank >= 2 ? [12, 20] : [10, 16];
+  return o.cautious || o.poorSleep ? [lo, lo + Math.floor((hi - lo) / 2)] : [lo, hi];
+}
+
 /** Rango de series semanales útiles por músculo (orientativo: Israetel MEV a MAV; Schoenfeld 2017). */
 const BASE_RANGE: Record<string, [number, number]> = {
   chest: [8, 16],
@@ -141,7 +160,7 @@ export function proteinTarget(weightKg: number | null, nutrition: string | null 
 export const LENGTHENED_BIAS =
   /overhead.*(tricep|extension)|incline.*curl|seated leg curl|romanian|stiff|preacher|fly|flye|butterfly|crossover|pulldown|pullover|hack squat|leg press|split squat|lunge|full squat|front squat|hip thrust|glute bridge/i;
 
-/** Series, reps y descanso base según tipo de ejercicio y objetivo (Schoenfeld 2016, 2017, 2021). */
+/** Series, reps y descanso base según el rol del ejercicio y el objetivo (Schoenfeld 2016, 2017, 2021). */
 export interface Scheme {
   sets: number;
   reps_min: number;
@@ -149,44 +168,28 @@ export interface Scheme {
   rest_seconds: number;
 }
 
+/**
+ * Las series salen del programa (enfoque y máximo por ejercicio); las repeticiones y el descanso
+ * salen de la tabla única `prescription/set-plan.ts` (`repsRest`).
+ */
 export function scheme(opts: {
-  compound: boolean;
+  role: ExerciseRole;
   goal: string;
   styles: string[];
   programme: Programme;
   beginner: boolean;
   rank: number;
+  calves?: boolean;
 }): Scheme {
-  const { compound, goal, styles, programme, beginner } = opts;
+  const { role, goal, styles, programme, beginner } = opts;
+  const compound = role === 'compuesto_principal' || role === 'compuesto_secundario';
   const strength = styles.includes('fuerza') || goal === 'fuerza';
   const cap = programme.maxSetsPerExercise;
   const baseSets = programme.approach === 'alta_intensidad' ? 2 : programme.approach === 'alto_volumen' ? 4 : 3;
-  const sets = Math.min(cap, baseSets);
-  let s: Scheme;
-
-  if (strength) {
-    // Fuerza: cargas altas y descansos largos (ACSM 2009; Schoenfeld 2021).
-    s = compound
-      ? {
-          sets: Math.min(cap, programme.approach === 'alta_intensidad' ? 2 : 4),
-          reps_min: beginner ? 6 : 3,
-          reps_max: beginner ? 8 : 6,
-          rest_seconds: 180,
-        }
-      : { sets: Math.min(cap, 3), reps_min: 8, reps_max: 12, rest_seconds: 90 };
-  } else if (programme.approach === 'alta_intensidad') {
-    s = compound
-      ? { sets, reps_min: 6, reps_max: 10, rest_seconds: 150 }
-      : { sets, reps_min: 8, reps_max: 12, rest_seconds: 120 };
-  } else if (compound) {
-    // Compuestos: carga moderada-alta y 2 a 3 min de descanso (Schoenfeld 2016).
-    s = { sets, reps_min: 6, reps_max: 10, rest_seconds: beginner ? 120 : 150 };
-  } else {
-    // Aislados y máquinas: rango más alto, menos fatiga sistémica (Schoenfeld 2017 JSCR).
-    s = { sets, reps_min: 10, reps_max: 15, rest_seconds: 75 };
-  }
-  // Principiantes: técnica primero (ACSM 2009: 8 a 12 reps para empezar).
-  if (beginner && !strength)
-    s = { ...s, reps_min: 8, reps_max: Math.max(s.reps_max, 12), rest_seconds: Math.max(s.rest_seconds, 90) };
-  return s;
+  let sets = Math.min(cap, baseSets);
+  // Fuerza: más series en básicos (4) y menos en accesorios (3), con el tope del programa.
+  if (strength) sets = compound ? Math.min(cap, programme.approach === 'alta_intensidad' ? 2 : 4) : Math.min(cap, 3);
+  const kind = strength ? 'fuerza' : goal === 'resistencia' ? 'resistencia' : 'hipertrofia';
+  const { reps, rest } = repsRest(role, kind, beginner, opts.calves);
+  return { sets, reps_min: reps[0], reps_max: reps[1], rest_seconds: rest };
 }

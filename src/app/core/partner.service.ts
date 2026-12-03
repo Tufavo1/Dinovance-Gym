@@ -4,7 +4,9 @@ import { SupabaseService } from './supabase.service';
 
 export interface PartnerLink {
   link_id: string;
-  partner_user_id: string;
+  /** null mientras la invitación que YO envié está pendiente (no se revela quién es hasta que acepte). */
+  partner_user_id: string | null;
+  /** Mientras la invitación que envié está pendiente: 'Invitación pendiente'. */
   partner_name: string;
   status: 'pendiente' | 'aceptada';
   i_invited: boolean;
@@ -20,9 +22,33 @@ export interface PartnerSummary {
   muscle_sets?: Record<string, number>;
 }
 
+export interface ShareOffer {
+  id: string;
+  from_user: string;
+  to_user: string;
+  routine_name: string;
+  status: 'pendiente' | 'aceptada' | 'rechazada';
+  created_at: string;
+  decided_at: string | null;
+  accepted_routine_id: string | null;
+}
+
+export interface ShareOffers {
+  /** Ofertas pendientes dirigidas a mí. */
+  received: ShareOffer[];
+  /** Ofertas que envié (cualquier estado). */
+  sent: ShareOffer[];
+}
+
+export interface AcceptedShare {
+  routine_id: string;
+  /** Ejercicios que no se copiaron por tus restricciones de seguridad (solo código, sin detalles privados). */
+  skipped: { exercise_id: string; code: string }[];
+}
+
 /**
- * Vínculo opcional entre los dos perfiles. Solo sirve para compartir una rutina (se copia la
- * estructura, sin cargas) y para ver un resumen agregado si la otra persona lo permite.
+ * Vínculo opcional entre los dos perfiles. Solo sirve para compartir una rutina (se envía una
+ * oferta con la estructura, sin cargas, que la otra persona acepta o rechaza) y para ver un resumen agregado si la otra persona lo permite.
  * Ninguna función devuelve pesos, repeticiones ni series de la otra persona, y nada de esto
  * alimenta las recomendaciones: cada progresión usa solo los registros propios.
  */
@@ -56,8 +82,37 @@ export class PartnerService {
     if (error) throw error;
   }
 
-  async shareRoutine(routineId: string): Promise<void> {
-    const { error } = await this.sb.rpc('share_routine_with_partner', { p_routine_id: routineId });
+  /** Crea una oferta para la pareja (no escribe en su cuenta). Devuelve el id de la oferta. */
+  async shareRoutine(routineId: string): Promise<string> {
+    const { data, error } = await this.sb.rpc('share_routine_with_partner', { p_routine_id: routineId });
+    if (error) throw error;
+    return data as string;
+  }
+
+  /** Ofertas recibidas pendientes y ofertas enviadas. La lectura la acota RLS a las propias. */
+  async offers(): Promise<ShareOffers> {
+    const { data, error } = await this.sb
+      .from('routine_share_offers')
+      .select('id, from_user, to_user, routine_name, status, created_at, decided_at, accepted_routine_id')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    const rows = (data ?? []) as ShareOffer[];
+    const me = (await this.sb.auth.getUser()).data.user?.id;
+    return {
+      received: rows.filter((o) => o.to_user === me && o.status === 'pendiente'),
+      sent: rows.filter((o) => o.from_user === me),
+    };
+  }
+
+  async acceptOffer(offerId: string): Promise<AcceptedShare> {
+    const { data, error } = await this.sb.rpc('accept_routine_share', { p_offer_id: offerId });
+    if (error) throw error;
+    return data as AcceptedShare;
+  }
+
+  async declineOffer(offerId: string): Promise<void> {
+    const { error } = await this.sb.rpc('decline_routine_share', { p_offer_id: offerId });
     if (error) throw error;
   }
 

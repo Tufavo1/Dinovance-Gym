@@ -1,48 +1,122 @@
 #!/usr/bin/env bash
 # Pruebas de integración de la base contra una COPIA desechable de la base local de Supabase
-# (contenedor Docker). Aplica todas las migraciones nuevas a la copia, corre supabase/tests/*.sql y
-# verifica las reversas. La base real no se toca.
+# (contenedor Docker). Aplica todas las migraciones posteriores a la base a la copia, corre
+# supabase/tests/*.sql, verifica TODAS las reversas y vuelve a aplicar y probar. La base local
+# original no se toca y la copia se elimina al terminar (también si algo falla).
+#
+# - Un archivo rojo no detiene el resto: al final se listan todos los que fallaron y el script
+#   termina con error. De cada fallo se muestra la salida COMPLETA de psql.
+# - Antes de migrar carga supabase/tests/fixtures/*.pre.sql en la copia (sin rollback).
+# - Nunca usa una cadena de conexión remota.
 #
 # Uso:  scripts/test-db.sh            (requiere `npm run db:start`)
-set -euo pipefail
+#       MIGRATIONS_BASE=012 scripts/test-db.sh   (migraciones que ya trae la base copiada)
+set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 C="${SUPABASE_DB_CONTAINER:-supabase_db_dinovance-gym}"
 DB="dinovance_test"
+BASE="${MIGRATIONS_BASE:-012}"
+MIG="$ROOT/supabase/migrations"
+FAILED=()
+
 psqlc() { docker exec -i "$C" psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
+cleanup() { psqlc -c "drop database if exists $DB" >/dev/null 2>&1; }
+trap cleanup EXIT
 
-echo "1/4 Copiando la base local a $DB…"
-psqlc -c "drop database if exists $DB" -c "create database $DB" >/dev/null
-docker exec "$C" bash -c "pg_dump -U postgres --schema=public --schema=auth --schema=extensions postgres | psql -U postgres -q -d $DB >/dev/null 2>&1" || true
+# Ejecuta SQL (por stdin) en la copia. Si falla, muestra toda la salida y anota el fallo.
+LAST_OUT=""
+run_step() {
+  local label="$1"; shift
+  if LAST_OUT="$(psqlc -d "$DB" "$@" 2>&1)"; then
+    printf '   ok  %s\n' "$label"
+    return 0
+  fi
+  printf '   FALLA  %s\n%s\n' "$label" "$LAST_OUT" | sed 's/^/      /' >&2
+  FAILED+=("$label")
+  return 1
+}
 
-echo "2/4 Aplicando migraciones (dos veces: deben ser idempotentes)…"
-for pass in 1 2; do
-  for f in "$ROOT"/supabase/migrations/01[3-9]_*.sql; do
-    psqlc -d "$DB" --single-transaction -o /dev/null < "$f" 2>&1 | grep -v NOTICE || true
+# Migraciones numeradas posteriores a la base, en orden (NNN_nombre.sql).
+migrations() {
+  local f n
+  for f in "$MIG"/[0-9][0-9][0-9]_*.sql; do
+    n="$(basename "$f")"
+    [[ "${n%%_*}" > "$BASE" ]] && echo "$f"
   done
-done
+}
 
-echo "3/4 Pruebas de integración…"
-for t in "$ROOT"/supabase/tests/*.sql; do
-  psqlc -d "$DB" -At < "$t" 2>&1 | grep -v NOTICE | tail -1
-done
+apply_migrations() {
+  local tag="$1" f
+  for f in $(migrations); do
+    run_step "$tag $(basename "$f")" --single-transaction -o /dev/null < "$f"
+  done
+}
 
-echo "4/4 Reversas (de la más reciente a la más antigua) y nueva aplicación…"
-for n in 018 017 016 015 013; do
-  down="$(ls "$ROOT"/supabase/migrations/down/"$n"_*.down.sql)"
-  {
+run_tests() {
+  local tag="$1" t
+  for t in "$ROOT"/supabase/tests/*.sql; do
+    run_step "$tag $(basename "$t")" -At < "$t" && grep -v '^NOTICE' <<< "$LAST_OUT" | tail -1 | sed 's/^/        /'
+  done
+}
+
+echo "0/5 Reglas de seguridad: el SQL debe coincidir con contraindications.ts…"
+node "$ROOT/scripts/build-safety-sql.mjs" --check >/dev/null 2>&1 || { echo "   FALLA  020_safety_validation.sql desactualizado" >&2; FAILED+=("safety --check"); }
+
+echo "1/5 Copiando la base local a $DB…"
+psqlc -c "drop database if exists $DB" -c "create database $DB" >/dev/null || exit 1
+psqlc -d "$DB" -c "drop schema public cascade" >/dev/null || exit 1
+# Copia fiel (dueños y privilegios por defecto incluidos): se restaura como superusuario local.
+if ! out="$(docker exec "$C" bash -c "set -o pipefail; pg_dump -U supabase_admin --schema=public --schema=auth --schema=extensions postgres \
+      | psql -U supabase_admin -v ON_ERROR_STOP=1 -q -d $DB -o /dev/null" 2>&1)"; then
+  echo "No se pudo copiar la base local:" >&2
+  echo "$out" >&2
+  exit 1
+fi
+
+# Datos previos a migrar (supabase/tests/fixtures/*.pre.sql): simulan filas escritas por versiones
+# anteriores. Se cargan en la copia SIN rollback, antes de las migraciones.
+shopt -s nullglob
+fixtures=("$ROOT"/supabase/tests/fixtures/*.pre.sql)
+shopt -u nullglob
+if ((${#fixtures[@]})); then
+  echo "   Cargando datos previos a migrar…"
+  for f in "${fixtures[@]}"; do
+    run_step "fixture $(basename "$f")" -o /dev/null < "$f"
+  done
+fi
+
+echo "2/5 Aplicando migraciones posteriores a la $BASE (dos veces: deben ser idempotentes)…"
+apply_migrations "1.ª pasada"
+apply_migrations "2.ª pasada"
+
+echo "3/5 Pruebas…"
+run_tests "pruebas"
+
+echo "4/5 Reversas (de la más reciente a la más antigua)…"
+for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
+  # Sustitución de proceso (no tubería): run_step corre en este shell y puede anotar el fallo.
+  run_step "reversa $(basename "$down")" --single-transaction -o /dev/null < <(
     cat "$down"
-    for f in $(grep -oP '^-- reapply: \K.*' "$down" || true); do printf '\n'; cat "$ROOT/supabase/migrations/$f"; done
-  } | psqlc -d "$DB" --single-transaction -o /dev/null 2>&1 | grep -v NOTICE || true
+    for f in $(grep -oP '^-- reapply: \K.*' "$down"); do printf '\n'; cat "$MIG/$f"; done
+  )
 done
-left="$(psqlc -d "$DB" -At -c "select count(*) from information_schema.tables where table_schema = 'public' and table_name in ('muscles','movement_patterns','exercise_muscles','exercise_load_settings','load_recommendations','weekly_reports','fitness_goals','body_measurements','partner_links','audit_log')")"
-[[ "$left" == "0" ]] || { echo "La reversa dejó $left tablas nuevas." >&2; exit 1; }
-kept="$(psqlc -d "$DB" -At -c "select count(*) from public.set_logs")"
-echo "   Reversa completa. Series históricas conservadas: $kept"
-for f in "$ROOT"/supabase/migrations/01[3-9]_*.sql; do
-  psqlc -d "$DB" --single-transaction -o /dev/null < "$f" 2>&1 | grep -v NOTICE || true
-done
-psqlc -d "$DB" -At < "$ROOT/supabase/tests/integration.sql" 2>&1 | grep -v NOTICE | tail -1
+left="$(psqlc -d "$DB" -At -c "select string_agg(table_name, ', ') from information_schema.tables where table_schema = 'public' and table_name in ('muscles','movement_patterns','exercise_muscles','exercise_load_settings','load_recommendations','weekly_reports','fitness_goals','body_measurements','partner_links','audit_log')")"
+if [[ -n "$left" ]]; then
+  echo "   FALLA  la reversa dejó tablas nuevas: $left" >&2
+  FAILED+=("reversa completa")
+else
+  echo "   ok  reversa completa. Series históricas conservadas: $(psqlc -d "$DB" -At -c "select count(*) from public.set_logs")"
+fi
 
-psqlc -c "drop database if exists $DB" >/dev/null
-echo "Listo: la copia de prueba se eliminó."
+echo "5/5 Nueva aplicación tras la reversa y pruebas otra vez…"
+apply_migrations "reaplicación"
+run_tests "tras la reversa"
+
+if ((${#FAILED[@]})); then
+  echo >&2
+  echo "FALLARON ${#FAILED[@]} paso(s):" >&2
+  printf '  - %s\n' "${FAILED[@]}" >&2
+  exit 1
+fi
+echo "Listo: todo en verde. La copia de prueba se elimina."

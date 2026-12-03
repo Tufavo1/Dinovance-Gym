@@ -19,6 +19,7 @@ import {
 import { addIcons } from 'ionicons';
 import {
   add,
+  alertCircleOutline,
   arrowForwardOutline,
   barbellOutline,
   checkmark,
@@ -40,7 +41,7 @@ import {
 } from 'ionicons/icons';
 
 import { ExerciseService } from '../../core/exercise.service';
-import { localStore } from '../../core/local-store';
+import { DraftService } from '../../core/drafts.service';
 import type { Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
@@ -56,6 +57,10 @@ import {
 } from '../../core/routine.service';
 import type { Alternative } from '../../core/routine/generator';
 import { BODY_AREA_OPTIONS } from '../../core/models';
+import { AdaptationService } from '../../core/adaptation.service';
+import type { IncompleteReason } from '../../core/adaptation/analyze';
+import type { PlannedExercise } from '../../core/engine/session-plan';
+import type { SetSpec } from '../../core/prescription/set-plan';
 import { ProgressionService } from '../../core/progression.service';
 import {
   formatLoad,
@@ -70,7 +75,21 @@ import type { LoadAthlete } from '../../core/training/load-advisor';
 import { rpeFromRir, sessionMetrics } from '../../core/training/strength-math';
 import { clock, exerciseTimes, secondsBetween } from '../../core/training/session-time';
 import { setupCues, techniqueCues } from '../../core/training/technique';
-import { WorkoutService, type EndReason, type SessionSetPayload } from '../../core/workout.service';
+import {
+  WorkoutRejectedError,
+  WorkoutService,
+  type EndReason,
+  type SessionSetPayload,
+} from '../../core/workout.service';
+import { ActionBarComponent } from './parts/action-bar.component';
+import { RestPanelComponent } from './parts/rest-panel.component';
+import { RirPickerComponent } from './parts/rir-picker.component';
+import { ExerciseRatingComponent } from './parts/exercise-rating.component';
+import { SetEntryComponent } from './parts/set-entry.component';
+import { TimedSetComponent } from './parts/timed-set.component';
+import { DiscomfortIntensityComponent } from './parts/discomfort-intensity.component';
+import { EngineNotesComponent } from './parts/engine-notes.component';
+import { ShortfallAskComponent } from './parts/shortfall-ask.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { LoadInputComponent } from '../../shared/load-input.component';
 import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.component';
@@ -89,6 +108,8 @@ interface Draft {
   weights: Record<string, number | null>;
   /** Identificador del entrenamiento: reenviarlo no lo duplica. */
   clientId?: string;
+  /** La serie en curso ya está registrada y falta el RIR (o la calificación del ejercicio). */
+  rirPending?: boolean;
 }
 
 /** Sin datos propios: no se propone carga ni se pide. */
@@ -166,6 +187,15 @@ const GUIDE_OPTIONS = [
     HelpButtonComponent,
     LoadInputComponent,
     LoadSettingsModalComponent,
+    ActionBarComponent,
+    DiscomfortIntensityComponent,
+    EngineNotesComponent,
+    ShortfallAskComponent,
+    TimedSetComponent,
+    SetEntryComponent,
+    RestPanelComponent,
+    RirPickerComponent,
+    ExerciseRatingComponent,
   ],
   template: `
     <ion-header>
@@ -175,11 +205,14 @@ const GUIDE_OPTIONS = [
             <ion-icon slot="icon-only" name="close"></ion-icon>
           </ion-button>
         </ion-buttons>
-        <ion-title>{{ title() }}</ion-title>
+        <ion-title
+          ><span class="t-long">{{ title() }}</span
+          ><span class="t-short" aria-hidden="true">{{ shortTitle() }}</span></ion-title
+        >
         <ion-buttons slot="end">
           @if (canPause()) {
             <ion-button (click)="pauseWorkout()" aria-label="Pausar entrenamiento">
-              <ion-icon slot="start" name="pause"></ion-icon> Pausa
+              <ion-icon slot="start" name="pause"></ion-icon><span class="pause-label">Pausar</span>
             </ion-button>
           }
           <app-help-button></app-help-button>
@@ -258,6 +291,15 @@ const GUIDE_OPTIONS = [
                 </details>
               }
 
+              @if (c.planned; as p) {
+                <app-engine-notes
+                  [explanation]="p.explanation"
+                  [progressionBlocked]="p.progression_blocked"
+                  [swapSuggested]="p.swap_suggested"
+                  (swap)="openSwap()"
+                ></app-engine-notes>
+              }
+
               @if (c.advice.loadable) {
                 <section class="load">
                   <app-load-input
@@ -295,9 +337,9 @@ const GUIDE_OPTIONS = [
               @if (doneSetsFor(c.item.exercise_id); as done) {
                 <p class="todo">
                   <ion-icon name="checkmark" aria-hidden="true"></ion-icon> Ya hiciste {{ done }} de
-                  {{ c.item.sets }} series de este ejercicio.
+                  {{ c.totalSets }} series de este ejercicio.
                   {{
-                    done >= c.item.sets
+                    done >= c.totalSets
                       ? 'Puedes hacer una serie extra o pasar al siguiente.'
                       : 'Toca Continuar para seguir.'
                   }}
@@ -314,155 +356,86 @@ const GUIDE_OPTIONS = [
           <!-- 2. Serie en curso: qué hacer, con qué peso y cuántas repeticiones -->
           @case ('set') {
             @if (current(); as c) {
-              <figure class="media small">
-                @if (frame(); as src) {
-                  <img [src]="src" [alt]="c.name" />
-                }
-              </figure>
-              <p class="set-name">{{ c.name }}</p>
-              <h2 class="big">Serie {{ setNumber() }} de {{ c.item.sets }}</h2>
-              <section class="goal">
-                <p class="goal-line strong">
-                  Haz {{ repsWords(c.item) }} repeticiones{{
-                    weight() !== null && c.advice.loadable ? ' con ' + loadText(weight(), c.advice.settings) : ''
-                  }}.
-                </p>
-                <p class="goal-line">Para cuando sientas que te quedan {{ target[0] }} o {{ target[1] }} más.</p>
-              </section>
-              @if (c.advice.loadable) {
-                <app-load-input
-                  [value]="weight()"
-                  [settings]="c.advice.settings"
-                  [step]="c.advice.step"
-                  (valueChange)="weight.set($event)"
-                  (configure)="settingsOpen.set(true)"
-                ></app-load-input>
-                <p class="hint center-text">Puedes usar una carga distinta en cada serie.</p>
-              }
-              <p class="load-label">¿Cuántas repeticiones hiciste?</p>
-              <div class="stepper">
-                <ion-button fill="outline" (click)="bumpReps(-1)" aria-label="Menos repeticiones">
-                  <ion-icon slot="icon-only" name="remove"></ion-icon>
-                </ion-button>
-                <span class="value">{{ reps() }}</span>
-                <ion-button fill="outline" (click)="bumpReps(1)" aria-label="Más repeticiones">
-                  <ion-icon slot="icon-only" name="add"></ion-icon>
-                </ion-button>
-              </div>
-              <p class="todo">
-                <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Al terminar la serie, ajusta el
-                número si hiciste otra cantidad y toca <strong>Serie lista</strong>.
-              </p>
+              <app-set-entry
+                [name]="c.name"
+                [frame]="frame()"
+                [title]="setTitle()"
+                [showRir]="step()?.spec?.kind !== 'aproximacion'"
+                [repsText]="step() ? repsOf(step()!.spec.reps) : repsWords(c.item)"
+                [withLoad]="
+                  weight() !== null && c.advice.loadable ? ' con ' + loadText(weight(), c.advice.settings) : ''
+                "
+                [target]="target"
+                [loadable]="c.advice.loadable"
+                [weight]="weight()"
+                [settings]="c.advice.settings"
+                [step]="c.advice.step"
+                [reps]="reps()"
+                (weightChange)="weight.set($event)"
+                (configure)="settingsOpen.set(true)"
+                (bump)="bumpReps($event)"
+              ></app-set-entry>
             }
           }
 
           <!-- 2b. Ejercicios por tiempo (estiramientos, plancha, cardio) -->
           @case ('timed') {
             @if (current(); as c) {
-              <figure class="media small">
-                @if (frame(); as src) {
-                  <img [src]="src" [alt]="c.name" />
-                }
-              </figure>
-              <h2 class="big">{{ c.name }}</h2>
-              @if (c.item.sets > 1) {
-                <p class="hint center-text">Serie {{ setNumber() }} de {{ c.item.sets }}</p>
-              }
-              <section class="goal">
-                @for (line of c.objective; track line) {
-                  <p class="goal-line">{{ line }}</p>
-                }
-              </section>
-              <p class="timer">{{ timerLeft() === null ? fmt(c.seconds) : fmt(timerLeft()!) }}</p>
-              @if (timerLeft() === null) {
-                <ion-button expand="block" fill="outline" (click)="startTimedWithCountdown(c.seconds)">
-                  <ion-icon slot="start" name="play"></ion-icon> Iniciar cronómetro
-                </ion-button>
-              }
-              <p class="todo">
-                <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Inicia el cronómetro, mantén hasta
-                que termine y toca <strong>Listo</strong>.
-              </p>
+              <app-timed-set
+                [name]="c.name"
+                [frame]="frame()"
+                [setNumber]="setNumber()"
+                [totalSets]="c.item.sets"
+                [objective]="c.objective"
+                [timeText]="timerLeft() === null ? fmt(c.seconds) : fmt(timerLeft()!)"
+                [running]="timerLeft() !== null"
+                (start)="startTimedWithCountdown(c.seconds)"
+              ></app-timed-set>
             }
           }
 
           <!-- 3. RIR de la serie (la "calificación" de cuánto costó) -->
           @case ('rir') {
             @if (current(); as c) {
-              @if (rirChosen() === null) {
-                <h2 class="big">¿Cuántas repeticiones más podías hacer?</h2>
-                <p class="hint center-text">
-                  Piensa: si hubieras seguido con buena técnica, ¿cuántas más te salían? Lo ideal hoy:
-                  {{ target[0] }} o {{ target[1] }}.
-                </p>
-                <div class="rir-list">
-                  @for (o of rirOptions; track o.rir) {
-                    <button
-                      class="rir"
-                      [class.ideal]="o.rir >= target[0] && o.rir <= target[1]"
-                      (click)="chooseRir(o.rir)"
-                    >
-                      <span class="rir-n">{{ o.label }}</span>
-                      <span class="rir-text">{{ o.text }}</span>
-                      <span class="rir-rpe">{{ o.rpe }}</span>
-                    </button>
-                  }
-                </div>
-                <p class="hint center-text">
-                  Esto se llama <strong>RIR</strong> (repeticiones en reserva). Lo usamos para ajustar tu peso.
-                </p>
+              @if (shortfallPending()) {
+                <app-shortfall-ask
+                  (chosen)="answerShortfall($event)"
+                  (skipped)="answerShortfall(null)"
+                ></app-shortfall-ask>
+              } @else if (rirChosen() === null) {
+                <app-rir-picker
+                  [options]="rirOptions"
+                  [target]="target"
+                  [context]="setTitle()"
+                  (chosen)="chooseRir($event)"
+                ></app-rir-picker>
               } @else {
-                <h2 class="big">¡Listo!</h2>
-                <p class="center-text">{{ exerciseFeedback() }}</p>
-                <p class="q">¿Qué tal te pareció este ejercicio?</p>
-                <p class="hint">1 = no me gustó nada · 10 = excelente. Nos ayuda a elegir mejor tus ejercicios.</p>
-                <div class="scale">
-                  @for (n of srpeScale; track n) {
-                    <button
-                      class="dot"
-                      [class.on]="ratingFor(c.item.exercise_id) === n"
-                      (click)="rate(c.item.exercise_id, n)"
-                    >
-                      {{ n }}
-                    </button>
-                  }
-                </div>
-                @if ((ratingFor(c.item.exercise_id) ?? 10) <= 4) {
-                  <ion-button expand="block" fill="outline" (click)="openSwap()">
-                    <ion-icon slot="start" name="swap-horizontal"></ion-icon> Cambiarlo por otro la próxima vez
-                  </ion-button>
-                }
-                @if (nextItem(); as n) {
-                  <p class="hint center-text">
-                    Siguiente: <strong>{{ n }}</strong>
-                  </p>
-                }
+                <app-exercise-rating
+                  [feedback]="exerciseFeedback()"
+                  [scale]="srpeScale"
+                  [rating]="ratingFor(c.item.exercise_id)"
+                  [next]="nextItem()"
+                  (rate)="rate(c.item.exercise_id, $event)"
+                  (swap)="openSwap()"
+                ></app-exercise-rating>
               }
             }
           }
 
           <!-- 4. Descanso entre series -->
           @case ('rest') {
-            <h2 class="big">Descansa</h2>
-            <p class="timer">{{ fmt(timerLeft() ?? 0) }}</p>
-            <p class="center-text">
-              Recupera el aire. Siguiente: <strong>serie {{ setNumber() }} de {{ current()?.item?.sets }}</strong>
-              {{ restLoadText() }}.
-            </p>
-            @if (suggestion(); as s) {
-              <div class="suggest">
-                <p>{{ s.text }}</p>
-                <ion-button size="small" (click)="applySuggestion()">Usar {{ s.label }}</ion-button>
-              </div>
-            }
-            <div class="row">
-              <ion-button fill="outline" (click)="addRest(30)">+30 s</ion-button>
-              <ion-button fill="clear" (click)="endRest()">Saltar descanso</ion-button>
-            </div>
-            <p class="todo">
-              <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Cuando suene el cronómetro, haz la
-              siguiente serie.
-            </p>
+            <app-rest-panel
+              [timeText]="fmt(timerLeft() ?? 0)"
+              [setNumber]="setNumber()"
+              [totalSets]="current()?.totalSets"
+              [nextTitle]="step()?.title ?? null"
+              [reason]="restReason()"
+              [loadText]="restLoadText()"
+              [suggestion]="suggestion()"
+              (useSuggestion)="applySuggestion()"
+              (more)="addRest($event)"
+              (skip)="endRest()"
+            ></app-rest-panel>
           }
 
           <!-- 5. Fin del día: esfuerzo y opinión de la guía -->
@@ -535,6 +508,10 @@ const GUIDE_OPTIONS = [
               }
             </div>
             @if (discomfort().length > 0) {
+              <app-discomfort-intensity
+                [value]="discomfortScore()"
+                (picked)="setDiscomfortScore($event)"
+              ></app-discomfort-intensity>
               <ion-textarea
                 label="¿Qué sentiste? (opcional)"
                 labelPlacement="floating"
@@ -725,39 +702,16 @@ const GUIDE_OPTIONS = [
     @if (primaryAction() || showNav()) {
       <ion-footer>
         <ion-toolbar>
-          <div class="actions">
-            @if (showNav()) {
-              <ion-button
-                color="primary"
-                class="nav"
-                fill="outline"
-                [disabled]="index() === 0 || countdown() !== null"
-                (click)="goTo(index() - 1)"
-                aria-label="Ejercicio anterior"
-              >
-                <ion-icon slot="icon-only" name="chevron-back"></ion-icon>
-              </ion-button>
-            }
-            @if (primaryAction(); as a) {
-              <ion-button color="primary" class="main" size="large" [disabled]="a.disabled" (click)="a.run()">{{
-                a.label
-              }}</ion-button>
-            } @else {
-              <span class="main hint center-text">{{ phase() === 'rest' ? 'Descansando…' : 'Elige una opción' }}</span>
-            }
-            @if (showNav()) {
-              <ion-button
-                color="primary"
-                class="nav"
-                fill="outline"
-                [disabled]="countdown() !== null"
-                (click)="goNext()"
-                aria-label="Ejercicio siguiente"
-              >
-                <ion-icon slot="icon-only" name="chevron-forward"></ion-icon>
-              </ion-button>
-            }
-          </div>
+          <app-action-bar
+            [action]="primaryAction()"
+            [showNav]="showNav()"
+            [atStart]="index() === 0"
+            [locked]="countdown() !== null"
+            [idleText]="phase() === 'rest' ? 'Descansando…' : 'Elige una opción'"
+            [saveError]="phase() === 'finish' ? saveError() : null"
+            (previous)="goTo(index() - 1)"
+            (next)="goNext()"
+          ></app-action-bar>
         </ion-toolbar>
       </ion-footer>
     }
@@ -767,6 +721,26 @@ const GUIDE_OPTIONS = [
       display: flex;
       justify-content: center;
       padding: 48px 0;
+    }
+    .t-short {
+      display: none;
+    }
+    @media (max-width: 360px) {
+      .pause-label {
+        display: none;
+      }
+      /* El título completo sigue leyéndose (solo oculto a la vista); se muestra el abreviado. */
+      .t-long {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      .t-short {
+        display: inline;
+      }
     }
     .center-text {
       text-align: center;
@@ -860,32 +834,6 @@ const GUIDE_OPTIONS = [
       border-top: 1px solid var(--ion-color-light);
       padding-top: 12px;
     }
-    .load-label {
-      text-align: center;
-      font-weight: 600;
-      margin: 16px 0 4px;
-    }
-    .stepper {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-    }
-    .stepper ion-button {
-      width: 56px;
-      height: 56px;
-      --border-radius: 50%;
-    }
-    .stepper .value {
-      font-size: 2.4rem;
-      font-weight: 700;
-      min-width: 110px;
-      text-align: center;
-    }
-    .stepper small {
-      font-size: 1rem;
-      font-weight: 400;
-    }
     .mini {
       display: flex;
       align-items: center;
@@ -958,21 +906,6 @@ const GUIDE_OPTIONS = [
       min-height: 44px;
       font-weight: 700;
     }
-    .suggest {
-      background: var(--ion-color-light);
-      border-radius: 12px;
-      padding: 12px;
-      text-align: center;
-      margin: 12px 0;
-    }
-    .suggest p {
-      margin: 0 0 8px;
-    }
-    .row {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-    }
     .stats {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -1022,40 +955,6 @@ const GUIDE_OPTIONS = [
       background: var(--ion-color-light);
       text-align: center;
     }
-    .rir-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin: 16px 0;
-    }
-    .rir {
-      display: grid;
-      grid-template-columns: 48px 1fr auto;
-      align-items: center;
-      gap: 8px;
-      min-height: 60px;
-      padding: 0 14px;
-      border: 2px solid var(--ion-color-light-shade);
-      border-radius: 14px;
-      background: var(--ion-background-color, #fff);
-      color: inherit;
-      text-align: left;
-    }
-    .rir.ideal {
-      border-color: var(--ion-color-primary);
-    }
-    .rir-n {
-      font-size: 1.6rem;
-      font-weight: 700;
-      text-align: center;
-    }
-    .rir-text {
-      font-size: 1.05rem;
-    }
-    .rir-rpe {
-      font-size: 0.75rem;
-      color: var(--ion-color-medium);
-    }
     .stats small {
       display: block;
       margin-top: 6px;
@@ -1066,12 +965,6 @@ const GUIDE_OPTIONS = [
     .swap-btn {
       margin: -4px 0 4px -8px;
       font-size: 0.85rem;
-    }
-    .set-name {
-      text-align: center;
-      font-weight: 700;
-      font-size: 1.1rem;
-      margin: 4px 0 0;
     }
     .cd-media {
       width: min(80vw, 360px);
@@ -1234,33 +1127,9 @@ const GUIDE_OPTIONS = [
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
-    .actions {
-      display: flex;
-      gap: 8px;
-      padding: 8px 16px;
-      max-width: 480px;
-      margin: 0 auto;
-    }
-    .actions .nav {
-      margin: 0;
-      width: 56px;
-      min-height: 56px;
-      --padding-start: 0;
-      --padding-end: 0;
-    }
-    span.main {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
     .done-note {
       text-align: center;
       font-weight: 600;
-    }
-    .actions .main {
-      flex: 1;
-      margin: 0;
-      min-height: 56px;
     }
   `,
 })
@@ -1273,9 +1142,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
   private readonly workouts = inject(WorkoutService);
   private readonly profiles = inject(ProfileService);
   private readonly progression = inject(ProgressionService);
+  private readonly adaptation = inject(AdaptationService);
   private readonly router = inject(Router);
   private readonly alerts = inject(AlertController);
   private readonly toasts = inject(ToastController);
+  /** Borrador del entrenamiento en curso, ligado a la persona con sesión al abrir la pantalla. */
+  private readonly drafts = inject(DraftService).forCurrentUser();
 
   readonly rirOptions = RIR_OPTIONS;
   readonly guideOptions = GUIDE_OPTIONS;
@@ -1351,6 +1223,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly feedback = signal('');
   readonly saving = signal(false);
   readonly saved = signal<'saved' | 'pending' | null>(null);
+  /** Aviso cuando no se pudo guardar: el borrador sigue en el teléfono y se puede reintentar. */
+  readonly saveError = signal<{ title: string; body: string } | null>(null);
   readonly finishedAt = signal<string | null>(null);
 
   private startedAt = new Date().toISOString();
@@ -1365,6 +1239,19 @@ export class WorkoutPage implements OnInit, OnDestroy {
   private readonly history = signal<Map<string, ExerciseSession[]>>(new Map());
   /** Cambios de carga que la persona rechazó. */
   private rejected = new Map<string, number>();
+  /** Plan del motor adaptativo por ejercicio (semana del mesociclo incluida). Vacío si no se pudo calcular. */
+  private plans = new Map<string, PlannedExercise>();
+  /** Carga de trabajo del ejercicio: a ella se vuelve tras aproximaciones, back-off o drop. */
+  private lastFinishAt = 0;
+  private baseWeight: number | null = null;
+  /** Carga registrada en la última serie hecha (base del drop set). */
+  private lastUsedWeight: number | null = null;
+  /** Carga registrada en el top set (base de los back-off). */
+  private topWeight: number | null = null;
+  /** Pregunta "¿Qué pasó?" pendiente tras una serie corta. */
+  readonly shortfallPending = signal(false);
+  /** Intensidad de la molestia (0-10); sin valor por defecto. */
+  readonly discomfortScore = signal<number | null>(null);
   private clientId: string = crypto.randomUUID();
   private ticker: ReturnType<typeof setInterval> | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
@@ -1373,6 +1260,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   constructor() {
     addIcons({
+      alertCircleOutline,
       flagOutline,
       locationOutline,
       checkmarkCircleOutline,
@@ -1403,11 +1291,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
         index: this.index(),
         setNumber: this.setNumber(),
         phase: phase === 'rest' || phase === 'rir' ? 'set' : phase,
+        // En 'rir' la serie ya está registrada: al restaurar se continúa en el RIR, sin repetirla.
+        ...(phase === 'rir' ? { rirPending: true } : {}),
         sets: this.sets(),
         weights: this.weights(),
         clientId: this.clientId,
       };
-      localStore.set(this.draftKey(), draft);
+      this.drafts.set(this.draftKey(), draft);
     });
   }
 
@@ -1421,8 +1311,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const ex = this.catalog.byId().get(item.exercise_id);
     const timed = item.reps_min === 1 && item.reps_max === 1;
     const advice = ex ? this.adviceFor(ex, item, timed) : NO_ADVICE;
+    const planned = timed ? null : (this.plans.get(item.exercise_id) ?? null);
+    const plan = planned && planned.set_plan.length > 0 ? planned : null;
     return {
       item,
+      plan,
+      planned,
+      totalSets: plan ? plan.set_plan.length : item.sets,
       ex,
       timed,
       advice,
@@ -1457,10 +1352,55 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return total ? `Ejercicio ${Math.min(this.index() + 1, total)} de ${total}` : 'Entrenamiento';
   });
 
+  /** Título abreviado para pantallas muy angostas ("1 de 2"); el completo sigue disponible para lectores. */
+  readonly shortTitle = computed(() => {
+    const total = this.items().length;
+    if (this.phase() === 'finish' || this.phase() === 'done') return 'Resumen';
+    return total ? `${Math.min(this.index() + 1, total)} de ${total}` : 'Entrenamiento';
+  });
+
   readonly progressValue = computed(() => {
     const total = this.items().length || 1;
     if (this.phase() === 'finish' || this.phase() === 'done') return 1;
     return this.index() / total;
+  });
+
+  /** Serie estructurada actual según el plan del motor (null sin plan o fuera de él: serie extra). */
+  readonly step = computed<{ spec: SetSpec; title: string; short: string } | null>(() => {
+    const c = this.current();
+    if (!c?.plan) return null;
+    const specs = c.plan.set_plan;
+    const spec = specs[this.setNumber() - 1];
+    if (!spec) return null;
+    const nth = specs.slice(0, this.setNumber() - 1).filter((x) => x.kind === spec.kind).length + 1;
+    const total = specs.filter((x) => x.kind === spec.kind).length;
+    switch (spec.kind) {
+      case 'aproximacion':
+        return { spec, title: `Aproximación ${nth} de ${total}`, short: `Aproximación ${nth}` };
+      case 'top':
+        return { spec, title: 'Serie top', short: 'Serie top' };
+      case 'backoff': {
+        const t = total > 1 ? `Back-off ${nth} de ${total}` : 'Back-off';
+        return { spec, title: t, short: t };
+      }
+      case 'drop':
+        return { spec, title: 'Drop set', short: 'Drop set' };
+      default:
+        return { spec, title: `Serie ${nth} de ${total}`, short: `Serie ${nth}` };
+    }
+  });
+
+  /** Motivo de la carga del motor: no se muestra antes de aproximaciones, back-off ni drop (hablaría de otra carga). */
+  readonly restReason = computed(() => {
+    const kind = this.step()?.spec.kind;
+    if (kind === 'aproximacion' || kind === 'backoff' || kind === 'drop') return null;
+    return this.current()?.plan?.load_explanation ?? null;
+  });
+
+  /** Encabezado de la serie en curso. */
+  readonly setTitle = computed(() => {
+    const c = this.current();
+    return this.step()?.title ?? `Serie ${this.setNumber()} de ${c?.totalSets ?? ''}`;
   });
 
   readonly nextItem = computed(() => {
@@ -1523,7 +1463,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
           disabled: this.countdown() !== null,
         };
       case 'set':
-        return { label: `Serie ${this.setNumber()} lista`, run: () => this.finishSet() };
+        return { label: `${this.step()?.short ?? 'Serie ' + this.setNumber()} lista`, run: () => this.finishSet() };
       case 'timed':
         return { label: 'Listo', run: () => this.finishTimed() };
       case 'rir':
@@ -1574,17 +1514,19 @@ export class WorkoutPage implements OnInit, OnDestroy {
       // Perfil e historial ANTES de publicar el día: la recomendación de peso depende de ambos.
       this.buildAthlete();
       const ids = [...new Set(day.routine_exercises.map((e) => e.exercise_id))];
-      const [sessions, settings, rejected] = await Promise.all([
+      const [sessions, settings, rejected, plans] = await Promise.all([
         this.progression.sessions(ids).catch(() => new Map<string, ExerciseSession[]>()),
         this.progression.loadSettings().catch(() => new Map<string, LoadSettings>()),
         this.progression.rejectedLoads().catch(() => new Map<string, number>()),
+        this.adaptation.planFor(day.id).catch(() => new Map<string, PlannedExercise>()),
       ]);
+      this.plans = plans;
       this.history.set(sessions);
       this.loadSettings.set(settings);
       this.rejected = rejected;
       this.day.set(day);
 
-      const draft = localStore.get<Draft>(this.draftKey());
+      const draft = this.drafts.get<Draft>(this.draftKey());
       const fresh = draft && Date.now() - new Date(draft.startedAt).getTime() < 12 * 3600_000;
       if (draft && fresh) {
         this.startedAt = draft.startedAt;
@@ -1593,7 +1535,16 @@ export class WorkoutPage implements OnInit, OnDestroy {
         this.weights.set(draft.weights);
         this.index.set(Math.min(draft.index, day.routine_exercises.length));
         this.setNumber.set(draft.setNumber);
-        this.prepareExercise(draft.phase === 'set' || draft.phase === 'timed' ? draft.phase : 'exercise');
+        const last = draft.sets[draft.sets.length - 1];
+        if (draft.rirPending && last) {
+          // Recargó entre "Serie lista" y el RIR (o ante la calificación): sigue ahí, sin repetir la serie.
+          this.prepareExercise('set');
+          this.shortfallPending.set(false);
+          this.rirChosen.set(last.rir);
+          this.phase.set('rir');
+        } else {
+          this.prepareExercise(draft.phase === 'set' || draft.phase === 'timed' ? draft.phase : 'exercise');
+        }
         if (this.index() >= day.routine_exercises.length) this.phase.set('finish');
       } else {
         this.startedAt = new Date().toISOString();
@@ -1618,6 +1569,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.exerciseStartedAt.set(now);
     this.setStartedAt.set(now);
     this.pendingRest = 0;
+    this.baseWeight = this.weight() ?? c.plan?.load ?? null;
+    this.applyStep();
     this.phase.set(c.timed ? 'timed' : 'set');
     // Ejercicios por tiempo: el cronómetro arranca solo después del "¡Vamos!".
     if (c.timed) this.startTimer(c.seconds);
@@ -1648,7 +1601,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   finishSet() {
     const c = this.current();
-    if (!c) return;
+    // Guarda contra el doble toque: sin cuenta regresiva y, si la serie ya se registró hace un instante
+    // (la fase ya cambió), el segundo toque se ignora.
+    if (!c || this.countdown() !== null) return;
+    if (this.phase() !== 'set' && Date.now() - this.lastFinishAt < 600) return;
+    this.lastFinishAt = Date.now();
+    const st = this.step();
+    const short = !!st && st.spec.kind !== 'aproximacion' && this.reps() < st.spec.reps[0];
     this.sets.update((list) => [
       ...list,
       {
@@ -1659,12 +1618,76 @@ export class WorkoutPage implements OnInit, OnDestroy {
         rir: null,
         duration_s: secondsBetween(this.setStartedAt(), Date.now()),
         rest_s: this.pendingRest,
+        ...(st ? { set_kind: st.spec.kind } : {}),
       },
     ]);
     this.setStartedAt.set(null);
-    this.weights.update((w) => ({ ...w, [c.item.exercise_id]: this.weight() }));
+    this.lastUsedWeight = this.weight();
+    if (st?.spec.kind === 'top') this.topWeight = this.weight();
+    if (!st?.spec.load_pct) {
+      this.weights.update((w) => ({ ...w, [c.item.exercise_id]: this.weight() }));
+      this.baseWeight = this.weight();
+    }
+    // Las aproximaciones no piden RIR: se pasa directo al descanso.
+    if (st?.spec.kind === 'aproximacion' && this.setNumber() < c.totalSets) {
+      this.suggestion.set(null);
+      this.advance(c, st.spec);
+      return;
+    }
     this.rirChosen.set(null);
+    this.shortfallPending.set(short);
     this.phase.set('rir');
+  }
+
+  /** Responde (o se omite) la pregunta de serie corta; no bloquea el flujo. */
+  answerShortfall(reason: IncompleteReason | null) {
+    if (reason) {
+      this.sets.update((list) => {
+        const copy = [...list];
+        const last = copy[copy.length - 1];
+        if (last) copy[copy.length - 1] = { ...last, shortfall_reason: reason };
+        return copy;
+      });
+    }
+    this.shortfallPending.set(false);
+  }
+
+  setDiscomfortScore(n: number) {
+    this.discomfortScore.set(n);
+  }
+
+  /** Pasa a la serie siguiente: carga y repeticiones del plan y descanso (ninguno antes de un drop). */
+  private advance(c: NonNullable<ReturnType<typeof this.current>>, prev: SetSpec | undefined) {
+    this.setNumber.update((n) => n + 1);
+    this.applyStep();
+    const next = this.step();
+    const rest = !c.plan || !prev ? c.item.rest_seconds : next?.spec.kind === 'drop' ? 0 : prev.rest_sec;
+    this.startRest(rest);
+  }
+
+  /** Carga (x % redondeada al incremento) y repeticiones de la serie actual del plan. */
+  private applyStep() {
+    const c = this.current();
+    const st = this.step();
+    if (!c?.plan || !st) return;
+    this.reps.set(st.spec.reps[1]);
+    if (!c.advice.loadable) return;
+    const pct = st.spec.load_pct;
+    if (pct) {
+      // El drop se calcula sobre la carga realmente usada en la serie anterior; el resto, sobre la del plan.
+      const base =
+        st.spec.kind === 'drop'
+          ? (this.lastUsedWeight ?? c.plan.load)
+          : st.spec.kind === 'backoff'
+            ? (this.topWeight ?? this.lastUsedWeight ?? c.plan.load)
+            : (c.plan.load ?? this.baseWeight);
+      if (base === null) return;
+      const raw = base * pct;
+      const inc = c.advice.step;
+      this.weight.set(Math.round((inc ? Math.round(raw / inc) * inc : raw) * 100) / 100);
+    } else if (this.baseWeight !== null) {
+      this.weight.set(this.baseWeight);
+    }
   }
 
   /** RIR de la serie recién hecha: decide descanso, ajuste de peso o fin del ejercicio. */
@@ -1677,7 +1700,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       if (last) copy[copy.length - 1] = { ...last, rir };
       return copy;
     });
-    const lastSet = this.setNumber() >= c.item.sets;
+    const lastSet = this.setNumber() >= c.totalSets;
     if (lastSet) {
       this.rirChosen.set(rir);
       return;
@@ -1705,8 +1728,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
                 : `Fue muy pesado (te quedaban ${rir}): si quieres, haz la siguiente serie más liviana (RPE ${rpeFromRir(rir)}).`,
           },
     );
-    this.setNumber.update((n) => n + 1);
-    this.startRest(c.item.rest_seconds);
+    const prevSpec = this.step()?.spec;
+    if (c.plan) {
+      // Con plan estructurado, las series con % de carga fijan su propia carga: no se sugiere otra.
+      const nextSpec = c.plan.set_plan[this.setNumber()];
+      if (nextSpec?.load_pct) this.suggestion.set(null);
+    }
+    this.advance(c, prevSpec);
   }
 
   finishTimed() {
@@ -1762,7 +1790,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const c = this.current();
     const done = c ? this.doneSetsFor(c.item.exercise_id) : 0;
     if (!c || done === 0) return 'Empezar';
-    return done >= c.item.sets ? 'Serie extra' : `Continuar (serie ${done + 1})`;
+    return done >= c.totalSets ? 'Serie extra' : `Continuar (serie ${done + 1})`;
   }
 
   /** Ir a otro ejercicio del día. La serie en curso que no se marcó como lista se descarta. */
@@ -1830,6 +1858,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   toggleDiscomfort(area: string) {
     this.discomfort.update((list) => (list.includes(area) ? list.filter((x) => x !== area) : [...list, area]));
+    if (this.discomfort().length === 0) this.discomfortScore.set(null);
   }
 
   /** Guarda la configuración de carga de este ejercicio para la persona con sesión. */
@@ -2001,6 +2030,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
   async save() {
     if (this.saving()) return;
     this.saving.set(true);
+    this.saveError.set(null);
     try {
       const metrics = sessionMetrics(this.sets());
       const result = await this.workouts.saveSession({
@@ -2025,12 +2055,31 @@ export class WorkoutPage implements OnInit, OnDestroy {
         readiness: this.readiness(),
         fatigue: this.fatigue(),
         discomfort_areas: this.discomfort(),
+        ...(this.discomfort().length && this.discomfortScore() !== null
+          ? { discomfort_score: this.discomfortScore() }
+          : {}),
         discomfort_note: this.discomfort().length ? this.discomfortNote().trim() || null : null,
         sets: this.sets(),
       });
       this.saved.set(result);
-      localStore.remove(this.draftKey());
+      // Las decisiones del motor para la próxima sesión se calculan tras guardar (si quedó en cola, al sincronizar).
+      if (result === 'saved') void this.adaptation.syncDecisions().catch(() => undefined);
+      this.drafts.remove(this.draftKey());
       this.phase.set('done');
+    } catch (error) {
+      // Los fallos de conexión no llegan aquí (se guardan en el teléfono y se envían solos).
+      // El borrador NO se borra: sigue en este teléfono y se puede volver a intentar.
+      this.saveError.set(
+        error instanceof WorkoutRejectedError
+          ? {
+              title: 'No se pudo guardar el entrenamiento en tu cuenta.',
+              body: 'Sigue guardado en este teléfono: no has perdido nada. Revisa tus respuestas y toca Guardar otra vez. Si vuelve a fallar, sal con la X de arriba y elige «Salir y seguir después»; podrás intentarlo más tarde.',
+            }
+          : {
+              title: 'No se pudo guardar el entrenamiento.',
+              body: 'Sigue guardado en este teléfono: no has perdido nada. Comprueba que sigues con tu sesión iniciada y toca Guardar otra vez.',
+            },
+      );
     } finally {
       this.saving.set(false);
     }
@@ -2107,6 +2156,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
       load_kind: s.kind,
       bodyweight_kg: s.kind === 'lastre' || s.kind === 'asistido' ? bodyweight : null,
     };
+  }
+
+  repsOf(reps: readonly [number, number]): string {
+    return reps[0] === reps[1] ? `${reps[0]}` : `${reps[0]} a ${reps[1]}`;
   }
 
   repsWords(item: StoredExercise): string {
@@ -2202,7 +2255,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
       athlete,
       this.history().get(ex.id) ?? [],
       this.loadSettings().get(ex.id) ?? null,
-      { timed, assisted: /asistida/i.test(item.notes ?? ''), rejectedLoad: this.rejected.get(ex.id) ?? null },
+      {
+        timed,
+        assisted: /asistida/i.test(item.notes ?? ''),
+        rejectedLoad: this.rejected.get(ex.id) ?? null,
+        planned: this.plans.get(ex.id) ?? null,
+      },
     );
   }
 
@@ -2216,7 +2274,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const usedToday = this.weights()[c.item.exercise_id];
     this.weight.set(usedToday ?? c.advice.suggested);
     this.reps.set(c.item.reps_max);
+    this.baseWeight = this.weight() ?? c.plan?.load ?? null;
+    this.lastUsedWeight = null;
+    this.topWeight = null;
+    this.shortfallPending.set(false);
     this.frameIndex.set(0);
+    if (phase === 'set') this.applyStep();
     this.phase.set(phase);
   }
 

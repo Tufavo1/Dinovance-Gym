@@ -57,15 +57,15 @@ describe('cargas con marcas propias', () => {
   const target = { reps_min: 6, reps_max: 10 };
 
   it('parte de lo que la persona ya levanta', () => {
-    const base = adviseLoad(squat, target, athlete, []);
-    const mine = adviseLoad(squat, target, { ...athlete, marks: { sentadilla: { kg: 160, reps: 3 } } }, []);
+    const base = adviseLoad(squat, target, athlete);
+    const mine = adviseLoad(squat, target, { ...athlete, marks: { sentadilla: { kg: 160, reps: 3 } } });
     expect(mine.kg!).toBeGreaterThan(base.kg!);
     expect(mine.reason).toContain('marca');
   });
 
   it('ignora marcas con demasiadas repeticiones', () => {
-    const base = adviseLoad(squat, target, athlete, []);
-    const mine = adviseLoad(squat, target, { ...athlete, marks: { sentadilla: { kg: 160, reps: 20 } } }, []);
+    const base = adviseLoad(squat, target, athlete);
+    const mine = adviseLoad(squat, target, { ...athlete, marks: { sentadilla: { kg: 160, reps: 20 } } });
     expect(mine.kg).toBe(base.kg);
   });
 });

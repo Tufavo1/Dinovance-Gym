@@ -18,12 +18,13 @@ import { ProfileService } from './profile.service';
 import { ProgressionService } from './progression.service';
 import type { LoadUnit } from './progression/load-units';
 import { RoutineService, ageFrom } from './routine.service';
+import { areasOfExercise, engineLevel } from './engine/advice';
 import { buildAthleteProfile } from './routine/athlete-profile';
 import { SupabaseService } from './supabase.service';
 
 const WEEK = 7 * 86_400_000;
 const WORKOUT_COLUMNS =
-  'id,started_at,finished_at,session_rpe,paused_s,ended_early,exercises_planned,exercises_done,readiness,fatigue,discomfort_areas,discomfort_note';
+  'id,started_at,finished_at,session_rpe,paused_s,ended_early,exercises_planned,exercises_done,readiness,fatigue,discomfort_areas,discomfort_note,discomfort_score';
 
 export interface StoredReport {
   week_start: string;
@@ -136,7 +137,7 @@ export class ReportService {
       const rows = await fetchAllRows<Row>((from, to) =>
         this.sb
           .from('set_logs')
-          .select('workout_id,exercise_id,set_number,reps,load_value,load_unit,rir')
+          .select('workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,set_kind,shortfall_reason')
           .in('workout_id', ids)
           .order('id')
           .range(from, to),
@@ -189,6 +190,11 @@ export class ReportService {
       settings,
       weeklyRange: (key) => (athlete ? weeklyRange(key, athlete.programme) : null),
       defaultRir,
+      engine: {
+        level: engineLevel(athlete?.rank ?? 0),
+        cautious: athlete?.cautious ?? false,
+        areasOf: (id) => areasOfExercise(this.catalog.byId().get(id), this.catalog.areaMuscles()),
+      },
     });
   }
 }

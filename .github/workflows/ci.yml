@@ -64,6 +64,9 @@ jobs:
       - name: Revisar el script de migraciones
         run: bash -n scripts/migrate.sh
 
+      - name: Reglas de seguridad (el SQL coincide con el TS)
+        run: node scripts/build-safety-sql.mjs --check
+
       - name: Lint (eslint, tipos e2e y prettier)
         run: npm run lint
 

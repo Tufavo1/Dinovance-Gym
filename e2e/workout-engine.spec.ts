@@ -1,0 +1,1062 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page, type Route } from '@playwright/test';
+
+/**
+ * Punta a punta del entrenamiento guiado con el motor adaptativo, SIN servidor real: todo el tráfico a
+ * Supabase (http://127.0.0.1:54421) se intercepta con page.route y responde con datos sintéticos.
+ * No hay usuarios ni datos reales. Los cuerpos enviados a la RPC log_workout se capturan y se verifican.
+ */
+
+const API = 'http://127.0.0.1:54421';
+const UID = '00000000-0000-4000-8000-0000000000a1';
+const DAY_ID = 'day-engine-1';
+const EX_BENCH = 'ex-bench';
+const EX_LEG = 'ex-legext';
+const DAY_MS = 86_400_000;
+
+const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const fakeJwt = () =>
+  `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: UID, role: 'authenticated', exp: 4_102_444_800 })}.firma`;
+
+const USER = {
+  id: UID,
+  aud: 'authenticated',
+  role: 'authenticated',
+  email: 'sintetico@example.test',
+  app_metadata: {},
+  user_metadata: {},
+  created_at: '2026-01-01T00:00:00Z',
+};
+const session = () => ({
+  access_token: fakeJwt(),
+  token_type: 'bearer',
+  expires_in: 3600,
+  expires_at: Math.floor(Date.now() / 1000) + 3600,
+  refresh_token: 'refresh-sintetico',
+  user: USER,
+});
+
+const spec = (kind: string, reps: [number, number], rir: number | null, rest: number, pct?: number, vol = true) => ({
+  kind,
+  reps,
+  rir,
+  rest_sec: rest,
+  counts_as_volume: vol,
+  ...(pct ? { load_pct: pct } : {}),
+});
+
+const SHOTS = process.env['SHOTS'] ?? 'test-results/shots';
+const shot = (name: string) => `${SHOTS}/${name}.png`;
+
+const catalog = [
+  {
+    id: EX_BENCH,
+    name: 'Barbell Bench Press',
+    name_es: 'Press de banca',
+    category: 'strength',
+    level: 'beginner',
+    force_type: 'push',
+    mechanic: 'compound',
+    equipment: 'barbell',
+    primary_muscles: ['chest'],
+    secondary_muscles: ['triceps'],
+    instructions: ['Acuéstate en el banco.', 'Baja la barra al pecho.', 'Empuja hacia arriba.'],
+    images: ['bench/0.jpg', 'bench/1.jpg'],
+  },
+  {
+    id: EX_LEG,
+    name: 'Leg Extensions',
+    name_es: 'Extensión de piernas',
+    category: 'strength',
+    level: 'beginner',
+    force_type: 'push',
+    mechanic: 'isolation',
+    equipment: 'machine',
+    primary_muscles: ['quadriceps'],
+    secondary_muscles: [],
+    instructions: ['Siéntate en la máquina.', 'Extiende las piernas.'],
+    images: ['legext/0.jpg', 'legext/1.jpg'],
+  },
+];
+
+function buildRoutine() {
+  return {
+    id: 'routine-sint-1',
+    name: 'Rutina sintética',
+    goal: 'hipertrofia',
+    place: 'gimnasio',
+    notes: null,
+    is_active: true,
+    days_per_week: 3,
+    created_at: new Date(Date.now() - 21 * DAY_MS).toISOString(),
+    shared_by_name: null,
+    routine_days: [
+      {
+        id: DAY_ID,
+        day_index: 1,
+        name: 'Empuje',
+        estimated_minutes: 40,
+        objective: null,
+        routine_exercises: [
+          {
+            id: 're-1',
+            exercise_id: EX_BENCH,
+            position: 1,
+            sets: 2,
+            reps_min: 6,
+            reps_max: 8,
+            rest_seconds: 5,
+            notes: null,
+            rir_min: 1,
+            rir_max: 2,
+            tempo: null,
+            rationale: 'Compuesto principal de pecho.',
+            prescription: {
+              role: 'compuesto_principal',
+              rir_target: [1, 2],
+              rule_ids: ['R-04'],
+              engine_version: '2.0.0',
+              set_plan: [
+                spec('aproximacion', [5, 5], null, 5, 0.5, false),
+                spec('aproximacion', [3, 3], null, 5, 0.7, false),
+                spec('top', [6, 8], 1, 5),
+                spec('backoff', [8, 10], 2, 5, 0.9),
+              ],
+            },
+          },
+          {
+            id: 're-2',
+            exercise_id: EX_LEG,
+            position: 2,
+            sets: 2,
+            reps_min: 10,
+            reps_max: 12,
+            rest_seconds: 5,
+            notes: null,
+            rir_min: 1,
+            rir_max: 2,
+            tempo: null,
+            rationale: null,
+            prescription: {
+              role: 'aislamiento',
+              rir_target: [1, 2],
+              rule_ids: ['R-08'],
+              engine_version: '2.0.0',
+              set_plan: [
+                spec('efectiva', [10, 12], 2, 5),
+                spec('efectiva', [10, 12], 1, 5),
+                spec('drop', [8, 12], 0, 0, 0.7),
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+interface BackendOptions {
+  /** true = todo lo que vaya a log_workout falla sin red. */
+  offline?: boolean;
+  /** true = el servidor guarda el entrenamiento pero la respuesta se pierde (la red cae justo después). */
+  loseResponse?: boolean;
+  /** Retraso (ms) de la respuesta de log_workout. */
+  logDelay?: number;
+}
+
+class Backend {
+  logCalls: Record<string, unknown>[] = [];
+  /** client_id ya "guardados" en el servidor simulado (log_workout idempotente por client_id). */
+  stored = new Set<string>();
+  unhandled: string[] = [];
+  offline: boolean;
+  loseResponse: boolean;
+  logDelay: number;
+  /** Con historial, el plan sale de los registros previos. 'subir' = top set en 8 repeticiones con RIR 3 (el motor sube la carga). */
+  history = true;
+  historyMode: 'mantener' | 'subir' | 'dolor' = 'mantener';
+  /** Con vínculo de pareja aceptado y una oferta de rutina recibida (pantalla /pareja). */
+  partnerOffers = false;
+
+  constructor(opts: BackendOptions = {}) {
+    this.offline = opts.offline ?? false;
+    this.loseResponse = opts.loseResponse ?? false;
+    this.logDelay = opts.logDelay ?? 0;
+  }
+
+  private history_() {
+    const w1 = { id: 'w-old-1', started_at: new Date(Date.now() - 10 * DAY_MS).toISOString() };
+    const w2 = { id: 'w-old-2', started_at: new Date(Date.now() - 5 * DAY_MS).toISOString() };
+    const w3 = { id: 'w-old-3', started_at: new Date(Date.now() - 2 * DAY_MS).toISOString() };
+    const up = this.historyMode !== 'mantener';
+    const sets = (w: string, load: number) =>
+      [
+        [1, 5, null, load * 0.5, 'aproximacion'],
+        [2, 3, null, load * 0.7, 'aproximacion'],
+        [3, up ? 8 : 7, up ? 3 : 1, load, 'top'],
+        [4, up ? 10 : 9, up ? 3 : 2, load * 0.9, 'backoff'],
+      ].map(([n, reps, rir, l, kind]) => ({
+        id: `${w}-s${n}`,
+        workout_id: w,
+        exercise_id: EX_BENCH,
+        set_number: n,
+        reps,
+        rir,
+        load_value: l,
+        load_unit: 'kg',
+        set_kind: kind,
+        shortfall_reason: null,
+        started_at: [w1, w2, w3].find((x) => x.id === w)!.started_at,
+      }));
+    return {
+      workouts: [w1, w2, w3],
+      sets: [...sets(w1.id, 60), ...sets(w2.id, 60), ...sets(w3.id, this.historyMode === 'mantener' ? 62.5 : 60)],
+    };
+  }
+
+  private tableRows(table: string): unknown[] {
+    const h = this.history ? this.history_() : { workouts: [], sets: [] };
+    switch (table) {
+      case 'profiles':
+        return [
+          {
+            id: UID,
+            full_name: 'Persona Sintética',
+            phone: null,
+            birth_date: '1995-05-05',
+            gender: 'masculino',
+            weight_kg: 75,
+            height_cm: 175,
+            country: 'CL',
+          },
+        ];
+      case 'health_profiles':
+        return [
+          {
+            user_id: UID,
+            experience: 'intermedio',
+            days_per_week: 3,
+            session_minutes: 60,
+            places: ['gimnasio'],
+            goal: 'hipertrofia',
+            secondary_goals: [],
+            focus_areas: [],
+            sports: [],
+            training_styles: ['pesas'],
+            place_equipment: {},
+            last_trained: 'esta_semana',
+            past_activities: [],
+            pregnancy_status: 'no',
+            has_medical_condition: false,
+            medical_notes: null,
+            consent_health_data: true,
+            consent_at: '2026-01-01T00:00:00Z',
+          },
+        ];
+      case 'exercises':
+        return catalog;
+      case 'area_muscles':
+        return [{ area: 'pecho', muscle: 'chest', risk: 'alto' }];
+      case 'routines':
+        return [buildRoutine()];
+      case 'set_history':
+        return h.sets;
+      case 'workout_logs':
+        return h.workouts.map((w, i) => {
+          const pain = this.historyMode === 'dolor' && i === h.workouts.length - 1;
+          return {
+            ...w,
+            routine_day_id: DAY_ID,
+            finished_at: w.started_at,
+            readiness: 4,
+            fatigue: 2,
+            session_rpe: 7,
+            discomfort_areas: pain ? ['pecho'] : [],
+            discomfort_score: pain ? 8 : null,
+          };
+        });
+      case 'set_logs':
+        return h.sets;
+      case 'routine_share_offers':
+        return this.partnerOffers
+          ? [
+              {
+                id: 'offer-1',
+                from_user: '00000000-0000-4000-8000-0000000000b2',
+                to_user: UID,
+                routine_name: 'Rutina de la pareja',
+                status: 'pendiente',
+                created_at: '2026-01-02T00:00:00Z',
+                decided_at: null,
+                accepted_routine_id: null,
+              },
+            ]
+          : [];
+      default:
+        return [];
+    }
+  }
+
+  private cors(route: Route): Record<string, string> {
+    const req = route.request().headers()['access-control-request-headers'];
+    return {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': req ?? '*',
+      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+      'access-control-expose-headers': 'content-range',
+    };
+  }
+
+  private json(route: Route, body: unknown, status = 200) {
+    return route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: this.cors(route),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async handle(route: Route) {
+    const req = route.request();
+    const url = new URL(req.url());
+    const method = req.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: this.cors(route) });
+    const path = url.pathname;
+
+    if (path.startsWith('/auth/v1/user')) return this.json(route, USER);
+    if (path.startsWith('/auth/v1/token')) return this.json(route, session());
+    if (path.startsWith('/auth/v1/logout')) return route.fulfill({ status: 204, headers: this.cors(route) });
+
+    if (path === '/rest/v1/rpc/log_workout') {
+      const body = req.postDataJSON() as { p_workout: Record<string, unknown> };
+      this.logCalls.push(body.p_workout);
+      if (this.logDelay) await new Promise((r) => setTimeout(r, this.logDelay));
+      const cid = body.p_workout['client_id'] as string | undefined;
+      if (this.loseResponse && cid && !this.stored.has(cid)) {
+        this.stored.add(cid);
+        return route.abort('connectionreset');
+      }
+      if (this.offline) return route.abort('internetdisconnected');
+      if (cid && this.stored.has(cid))
+        return this.json(
+          route,
+          {
+            code: '23505',
+            message: 'duplicate key value violates unique constraint "workout_logs_client_idx"',
+            details: '',
+            hint: null,
+          },
+          409,
+        );
+      if (cid) this.stored.add(cid);
+      return this.json(route, 'wl-1');
+    }
+    if (path === '/rest/v1/rpc/my_partner' && this.partnerOffers)
+      return this.json(route, [
+        {
+          link_id: 'link-1',
+          partner_user_id: '00000000-0000-4000-8000-0000000000b2',
+          partner_name: 'Pareja Sintética',
+          status: 'aceptada',
+          i_invited: true,
+          i_share: true,
+          partner_shares: true,
+        },
+      ]);
+    if (path.startsWith('/rest/v1/rpc/')) {
+      this.unhandled.push(`${method} ${path}`);
+      return this.json(route, null);
+    }
+    if (path.startsWith('/rest/v1/')) {
+      const table = path.slice('/rest/v1/'.length);
+      if (method !== 'GET' && method !== 'HEAD')
+        return route.fulfill({ status: 201, headers: this.cors(route), body: '' });
+      const data = this.tableRows(table);
+      if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
+        return data.length === 1
+          ? this.json(route, data[0])
+          : this.json(route, { code: 'PGRST116', message: 'no rows', details: '', hint: null }, 406);
+      }
+      return this.json(route, data);
+    }
+    this.unhandled.push(`${method} ${path}`);
+    return this.json(route, {});
+  }
+}
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function boot(page: Page, backend: Backend, opts: { seedSession?: boolean } = {}) {
+  await page.route(`${API}/**`, (route) => backend.handle(route));
+  await page.route('https://raw.githubusercontent.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
+  );
+  if (opts.seedSession !== false) {
+    await page.addInitScript((s) => {
+      if (!localStorage.getItem('sb-127-auth-token')) localStorage.setItem('sb-127-auth-token', JSON.stringify(s));
+    }, session());
+  }
+}
+
+const main = (page: Page) => page.locator('ion-footer .main');
+const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
+const WAIT = { timeout: 15_000 };
+const draftKey = `avanza.draft.${UID}.session.${DAY_ID}`;
+const pendingKey = `avanza.pending-workouts.${UID}`;
+
+const lsGet = (page: Page, key: string) =>
+  page.evaluate((k) => {
+    const raw = localStorage.getItem(k);
+    return raw ? JSON.parse(raw) : null;
+  }, key);
+
+/** Pulsa "Empezar" y espera a la serie indicada (la cuenta regresiva dura unos 4 s). */
+async function begin(page: Page, firstTitle: string | RegExp) {
+  await main(page).click();
+  await expect(heading(page, firstTitle)).toBeVisible(WAIT);
+}
+
+async function setReps(page: Page, reps: number) {
+  const value = page.locator('app-set-entry .stepper .value');
+  for (let i = 0; i < 40; i++) {
+    const cur = Number(await value.innerText());
+    if (cur === reps) return;
+    const next = cur < reps ? cur + 1 : cur - 1;
+    await page.getByRole('button', { name: cur < reps ? 'Más repeticiones' : 'Menos repeticiones' }).click();
+    await expect(value).toHaveText(String(next));
+  }
+  throw new Error('no se pudo fijar el número de repeticiones');
+}
+
+async function setLoad(page: Page, kg: number) {
+  const input = page.getByLabel('Carga', { exact: true });
+  await input.fill(String(kg).replace('.', ','));
+  await input.blur();
+}
+
+const loadValue = async (page: Page) =>
+  (await page.getByLabel('Carga', { exact: true }).inputValue()).replace(',', '.');
+
+async function pickRir(page: Page, text: string | RegExp) {
+  await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible(WAIT);
+  await page.getByRole('button', { name: text }).click();
+}
+
+async function skipRest(page: Page) {
+  await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+  await page.getByRole('button', { name: 'Saltar descanso' }).click();
+}
+
+/** Recorre el día completo con series "limpias" y llega a la pantalla de cierre. */
+async function playWholeDay(page: Page, opts: { stopBefore?: 'top-rir' | 'backoff-rir' } = {}) {
+  await begin(page, 'Aproximación 1 de 2');
+  await main(page).click(); // Aproximación 1 lista
+  await skipRest(page);
+  await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+  await main(page).click();
+  await skipRest(page);
+  await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+  await main(page).click();
+  if (opts.stopBefore === 'top-rir') return;
+  await pickRir(page, /Me quedaba 1/);
+  await skipRest(page);
+  await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+  await main(page).click();
+  if (opts.stopBefore === 'backoff-rir') return;
+  await pickRir(page, /Me quedaban 2/);
+  await page.getByRole('button', { name: '8', exact: true }).click(); // calificación del ejercicio
+  await main(page).click(); // Siguiente ejercicio
+  await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+  await begin(page, 'Serie 1 de 2');
+  await main(page).click();
+  await pickRir(page, /Me quedaban 2/);
+  await skipRest(page);
+  await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+  await main(page).click();
+  await pickRir(page, /Me quedaba 1/);
+  // Antes del drop no hay descanso.
+  await expect(heading(page, 'Drop set')).toBeVisible(WAIT);
+  await main(page).click();
+  await pickRir(page, /No podía ni una más/);
+  await page.getByRole('button', { name: '9', exact: true }).click();
+  await main(page).click(); // Terminar el día
+  await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+}
+
+test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)', () => {
+  test('sesión completa: aproximaciones, serie corta, descanso con explicación, drop, molestia y guardado', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    backend.historyMode = 'subir';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+
+    // --- Presentación: explicaciones en lista
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Tu objetivo')).toBeVisible();
+    await page.getByText('¿Por qué esta prescripción?').click();
+    const items = page.locator('app-engine-notes details ul li');
+    expect(await items.count()).toBeGreaterThan(0);
+    await page.screenshot({ path: shot('01-presentacion'), fullPage: true });
+
+    // --- Aproximaciones: sin RIR, directo al descanso
+    await begin(page, 'Aproximación 1 de 2');
+    await expect(main(page)).toHaveText('Aproximación 1 lista');
+    await expect(page.getByText(/te quedan 1 o 2 más/)).toHaveCount(0); // aproximación: sin RIR objetivo
+    await main(page).click();
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    await expect(page.getByTestId('rest-reason')).toHaveCount(0); // antes de una aproximación: sin motivo de carga
+    await skipRest(page);
+    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    // Descanso previo a la serie top: aquí SÍ se explica la carga.
+    await expect(page.getByTestId('rest-reason')).toContainText('sube de 60 a 62,5');
+    await skipRest(page);
+
+    // --- Top set corto: pregunta "¿Qué pasó?"
+    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await expect(page.getByText(/te quedan 1 o 2 más/)).toBeVisible();
+    const topLoad = await loadValue(page);
+    await setReps(page, 4); // por debajo del mínimo (6)
+    await main(page).click();
+    await expect(page.getByText('¿Qué pasó?')).toBeVisible();
+    await page.screenshot({ path: shot('02-serie-corta'), fullPage: true });
+    await page.getByRole('button', { name: 'Cansancio' }).click();
+    await pickRir(page, /No podía ni una más/);
+
+    // --- Descanso: explicación de la carga del motor
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    await page.screenshot({ path: shot('03-descanso'), fullPage: true });
+    // Antes del back-off no se muestra el motivo de carga del top.
+    await expect(page.getByTestId('rest-reason')).toHaveCount(0);
+    expect(topLoad).toBe('62.5');
+    await page.getByRole('button', { name: 'Saltar descanso' }).click();
+
+    // --- Back-off a % del top set realmente usado
+    await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+    const backoffLoad = Number(await loadValue(page));
+    expect(Math.abs(backoffLoad - Number(topLoad) * 0.9)).toBeLessThanOrEqual(1.25); // redondeo al salto de 2,5
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await page.getByRole('button', { name: '8', exact: true }).click();
+    await main(page).click();
+
+    // --- Ejercicio 2 con drop set sobre la carga REAL de la serie anterior
+    await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+    await begin(page, 'Serie 1 de 2');
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await skipRest(page);
+    await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+    await setLoad(page, 40);
+    await main(page).click();
+    await pickRir(page, /Me quedaba 1/);
+    await expect(heading(page, 'Drop set')).toBeVisible(WAIT); // sin descanso previo
+    const dropLoad = Number(await loadValue(page));
+    expect(dropLoad).toBeGreaterThanOrEqual(27.5);
+    expect(dropLoad).toBeLessThanOrEqual(28.5); // 40 kg x 0,7 = 28
+    await main(page).click();
+    await pickRir(page, /No podía ni una más/);
+    await page.getByRole('button', { name: '9', exact: true }).click();
+    await main(page).click();
+
+    // --- Cierre: esfuerzo, molestia con intensidad y guardado
+    await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+    await page.getByRole('button', { name: '8', exact: true }).click(); // sRPE
+    await page.getByRole('button', { name: 'Hombro' }).click();
+    await expect(page.getByText('Intensidad de la molestia')).toBeVisible();
+    await page
+      .getByRole('group', { name: /Intensidad de la molestia/ })
+      .getByRole('button', { name: '6', exact: true })
+      .click();
+    await page.screenshot({ path: shot('04-cierre'), fullPage: true });
+    await main(page).click(); // Guardar
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+
+    expect(backend.logCalls).toHaveLength(1);
+    const w = backend.logCalls[0] as { sets: Record<string, unknown>[] } & Record<string, unknown>;
+    const sets = w.sets;
+    expect(sets.map((s) => s['set_kind'])).toEqual([
+      'aproximacion',
+      'aproximacion',
+      'top',
+      'backoff',
+      'efectiva',
+      'efectiva',
+      'drop',
+    ]);
+    expect(sets.map((s) => s['set_number'])).toEqual([1, 2, 3, 4, 1, 2, 3]);
+    expect(sets[2]).toMatchObject({ reps: 4, rir: 0, shortfall_reason: 'fatiga' });
+    expect(sets[3]['shortfall_reason']).toBeUndefined();
+    expect(sets[6]).toMatchObject({ weight_kg: dropLoad, rir: 0 });
+    expect(sets[0]['rir']).toBeNull();
+    expect(w['discomfort_areas']).toEqual(['hombro']);
+    expect(w['discomfort_score']).toBe(6);
+    expect(w['session_rpe']).toBe(8);
+    expect(w['client_id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(w['ended_early']).toBe(false);
+    expect(await lsGet(page, draftKey)).toBeNull(); // el borrador se borra al guardar
+    expect(backend.unhandled).toEqual([]);
+  });
+
+  test('sin molestia marcada no se envía discomfort_score', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls).toHaveLength(1);
+    expect(backend.logCalls[0]['discomfort_areas']).toEqual([]);
+    expect('discomfort_score' in backend.logCalls[0]).toBe(false);
+  });
+
+  test('DEFECTO D1: con historial "mantener", la serie top no debe arrancar con la carga del back-off', async ({
+    page,
+  }) => {
+    // Historial: top 62,5 kg + back-off 56,25 kg (90 %). El motor dice "se mantiene la carga 62,5" pero propone 56,25.
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('section.load')).toContainText('se mantiene la carga 62,5');
+    expect(await loadValue(page)).toBe('62.5');
+  });
+
+  test('dolor reciente en la zona: aviso de bloqueo de progresión y la carga no sube', async ({ page }) => {
+    const backend = new Backend();
+    backend.historyMode = 'dolor';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await expect(
+      page.getByRole('note').filter({ hasText: 'Hoy no se subirá la carga de este ejercicio.' }),
+    ).toBeVisible();
+    // Con la misma historia (2 sesiones al tope con RIR 3) y sin dolor, subiría a 62,5: con dolor NO debe subir.
+    // (Se espera 60 = "se mantiene"; hoy sale 54 por el defecto D1, que aquí no se vuelve a afirmar.)
+    expect(Number(await loadValue(page))).toBeLessThanOrEqual(60);
+  });
+
+  test('borrador: recargar a mitad de sesión restaura el avance sin duplicar series ni cambiar client_id', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Aproximación 1 de 2');
+    await main(page).click(); // aproximación 1 hecha -> descanso
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    const before = await lsGet(page, draftKey);
+    expect(before.sets).toHaveLength(1);
+
+    await page.reload(); // la app se cierra y se reabre en pleno descanso: se retoma en la serie que falta
+    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible({ timeout: 20_000 });
+    await autoplay(page);
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+
+    expect(backend.logCalls).toHaveLength(1);
+    const sets = backend.logCalls[0]['sets'] as Record<string, unknown>[];
+    expect(backend.logCalls[0]['client_id']).toBe(before.clientId);
+    const bench = sets.filter((x) => x['exercise_id'] === EX_BENCH).map((x) => x['set_number']);
+    expect(bench).toEqual([1, 2, 3, 4]); // sin series repetidas ni perdidas
+    expect(sets.filter((x) => x['rir'] === null && x['set_kind'] !== 'aproximacion')).toEqual([]);
+    expect(await lsGet(page, draftKey)).toBeNull();
+  });
+
+  test('DEFECTO D2: recargar justo tras "Serie top lista" (antes de elegir RIR) no debe duplicar la serie', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page, { stopBefore: 'top-rir' });
+    await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible();
+    await page.reload();
+    await expect(heading(page, /Serie top|Back-off/)).toBeVisible({ timeout: 20_000 });
+    await autoplay(page);
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    const sets = backend.logCalls[0]['sets'] as Record<string, unknown>[];
+    const bench = sets.filter((x) => x['exercise_id'] === EX_BENCH).map((x) => x['set_number']);
+    expect(bench).toEqual([1, 2, 3, 4]);
+  });
+
+  test('borrador de otra persona no se restaura', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.addInitScript(
+      ([k, d]) => localStorage.setItem(k as string, d as string),
+      [
+        `avanza.draft.00000000-0000-4000-8000-0000000000b2.session.${DAY_ID}`,
+        JSON.stringify({
+          dayId: DAY_ID,
+          startedAt: new Date().toISOString(),
+          index: 1,
+          setNumber: 2,
+          phase: 'set',
+          sets: [{ exercise_id: EX_BENCH, set_number: 1, reps: 5, weight_kg: 20, rir: null }],
+          weights: {},
+          clientId: 'ajeno',
+        }),
+      ],
+    );
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Ya hiciste/)).toHaveCount(0);
+    await expect(page.getByText('Ejercicio 1 de 2')).toBeVisible();
+  });
+
+  test('guardar sin conexión: queda en cola y al volver la red se reenvía UNA vez con el mismo client_id', async ({
+    page,
+  }) => {
+    const backend = new Backend({ offline: true });
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page);
+    await main(page).click(); // Guardar (sin red)
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    await expect(page.getByText(/Sin conexión: lo guardamos en tu teléfono/)).toBeVisible();
+    const queue = await lsGet(page, pendingKey);
+    expect(queue).toHaveLength(1);
+    const cid = queue[0].client_id as string;
+    expect(cid).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await lsGet(page, draftKey)).toBeNull();
+    expect(backend.logCalls).toHaveLength(1);
+
+    backend.offline = false; // vuelve la red
+    await page.getByRole('button', { name: 'Volver al inicio' }).click();
+    await expect.poll(() => backend.logCalls.length, { timeout: 20_000 }).toBe(2);
+    expect(backend.logCalls.map((c) => c['client_id'])).toEqual([cid, cid]);
+    await expect.poll(() => lsGet(page, pendingKey), { timeout: 10_000 }).toBeNull();
+
+    // Otra visita al inicio no reenvía nada.
+    await page.reload();
+    await page.waitForTimeout(2500);
+    expect(backend.logCalls).toHaveLength(2);
+    expect(backend.stored.size).toBe(1);
+  });
+
+  test('respuesta perdida (el servidor sí guardó): el reintento recibe duplicado y no crea un segundo registro', async ({
+    page,
+  }) => {
+    const backend = new Backend({ loseResponse: true });
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(await lsGet(page, pendingKey)).toHaveLength(1);
+    await page.getByRole('button', { name: 'Volver al inicio' }).click();
+    await expect.poll(() => backend.logCalls.length, { timeout: 20_000 }).toBe(2);
+    await expect.poll(() => lsGet(page, pendingKey), { timeout: 10_000 }).toBeNull();
+    expect(backend.stored.size).toBe(1);
+    expect(await lsGet(page, `${pendingKey}.rejected`)).toBeNull(); // 23505 del índice de client_id = ya guardado, no rechazo
+  });
+
+  test('doble toque en Guardar envía un solo entrenamiento', async ({ page }) => {
+    const backend = new Backend({ logDelay: 1500 });
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page);
+    await main(page).dblclick();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    await page.waitForTimeout(500);
+    expect(backend.logCalls).toHaveLength(1);
+  });
+
+  test('DEFECTO D3: doble toque en "Serie lista" de una aproximación no debe registrar también la siguiente', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await main(page).dblclick(); // Empezar
+    await expect(heading(page, 'Aproximación 1 de 2')).toBeVisible(WAIT);
+    await main(page).dblclick(); // Aproximación 1 lista
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    const draft = await lsGet(page, draftKey);
+    expect(draft.sets).toHaveLength(1);
+  });
+
+  test('doble toque en "Empezar" no se salta la cuenta regresiva ni duplica nada', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await main(page).dblclick();
+    await expect(heading(page, 'Aproximación 1 de 2')).toBeVisible(WAIT);
+    expect((await lsGet(page, draftKey)).sets).toHaveLength(0);
+  });
+
+  test('capturas claro/oscuro (serie y descanso), desbordes y objetivos táctiles en Pixel 7 y 320 px', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    backend.historyMode = 'subir';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Aproximación 1 de 2');
+    await main(page).click();
+    await skipRest(page);
+    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await setReps(page, 4);
+
+    const report: string[] = [];
+    const audit = async (label: string) => {
+      const r = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const over = [...document.querySelectorAll('ion-content *, ion-footer *')]
+          .filter((e) => {
+            const b = e.getBoundingClientRect();
+            return b.width > 0 && (b.right > vw + 1 || b.left < -1);
+          })
+          .map((e) => `${e.tagName.toLowerCase()}.${(e as HTMLElement).className?.toString().split(' ')[0] ?? ''}`)
+          .slice(0, 6);
+        const small = [...document.querySelectorAll('button, ion-button, input')]
+          .map((e) => ({ e, b: e.getBoundingClientRect() }))
+          .filter(({ b }) => b.width > 0 && b.height > 0 && (b.height < 44 || b.width < 44))
+          .map(
+            ({ e, b }) =>
+              `${e.tagName.toLowerCase()}[${(e.textContent ?? e.getAttribute('aria-label') ?? '').trim().slice(0, 20)}] ${Math.round(b.width)}x${Math.round(b.height)}`,
+          );
+        return { vw, scrollW: document.documentElement.scrollWidth, over, small };
+      });
+      report.push(
+        `${label}: vw=${r.vw} scrollW=${r.scrollW} fuera=${JSON.stringify(r.over)} <44px=${JSON.stringify(r.small)}`,
+      );
+      expect(r.scrollW, `${label}: desborde horizontal`).toBeLessThanOrEqual(r.vw);
+      expect(r.over, `${label}: elementos fuera de pantalla`).toEqual([]);
+    };
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [vp, size] of [
+        ['pixel7', { width: 412, height: 915 }],
+        ['w320', { width: 320, height: 640 }],
+      ] as const) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: shot(`serie-${scheme}-${vp}`), fullPage: false });
+        await audit(`serie ${scheme} ${vp}`);
+      }
+    }
+    await page.setViewportSize({ width: 412, height: 915 });
+    await main(page).click();
+    await page.getByRole('button', { name: 'Cansancio' }).click();
+    await pickRir(page, /Me quedaba 1/);
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [vp, size] of [
+        ['pixel7', { width: 412, height: 915 }],
+        ['w320', { width: 320, height: 640 }],
+      ] as const) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: shot(`descanso-${scheme}-${vp}`), fullPage: false });
+        await audit(`descanso ${scheme} ${vp}`);
+      }
+    }
+    test.info().annotations.push({ type: 'auditoria', description: report.join('\n') });
+  });
+
+  test('medidas: título de cabecera sin recorte y control de carga >= 44 px a 320 px y en Pixel 7', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    backend.historyMode = 'subir';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Aproximación 1 de 2');
+    const report: string[] = [];
+    for (const [vp, size] of [
+      ['pixel7', { width: 412, height: 915 }],
+      ['w320', { width: 320, height: 640 }],
+    ] as const) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(300);
+      const m = await page.evaluate(() => {
+        const title = document.querySelector('ion-header ion-title') as HTMLElement;
+        const inner = (title.shadowRoot?.querySelector('.toolbar-title') as HTMLElement | null) ?? title;
+        // Elemento de título visible (el abreviado o el completo, según el ancho).
+        const visible = [...title.querySelectorAll<HTMLElement>('span')].find(
+          (e) => e.getBoundingClientRect().width > 4,
+        );
+        const box = (e: Element | null) => {
+          const b = e?.getBoundingClientRect();
+          return b ? { w: Math.round(b.width), h: Math.round(b.height) } : null;
+        };
+        return {
+          scrollW: inner.scrollWidth,
+          clientW: inner.clientWidth,
+          visibleText: visible?.textContent?.trim() ?? '',
+          input: box(document.querySelector('app-load-input input')),
+          field: box(document.querySelector('app-load-input .field')),
+          minus: box(document.querySelectorAll('app-load-input .row ion-button')[0]),
+          plus: box(document.querySelectorAll('app-load-input .row ion-button')[1]),
+        };
+      });
+      report.push(`${vp}: ${JSON.stringify(m)}`);
+      expect(m.scrollW, `${vp}: título recortado`).toBeLessThanOrEqual(m.clientW);
+      expect(m.visibleText, `${vp}: título visible`).toMatch(/^(Ejercicio )?1 de 2$/);
+      for (const k of ['input', 'field', 'minus', 'plus'] as const) {
+        expect(m[k], `${vp}: ${k}`).toBeTruthy();
+        expect(m[k]!.h, `${vp}: alto de ${k}`).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.getByText('Ejercicio 1 de 2')).toHaveCount(1); // el nombre completo sigue en el DOM
+      const aria = await page.locator('ion-header ion-title .t-long').textContent();
+      expect(aria?.trim()).toBe('Ejercicio 1 de 2');
+    }
+    test.info().annotations.push({ type: 'medidas', description: report.join('\n') });
+  });
+});
+
+/** Completa lo que falte del día con respuestas neutras hasta llegar al cierre. */
+async function autoplay(page: Page) {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    if (await heading(page, '¡Terminaste!').isVisible()) return;
+    if (await heading(page, 'Descansa').isVisible()) {
+      await page.getByRole('button', { name: 'Saltar descanso' }).click();
+    } else if (await page.getByText('¿Qué pasó?').isVisible()) {
+      await page.getByRole('button', { name: 'Omitir' }).click();
+    } else if (await heading(page, '¿Cuántas repeticiones más podías hacer?').isVisible()) {
+      await page.getByRole('button', { name: /Me quedaban 2/ }).click();
+    } else if (await heading(page, '¡Listo!').isVisible()) {
+      await page.getByRole('button', { name: '8', exact: true }).click();
+      await main(page).click();
+    } else if (await main(page).isVisible()) {
+      const label = (await main(page).innerText()).trim();
+      if (/^(Empezar|Continuar|Serie extra)/.test(label)) {
+        await main(page).click();
+        await page.waitForTimeout(4500); // cuenta regresiva
+      } else if (/lista$|^Listo$|^Terminar el día$|^Siguiente ejercicio$/.test(label)) {
+        await main(page).click();
+      }
+    }
+    await page.waitForTimeout(250);
+  }
+  throw new Error('autoplay: no se llegó al cierre del día');
+}
+
+/**
+ * Accesibilidad automática (axe, WCAG 2.0/2.1/2.2 A y AA) sobre las pantallas clave. Cada prueba falla si
+ * hay violaciones y las lista (regla, impacto, nodo) para que el equipo de interfaz las corrija.
+ */
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function axeScan(page: Page, screen: string) {
+  // Deja terminar las transiciones de página de Ionic antes de medir contraste.
+  await page.waitForTimeout(700);
+  const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  const report = violations.map((v) => ({
+    id: v.id,
+    impact: v.impact,
+    help: v.help,
+    nodes: v.nodes.map((n) => ({ target: n.target.join(' '), html: n.html.slice(0, 140) })),
+  }));
+  if (report.length) console.warn(`AXE[${screen}] ${JSON.stringify(report)}`);
+  expect(report, `violaciones axe en ${screen}`).toEqual([]);
+}
+
+test.describe('accesibilidad (axe) con backend simulado', () => {
+  test('inicio de sesión', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByText('Bienvenido/a')).toBeVisible();
+    await axeScan(page, 'login');
+  });
+
+  test('registro', async ({ page }) => {
+    await page.goto('/registro');
+    await expect(page.locator('ion-input[formcontrolname=password]')).toBeVisible();
+    await axeScan(page, 'registro');
+  });
+
+  test('entrenamiento: presentación, serie, serie corta, descanso, RIR y fin', async ({ page }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    backend.historyMode = 'subir';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    const failures: string[] = [];
+    const scan = async (name: string) => {
+      try {
+        await axeScan(page, name);
+      } catch (e) {
+        failures.push(`${name}: ${(e as Error).message.split('\n')[0]}`);
+      }
+    };
+    await scan('presentación del ejercicio');
+
+    await begin(page, 'Aproximación 1 de 2');
+    await main(page).click();
+    await skipRest(page);
+    await main(page).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await scan('serie (top)');
+
+    await setReps(page, 4);
+    await main(page).click();
+    await expect(page.getByText('¿Qué pasó?')).toBeVisible();
+    await scan('serie corta (¿qué pasó?)');
+    await page.getByRole('button', { name: 'Cansancio' }).click();
+    await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible(WAIT);
+    await scan('pregunta de RIR');
+    await page.getByRole('button', { name: /No podía ni una más/ }).click();
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+    await scan('descanso');
+    await page.getByRole('button', { name: 'Saltar descanso' }).click();
+
+    // Resto del día con respuestas limpias (igual que playWholeDay, desde el back-off).
+    await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await page.getByRole('button', { name: '8', exact: true }).click();
+    await main(page).click();
+    await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+    await begin(page, 'Serie 1 de 2');
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await skipRest(page);
+    await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /Me quedaba 1/);
+    await expect(heading(page, 'Drop set')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /No podía ni una más/);
+    await page.getByRole('button', { name: '9', exact: true }).click();
+    await main(page).click();
+    await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+    await scan('fin del día');
+    expect(failures, failures.join('\n')).toEqual([]);
+  });
+
+  test('pantalla de pareja con ofertas', async ({ page }) => {
+    const backend = new Backend();
+    backend.partnerOffers = true;
+    await boot(page, backend);
+    await page.goto('/pareja');
+    await expect(page.getByText('Rutina de la pareja').first()).toBeVisible({ timeout: 20_000 });
+    await axeScan(page, 'pareja con ofertas');
+  });
+});

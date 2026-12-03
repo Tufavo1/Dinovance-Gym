@@ -73,6 +73,10 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
       align-items: center;
       gap: 4px;
     }
+    .row ion-button {
+      min-height: 48px;
+      min-width: 48px;
+    }
     .row {
       display: flex;
       align-items: center;
@@ -81,10 +85,12 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
     }
     .field {
       display: flex;
-      align-items: baseline;
       justify-content: center;
       gap: 6px;
       min-width: 150px;
+      min-height: 48px;
+      box-sizing: border-box;
+      align-items: center;
       padding: 6px 10px;
       border: 2px solid var(--ion-color-medium);
       border-radius: 12px;
@@ -94,6 +100,8 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
       border-color: var(--ion-color-primary);
     }
     input {
+      min-height: 44px;
+      box-sizing: border-box;
       width: 5ch;
       border: 0;
       outline: 0;

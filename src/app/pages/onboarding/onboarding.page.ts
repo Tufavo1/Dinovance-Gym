@@ -56,6 +56,7 @@ import {
   type HealthProfile,
   type InjuryDraft,
 } from '../../core/models';
+import { DraftService } from '../../core/drafts.service';
 import { ProfileService } from '../../core/profile.service';
 
 const TOTAL_STEPS = 7;
@@ -751,6 +752,8 @@ export class OnboardingPage {
   private readonly profiles = inject(ProfileService);
   private readonly router = inject(Router);
   private readonly toasts = inject(ToastController);
+  /** Borrador ligado a la persona con sesión al abrir el cuestionario. */
+  private readonly drafts = inject(DraftService).forCurrentUser();
 
   /** /perfil: el mismo cuestionario con las respuestas guardadas, para editarlas. */
   readonly editMode = !!inject(ActivatedRoute).snapshot.data['edit'];
@@ -812,7 +815,7 @@ export class OnboardingPage {
     this.consent.set(h.consent_health_data);
   }
 
-  private draftKey = 'avanza.onboarding.draft';
+  private readonly draftName = 'onboarding';
 
   private draftState() {
     return {
@@ -830,9 +833,10 @@ export class OnboardingPage {
       stylesOther: this.stylesOther(),
       equipment: this.equipment(),
       hasInjuries: this.hasInjuries(),
-      injuries: this.injuries(),
+      // Sin texto libre de salud (N-05): solo lo estructurado de cada lesión, sin su descripción,
+      // y nunca la nota médica. La persona los vuelve a escribir si cierra el cuestionario.
+      injuries: this.injuries().map((i) => ({ ...i, description: '' })),
       hasMedical: this.hasMedical(),
-      medicalNotes: this.medicalNotes(),
       lastTrained: this.lastTrained(),
       pastActivities: this.pastActivities(),
       activityLevel: this.activityLevel(),
@@ -846,20 +850,19 @@ export class OnboardingPage {
     };
   }
 
+  /** true tras guardar el cuestionario con éxito: el borrador ya no debe reescribirse. */
+  private saved = false;
+
   private saveDraft() {
-    const state = this.draftState();
-    try {
-      localStorage.setItem(this.draftKey, JSON.stringify(state));
-    } catch {
-      // Sin almacenamiento disponible: la app funciona igual, solo no recuerda el avance.
-    }
+    if (this.saved) return;
+    // Sin almacenamiento disponible, la app funciona igual: solo no recuerda el avance.
+    this.drafts.set(this.draftName, this.draftState());
   }
 
   private restoreDraft() {
     try {
-      const raw = localStorage.getItem(this.draftKey);
-      if (!raw) return;
-      const d = JSON.parse(raw) as Partial<ReturnType<OnboardingPage['draftState']>>;
+      const d = this.drafts.get<Partial<ReturnType<OnboardingPage['draftState']>>>(this.draftName);
+      if (!d) return;
       if (d.experience) this.experience.set(d.experience);
       if (d.days) this.days.set(d.days);
       if (d.minutes) this.minutes.set(d.minutes);
@@ -875,7 +878,6 @@ export class OnboardingPage {
       if (d.hasInjuries) this.hasInjuries.set(d.hasInjuries);
       if (d.injuries) this.injuries.set(d.injuries);
       if (d.hasMedical) this.hasMedical.set(d.hasMedical);
-      if (d.medicalNotes) this.medicalNotes.set(d.medicalNotes);
       if (d.lastTrained) this.lastTrained.set(d.lastTrained);
       if (d.pastActivities) this.pastActivities.set(d.pastActivities);
       if (d.activityLevel) this.activityLevel.set(d.activityLevel);
@@ -1159,11 +1161,8 @@ export class OnboardingPage {
         consent_health_data: true,
       };
       await this.profiles.saveOnboarding(health, this.hasInjuries() ? this.injuries() : []);
-      try {
-        localStorage.removeItem(this.draftKey);
-      } catch {
-        // nada que limpiar
-      }
+      this.saved = true;
+      this.drafts.remove(this.draftName);
       // Tesler: en vez de pedir otro paso, vamos directo a la rutina, que se genera sola.
       await this.router.navigateByUrl(this.editMode ? '/rutina?actualizado=1' : '/rutina', {
         replaceUrl: true,
