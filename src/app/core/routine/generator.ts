@@ -1,4 +1,4 @@
-import { CALISTHENICS_GEAR, requiredGear } from '../equipment';
+import { CALISTHENICS_GEAR, gearFor, isPullUp } from '../equipment';
 import {
   BODY_AREA_OPTIONS,
   FOCUS_OPTIONS,
@@ -11,28 +11,34 @@ import {
   type HealthProfile,
   type InjuryRecord,
 } from '../models';
-import { LENGTHENED_BIAS, proteinTarget, weeklyRange } from '../evidence/programming';
+import { LENGTHENED_BIAS, bigGroupRange, proteinTarget, weeklyRange } from '../evidence/programming';
 import { buildAthleteProfile, type AthleteProfile } from './athlete-profile';
 import { KNOWN_NAMES } from './exercise-names';
-import { cardioMinutes, estimateMinutes, prescribe } from './prescription';
+import { cardioMinutes, estimateMinutes, ctxFor, goalKindOf, planFor, prescribe } from './prescription';
+import { MAX_DROPS_PER_SESSION, dropEligible, isLoadedEquipment } from '../prescription/set-plan';
 import {
-  AREA_BLOCKED_CATS,
-  AREA_NAME_RULES,
+  BIG_GROUPS,
+  BIG_GROUP_LABEL,
+  COVERAGE,
+  COVERAGE_MIN_SETS,
+  coverageSets,
+  fractionalSets,
+  setWeight,
+} from '../prescription/volume';
+import type { ExerciseRole, SetSpec } from '../prescription/set-plan';
+import type { VolumeWarning } from '../prescription/volume';
+import {
   COOLDOWN_STRETCHES,
   FOCUS_SLOTS,
   GYM_CARDIO,
-  HIGH_RISK_CATS,
   LEVEL_RANK,
   LOW_IMPACT_CARDIO,
   MAIN_LIFTS,
   LOWER_DAY_KEYS,
   MINOR_MUSCLES,
   MUSCLE_ES,
-  MUST_COVER_LOWER,
   NOT_FOR_ROUTINE,
   OUTDOOR_CARDIO,
-  POSTPARTUM_AVOID,
-  PREGNANCY_AVOID,
   STAPLES,
   STYLE_CATS,
   TEMPLATES,
@@ -41,6 +47,13 @@ import {
   type Slot,
 } from './rules';
 import { FREQUENCY_MUSCLES, bigGroupFrequency } from '../training/benchmarks';
+import {
+  highRiskCategory,
+  injuryBlocks,
+  postpartumBlocks,
+  pregnancyBlocks,
+  pregnancyUnsafe,
+} from '../safety/contraindications';
 import { muscleName, patternName, volumeKeyName } from '../anatomy/muscles';
 
 /**
@@ -102,6 +115,18 @@ export interface GeneratedExercise {
   tempo?: string | null;
   /** Por qué se eligió este ejercicio (reglas y datos concretos). */
   rationale?: string | null;
+  /*
+   * Prescripción estructurada (motor 2.0). El generador SIEMPRE la rellena; es opcional en el tipo
+   * porque las rutinas manuales y la edición de día (UI) aún no la producen ni se persiste (ADR-002).
+   */
+  /** Rol del ejercicio en la sesión (decide RIR, reps, descanso y estructura de series). */
+  role?: ExerciseRole;
+  /** Series estructuradas. `sets` = las que cuentan como volumen. */
+  set_plan?: SetSpec[];
+  /** RIR objetivo [mín, máx] (RPE = 10 - RIR, derivado). */
+  rir_target?: [number, number];
+  /** Reglas de la tabla de prescripción aplicadas (p. ej. R-04, R-07). */
+  rule_ids?: string[];
 }
 
 export interface GeneratedDay {
@@ -120,27 +145,13 @@ export interface GeneratedRoutine {
   place: string;
   notes: string[];
   days: GeneratedDay[];
+  /** Grupos grandes que quedaron bajo el mínimo semanal y por qué (aviso honesto, no culpa). */
+  volume_warnings?: VolumeWarning[];
 }
 
 const WARMUP_MINUTES = 5;
 const MIN_EXERCISES = 4;
 const GYMS = new Set(['smartfit', 'otro_gimnasio']);
-
-const isPullUp = (name: string) => /^(pullups|chin-up)$/i.test(name);
-
-/**
- * Equipo que exige un ejercicio, ajustado a lo que hay en el lugar. Algunas máquinas de
- * gimnasio (hip thrust, dominadas asistidas) no existen en el dataset y se resuelven aquí.
- */
-function gearFor(ex: Exercise, gear: Set<string>, p: AthleteProfile): string[] | null {
-  if (ex.name === 'Barbell Hip Thrust' && gear.has('hip_thrust')) return ['hip_thrust'];
-  if (isPullUp(ex.name)) {
-    // Una dominada completa es difícil: los principiantes solo la hacen con asistencia.
-    if (gear.has('dominadas_asistidas')) return ['dominadas_asistidas'];
-    return p.maxRank >= 1 ? ['barra_dominadas'] : null;
-  }
-  return requiredGear(ex);
-}
 
 /** Ajustes de un ejercicio según el equipo disponible (categoría, nivel y nota). */
 function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | null } {
@@ -159,6 +170,8 @@ function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | 
   return { ex, note: null };
 }
 
+export { pregnancyUnsafe };
+
 /**
  * Contexto común: perfil del atleta, equipo efectivo y ejercicios posibles (ya filtrados por
  * equipamiento, nivel, salud y preferencias). Lo usan el generador y la búsqueda de alternativas.
@@ -166,6 +179,8 @@ function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | 
 function buildContext(input: GeneratorInput) {
   // ---- 1. Perfil del atleta ----
   const p = buildAthleteProfile(input.health, input.injuries, input.age, input.gender ?? null, input.weightKg ?? null);
+  // Calibración: sin registros reales de la persona el RIR objetivo es más conservador.
+  p.calibrating = !(input.history && input.history.performed.length > 0);
   const { goals, styles } = p;
 
   // ---- 2. Equipamiento efectivo ----
@@ -186,21 +201,9 @@ function buildContext(input: GeneratorInput) {
   // ---- 3. Exclusiones por salud ----
   const activeInjuries = input.injuries.filter((i) => i.status === 'activa');
   const isExcludedByHealth = (ex: Exercise): boolean => {
-    const name = ex.name.toLowerCase();
-    if (p.pregnant && PREGNANCY_AVOID.test(name)) return true;
-    if (p.postpartum && POSTPARTUM_AVOID.test(name)) return true;
-    for (const inj of activeInjuries) {
-      const rows = input.areaMuscles.filter((a) => a.area === inj.body_area);
-      const high = new Set(rows.filter((r) => r.risk === 'alto').map((r) => r.muscle));
-      const mid = new Set(rows.filter((r) => r.risk === 'medio').map((r) => r.muscle));
-      if (ex.category !== 'cardio' && ex.category !== 'stretching') {
-        if (ex.primary_muscles.some((m) => high.has(m))) return true;
-        if (ex.secondary_muscles.some((m) => high.has(m))) return true;
-        if (inj.kind === 'cirugia' && ex.primary_muscles.some((m) => mid.has(m))) return true;
-      }
-      if (ex.category && AREA_BLOCKED_CATS[inj.body_area]?.includes(ex.category)) return true;
-      if (AREA_NAME_RULES[inj.body_area]?.test(name)) return true;
-    }
+    if (p.pregnant && pregnancyBlocks(ex)) return true;
+    if (p.postpartum && postpartumBlocks(ex)) return true;
+    if (injuryBlocks(ex, activeInjuries, input.areaMuscles)) return true;
     for (const c of input.manualContra) {
       if (c.exercise_id !== ex.id) continue;
       if (c.severity === 'evitar' && p.allInjuryAreas.has(c.body_area)) return true;
@@ -215,11 +218,11 @@ function buildContext(input: GeneratorInput) {
   const pool: Exercise[] = [];
   for (const raw of input.exercises) {
     if (NOT_FOR_ROUTINE.test(raw.name)) continue;
-    const need = gearFor(raw, gear, p);
+    const need = gearFor(raw, gear, p.maxRank);
     if (!need || !need.every((g) => gear.has(g))) continue;
     const { ex, note } = adapt(raw, gear);
     if ((LEVEL_RANK[ex.level ?? 'intermediate'] ?? 1) > p.maxRank) continue;
-    if (p.cautious && ex.category && HIGH_RISK_CATS.has(ex.category)) continue;
+    if (p.cautious && highRiskCategory(ex)) continue;
     if (isExcludedByHealth(ex)) continue;
     if (avoid.has(ex.id)) continue;
     if (note) exerciseNote.set(ex.id, note);
@@ -266,8 +269,8 @@ function itemFor(ex: Exercise, p: AthleteProfile, exerciseNote: Map<string, stri
     exercise_id: ex.id,
     ...r,
     notes: [extra, r.notes].filter(Boolean).join('. ') || null,
-    rir_min: strength && !timed ? p.programme.rir[0] : null,
-    rir_max: strength && !timed ? p.programme.rir[1] : null,
+    rir_min: strength && !timed ? r.rir_target[0] : null,
+    rir_max: strength && !timed ? r.rir_target[1] : null,
     tempo: strength && !timed ? tempoFor(ex) : null,
     rationale: null,
   };
@@ -545,19 +548,12 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     focusAreas.add('espalda');
     focusAreas.add('abdomen');
   }
-  let genderFocus: string[] = [];
-  if (focusAreas.size === 0 && !goals.includes('postura')) {
-    if (p.gender === 'femenino') genderFocus = ['gluteos'];
-    else if (p.gender === 'masculino') genderFocus = ['pecho', 'espalda'];
-    genderFocus.forEach((a) => focusAreas.add(a));
-  }
   const focusSlots = [...focusAreas].map((a) => FOCUS_SLOTS[a]).filter((s): s is string[] => !!s);
 
   const used = new Set<string>();
   const performed = new Set(input.history?.performed ?? []);
   const stalled = new Set(input.history?.stalled ?? []);
   const previous = new Set(input.previous ?? []);
-  const exById = new Map(input.exercises.map((e) => [e.id, e]));
   const trainedMuscles = new Set<string>();
   /** Músculos para los que no existe ningún ejercicio posible (no por falta de tiempo). */
   const unavailable = new Set<string>();
@@ -659,7 +655,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     const dayHas = (m: string) =>
       dayMuscles.has(m) || (m === 'glutes' && (dayMuscles.has('hamstrings') || dayMuscles.has('quadriceps')));
     // Las zonas que eligió la persona suman hasta 2 ejercicios; el énfasis por género, solo 1.
-    const extra = focusSlots.filter((s) => s.some(dayHas)).slice(0, genderFocus.length > 0 ? 1 : 2);
+    const extra = focusSlots.filter((s) => s.some(dayHas)).slice(0, 2);
     const slots = [...tpl.slots.slice(0, 4), ...extra, ...tpl.slots.slice(4)];
 
     for (let i = 0; i < slots.length && items.length < p.programme.maxExercises; i++) {
@@ -729,181 +725,407 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add('Por tu lesión: cuerpo completo, con ejercicios seguros.');
   }
 
-  // ---- Aductores, abductores y pantorrillas: al menos un ejercicio directo por semana ----
-  // Si el tiempo los dejó fuera, entran en un día de tren inferior: se agregan si caben y, si no,
-  // reemplazan al último ejercicio de un músculo que ese día ya tiene otro ejercicio (redundante).
+  // ---- 6. Cobertura, volumen semanal, orden por rol y tiempo ----
+  // Todo el ajuste opera sobre los días ya construidos. `refresh` deja cada día consistente: ordena
+  // por rol, recalcula las series estructuradas (aproximaciones y drop sets) y los minutos reales.
+  const exMap = new Map(input.exercises.map((e) => [e.id, e]));
+  const isTimed = (it: GeneratedExercise) => it.reps_min === 1 && it.reps_max === 1;
   const coverageNotes: string[] = [];
-  const lowerDays = [...new Set(week.split)].filter((k) => LOWER_DAY_KEYS.has(k)).map((k) => week.built.get(k)!);
-  const weekHasLower = lowerDays.some((d) =>
-    d.items.some((it) =>
-      ['quadriceps', 'hamstrings', 'glutes'].includes(exById.get(it.exercise_id)?.primary_muscles[0] ?? ''),
-    ),
-  );
-  if (weekHasLower && !stretchOnly) {
-    for (const key of MUST_COVER_LOWER) {
-      if (trainedMuscles.has(key)) continue;
-      const candidates = mainPool
-        .filter((e) => e.primary_muscles[0] === key && e.category !== 'plyometrics')
-        .map((e) => ({
-          e,
-          score:
-            (STAPLES.has(e.name) ? 4 : 0) +
-            (e.review_status === 'verificado' ? 1 : 0) +
-            (performed.has(e.id) ? 0.6 : 0) -
-            (stalled.has(e.id) ? 3 : 0) +
-            (p.beginner && (e.equipment === 'machine' || e.equipment === 'cable') ? 0.6 : 0),
-        }))
-        .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name));
-      const chosen = candidates[0]?.e;
-      if (!chosen) {
-        const indirect = [...new Set(week.split)]
-          .flatMap((k) => week.built.get(k)!.items)
-          .map((it) => exById.get(it.exercise_id))
-          .filter((e): e is Exercise => !!e && e.secondary_muscles.includes(key));
-        coverageNotes.push(
-          indirect.length > 0
-            ? `${volumeKeyName(key)}: sin ejercicio directo posible con tu equipo; trabajo indirecto en ${indirect.length} ejercicio(s).`
-            : `${volumeKeyName(key)}: no hay ejercicio posible con tu equipo y limitaciones.`,
-        );
-        continue;
+  const uniqueDays = () => [...new Set(week.split.map((k) => week.built.get(k)!))];
+  const occurrences = (day: ReturnType<typeof buildDay>) => week.split.filter((k) => week.built.get(k) === day).length;
+  // Tope de tiempo: la duración redondeada a 5 min no pasa de la declarada + 10 %.
+  const maxRaw = Math.floor((p.minutes * 1.1) / 5) * 5 + 2.49;
+  const ROLE_RANK: Record<string, number> = {
+    compuesto_principal: 0,
+    compuesto_secundario: 1,
+    aislamiento: 2,
+    core: 3,
+    cardio: 4,
+    movilidad: 5,
+  };
+  const refresh = (day: ReturnType<typeof buildDay>) => {
+    day.items.sort((a, b) => (ROLE_RANK[a.role ?? 'aislamiento'] ?? 2) - (ROLE_RANK[b.role ?? 'aislamiento'] ?? 2));
+    // Los drop sets solo entran si la sesión sigue dentro del tiempo.
+    for (const allowDrop of [true, false]) {
+      let warmed = false;
+      let drops = 0;
+      let raw = WARMUP_MINUTES;
+      for (const it of day.items) {
+        const ex = exMap.get(it.exercise_id);
+        if (!ex) continue;
+        const warmup = !warmed && it.role === 'compuesto_principal' && isLoadedEquipment(ex.equipment);
+        if (warmup) warmed = true;
+        const drop = allowDrop && drops < MAX_DROPS_PER_SESSION && dropEligible(ctxFor(ex, p, it));
+        if (drop) drops++;
+        const plan = planFor(ex, p, it, { warmup, drop });
+        it.set_plan = plan.set_plan;
+        it.rir_target = plan.rir_target;
+        it.rule_ids = plan.rule_ids;
+        it.rest_seconds = plan.rest_seconds;
+        raw += estimateMinutes(ex, it, p);
       }
-      const { item, minutes: full } = toItem(chosen);
-      item.rationale = rationaleFor(chosen, {
-        slot: [key],
-        p,
-        history: input.history,
-        extra: `Regla de cobertura: ${volumeKeyName(key).toLowerCase()} con al menos un ejercicio directo por semana`,
+      day.raw = raw;
+      if (raw <= maxRaw || drops === 0) break;
+    }
+    day.main = day.items.filter((i) => i.role !== 'cardio' && i.role !== 'movilidad').length;
+  };
+  const allDays = uniqueDays();
+  allDays.forEach(refresh);
+
+  /** Ejercicios añadidos por cobertura o volumen: sus series pueden bajar a 2, pero no se quitan. */
+  const kept = new WeakSet<GeneratedExercise>();
+  const isCoverItem = (it: GeneratedExercise) => {
+    const ex = exMap.get(it.exercise_id);
+    return (
+      !!ex &&
+      ex.category !== 'stretching' &&
+      ex.category !== 'cardio' &&
+      Object.values(COVERAGE).some((c) => c.direct(ex))
+    );
+  };
+  /** Un paso para liberar tiempo sin tocar cobertura ni compuestos: recorta series, luego quita aislamientos. */
+  const trimStep = (day: ReturnType<typeof buildDay>): boolean => {
+    const iso = day.items.filter((it) => it.role === 'aislamiento' && !isCoverItem(it) && !kept.has(it));
+    const cut = [...iso].reverse().find((it) => it.sets > 2);
+    if (cut) {
+      cut.sets -= 1;
+      refresh(day);
+      return true;
+    }
+    // Cobertura: sus series bajan hasta 2 (con 2 por sesión ya se cumple el mínimo semanal).
+    const coverCut = [...day.items]
+      .reverse()
+      .find(
+        (it) =>
+          isCoverItem(it) &&
+          !isTimed(it) &&
+          it.sets > 2 &&
+          it.role !== 'cardio' &&
+          it.role !== 'movilidad' &&
+          it.role !== 'compuesto_principal',
+      );
+    if (coverCut) {
+      coverCut.sets -= 1;
+      refresh(day);
+      return true;
+    }
+    const drop = iso[iso.length - 1];
+    if (drop) {
+      day.items.splice(day.items.indexOf(drop), 1);
+      refresh(day);
+      return true;
+    }
+    return false;
+  };
+  /** Último recurso (tiempo): series de compuestos no cobertura hasta 2, luego estiramientos. */
+  const lastResortStep = (day: ReturnType<typeof buildDay>): boolean => {
+    const cut = [...day.items]
+      .reverse()
+      .find((it) => !isTimed(it) && it.sets > 2 && it.role !== 'cardio' && it.role !== 'movilidad');
+    if (cut) {
+      cut.sets -= 1;
+      refresh(day);
+      return true;
+    }
+    const stretch = [...day.items].reverse().find((it) => it.role === 'movilidad');
+    if (stretch) {
+      day.items.splice(day.items.indexOf(stretch), 1);
+      refresh(day);
+      return true;
+    }
+    // Con 4 compuestos principales ya no cabe nada más: sale el último ejercicio sin cobertura.
+    const mains = day.items.filter((it) => it.role !== 'cardio' && it.role !== 'movilidad');
+    const out = [...mains].reverse().find((it) => !isCoverItem(it) && !kept.has(it));
+    if (out && mains.length > 3) {
+      day.items.splice(day.items.indexOf(out), 1);
+      refresh(day);
+      return true;
+    }
+    return false;
+  };
+  /**
+   * Libera tiempo para un grupo con déficit quitando una serie a un ejercicio de OTRO grupo que
+   * seguiría dentro de su rango mínimo (R-02). Nunca baja de 2 series.
+   */
+  const reallocateStep = (day: ReturnType<typeof buildDay>, needy: string[]): boolean => {
+    const occ = week.split.filter((k) => week.built.get(k) === day).length;
+    // Piso del donante: 80 % del mínimo del grupo (no se desnuda un grupo para vestir a otro).
+    const floor = Math.ceil(bigGroupRange(p)[0] * 0.8);
+    const needyTotal = week.split.reduce((n, k) => n + fractionalSets(week.built.get(k)!.items, exMap, needy), 0);
+    const cut = [...day.items].reverse().find((it) => {
+      const e = exMap.get(it.exercise_id);
+      if (!e || isTimed(it) || it.sets <= 2 || it.role === 'cardio' || it.role === 'movilidad') return false;
+      if (setWeight(e, needy) > 0) return false;
+      return Object.values(BIG_GROUPS).every((g) => {
+        const w = setWeight(e, g);
+        if (w === 0) return true;
+        const total = week.split.reduce((n, k) => n + fractionalSets(week.built.get(k)!.items, exMap, g), 0);
+        // Solo cede quien queda por encima del grupo que se refuerza (reparto parejo).
+        return total - occ * w >= Math.max(needyTotal + 1, floor);
       });
-      // Día de tren inferior con menos ejercicios accesorios ya insertados y menos carga de trabajo.
-      const covered = (d: (typeof lowerDays)[number]) =>
-        d.items.filter((it) => MUST_COVER_LOWER.includes(exById.get(it.exercise_id)?.primary_muscles[0] ?? '')).length;
-      const day = [...lowerDays].sort((a, b) => covered(a) - covered(b) || a.raw - b.raw)[0];
-      const room = day.main < p.programme.maxExercises;
-      let m = full;
-      let fits = room && day.raw + m <= p.minutes + 3;
-      // Si no cabe con todas sus series, entra con 2 (dosis mínima) antes que quedar fuera.
-      // Aductores (prioridad de la persona) puede alargar la sesión hasta 8 minutos antes que
-      // desplazar a un ejercicio principal; los demás grupos, no.
-      const slack = key === 'adductors' ? 8 : 3;
-      if (!fits && room && item.sets > 2) {
-        const short = estimateMinutes(chosen, { ...item, sets: 2 }, p);
-        if (day.raw + short <= p.minutes + slack) {
-          item.sets = 2;
-          m = short;
-          fits = true;
-          const over = Math.round(day.raw + short - p.minutes);
-          coverageNotes.push(
-            over > 3
-              ? `${volumeKeyName(key)}: 2 series; la sesión se alarga unos ${over} min para no quitar un ejercicio principal.`
-              : `${volumeKeyName(key)}: 2 series para que quepa en tu tiempo.`,
-          );
+    });
+    if (!cut) {
+      // Sin series que ceder: los estiramientos (1 min c/u) son lo último que se sacrifica.
+      const stretch = [...day.items].reverse().find((it) => it.role === 'movilidad');
+      if (!stretch) return false;
+      day.items.splice(day.items.indexOf(stretch), 1);
+      refresh(day);
+      return true;
+    }
+    cut.sets -= 1;
+    refresh(day);
+    return true;
+  };
+  const snapshot = (day: ReturnType<typeof buildDay>) => day.items.map((it) => ({ it, sets: it.sets }));
+  const restore = (day: ReturnType<typeof buildDay>, snap: ReturnType<typeof snapshot>) => {
+    day.items = snap.map((s) => {
+      s.it.sets = s.sets;
+      return s.it;
+    });
+    refresh(day);
+  };
+  /** Añade un ejercicio a un día liberando tiempo si hace falta. Falla (y restaura) si no cabe. */
+  const tryAdd = (
+    day: ReturnType<typeof buildDay>,
+    item: GeneratedExercise,
+    force = false,
+    needy?: string[],
+  ): boolean => {
+    const snap = snapshot(day);
+    // Tope de ejercicios por día del programa: si está lleno, cede el último aislamiento sin cobertura.
+    while (day.main >= p.programme.maxExercises) {
+      const out = [...day.items].reverse().find((it) => it.role === 'aislamiento' && !isCoverItem(it) && !kept.has(it));
+      if (!out) break;
+      day.items.splice(day.items.indexOf(out), 1);
+      refresh(day);
+    }
+    if (force) {
+      const out = [...day.items]
+        .reverse()
+        .find(
+          (it) =>
+            it.role !== 'compuesto_principal' && it.role !== 'cardio' && it.role !== 'movilidad' && !isCoverItem(it),
+        );
+      if (day.main >= p.programme.maxExercises && out) {
+        day.items.splice(day.items.indexOf(out), 1);
+        refresh(day);
+      }
+    }
+    if (day.main >= p.programme.maxExercises) {
+      restore(day, snap);
+      return false;
+    }
+    const at = day.items.findIndex((i) => i.role === 'cardio' || i.role === 'movilidad');
+    day.items.splice(at < 0 ? day.items.length : at, 0, item);
+    refresh(day);
+    kept.add(item);
+    while (day.raw > maxRaw && (trimStep(day) || (needy && reallocateStep(day, needy))));
+    if (day.raw > maxRaw && !force) {
+      restore(day, snap);
+      return false;
+    }
+    return true;
+  };
+  const candidatesFor = (day: ReturnType<typeof buildDay>, match: (e: Exercise) => boolean, strictPattern: boolean) => {
+    const inDay = new Set(day.items.map((i) => i.exercise_id));
+    const patterns = new Set(day.items.map((i) => patternOf(exMap.get(i.exercise_id)?.name ?? '', i.exercise_id)));
+    return mainPool
+      .filter(
+        (e) =>
+          match(e) &&
+          !inDay.has(e.id) &&
+          e.category !== 'plyometrics' &&
+          e.category !== 'stretching' &&
+          e.category !== 'cardio' &&
+          !(strictPattern && patterns.has(patternOf(e.name, e.id))),
+      )
+      .map((e) => ({
+        e,
+        score:
+          (STAPLES.has(e.name) ? 4 : 0) +
+          (e.review_status === 'verificado' ? 1 : 0) +
+          (performed.has(e.id) ? 0.6 : 0) -
+          (stalled.has(e.id) ? 3 : 0) +
+          (p.beginner && (e.equipment === 'machine' || e.equipment === 'cable') ? 0.6 : 0),
+      }))
+      .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name))
+      .map((x) => x.e);
+  };
+  const weekSets = (f: (items: GeneratedExercise[]) => number) =>
+    week.split.reduce((n, k) => n + f(week.built.get(k)!.items), 0);
+
+  // -- Cobertura (P4): >= 2 series fraccionales semanales de grupos que suelen quedar fuera --
+  if (!stretchOnly) {
+    for (const [key, cover] of Object.entries(COVERAGE)) {
+      // Aductores, abductores y pantorrillas se cubren siempre; el resto desde 3 días por semana.
+      if (p.daysPerWeek < 3 && !['adductors', 'abductors', 'calves'].includes(key)) continue;
+      const total = () => weekSets((items) => coverageSets(items, exMap, key));
+      if (total() >= COVERAGE_MIN_SETS) continue;
+      // 1) Subir las series de un ejercicio directo que ya está en la rutina.
+      for (const day of uniqueDays()) {
+        for (const it of day.items) {
+          const ex = exMap.get(it.exercise_id);
+          if (!ex || ex.category === 'stretching' || ex.category === 'cardio' || !cover.direct(ex)) continue;
+          if (it.sets >= p.programme.maxSetsPerExercise) continue;
+          while (total() < COVERAGE_MIN_SETS && it.sets < p.programme.maxSetsPerExercise) {
+            it.sets += 1;
+            refresh(day);
+          }
         }
       }
-      if (fits) {
-        day.items.splice(day.main, 0, item);
-        day.main += 1;
-        day.raw += m;
-      } else {
-        const mainItems = day.items.slice(0, day.main);
-        const keyOf = (i: number) => exById.get(mainItems[i].exercise_id)?.primary_muscles[0] ?? '';
-        const count = new Map<string, number>();
-        for (let i = 0; i < mainItems.length; i++) count.set(keyOf(i), (count.get(keyOf(i)) ?? 0) + 1);
-        // Solo se reemplaza un ejercicio REDUNDANTE: su músculo ya tiene otro ejercicio ese mismo día.
-        // Nunca los dos básicos del inicio ni otro ejercicio de cobertura.
-        let idx = -1;
-        for (let i = mainItems.length - 1; i >= 2; i--) {
-          if (!MUST_COVER_LOWER.includes(keyOf(i)) && (count.get(keyOf(i)) ?? 0) > 1) {
-            idx = i;
+      if (total() >= COVERAGE_MIN_SETS) continue;
+      // 2) Añadir un ejercicio directo seguro (el catálogo ya viene filtrado por salud y equipo).
+      const lower = uniqueDays().filter(
+        (d) => d.name && LOWER_DAY_KEYS.has(week.split.find((k) => week.built.get(k) === d) ?? ''),
+      );
+      const pool = cover.lower && lower.length > 0 ? lower : uniqueDays();
+      const days = [...pool].sort((a, b) => a.raw - b.raw);
+      let added = false;
+      for (const force of [false, true]) {
+        for (const day of days) {
+          const cand = candidatesFor(day, cover.direct, true)[0] ?? candidatesFor(day, cover.direct, false)[0];
+          if (!cand) continue;
+          const { item } = toItem(cand);
+          item.sets = Math.max(2, Math.min(item.sets, 3));
+          item.rationale = rationaleFor(cand, {
+            slot: [cand.primary_muscles[0]],
+            p,
+            history: input.history,
+            extra: `Regla de cobertura: ${volumeKeyName(cand.primary_muscles[0]).toLowerCase()} con al menos 2 series fraccionales por semana`,
+          });
+          if (tryAdd(day, item, force)) {
+            added = true;
+            used.add(cand.id);
+            cand.primary_muscles.forEach((m) => trainedMuscles.add(m));
             break;
           }
         }
-        // Aductores (prioridad de la persona): si no hay redundantes, cede su lugar el último ejercicio
-        // cuyo músculo también se entrena otro día de la semana. Los demás grupos no desplazan a nadie.
-        if (idx < 0 && key === 'adductors') {
-          const elsewhere = (k: string) =>
-            [...new Set(week.split)].some(
-              (dk) =>
-                week.built.get(dk) !== day &&
-                week.built.get(dk)!.items.some((it) => exById.get(it.exercise_id)?.primary_muscles[0] === k),
-            );
-          for (let i = mainItems.length - 1; i >= 2; i--) {
-            if (!MUST_COVER_LOWER.includes(keyOf(i)) && elsewhere(keyOf(i))) {
-              idx = i;
-              break;
-            }
-          }
-          for (let i = mainItems.length - 1; idx < 0 && i >= 2; i--) if (!MUST_COVER_LOWER.includes(keyOf(i))) idx = i;
-        }
-        if (idx < 0) {
-          coverageNotes.push(
-            `${volumeKeyName(key)}: no cupo en la sesión sin quitar un ejercicio principal; con más tiempo por sesión se incluye.`,
-          );
-          continue;
-        }
-        const outItem = day.items[idx];
-        const out = exById.get(outItem.exercise_id);
-        if (out) day.raw += m - estimateMinutes(out, outItem, p);
-        day.items[idx] = item;
-        coverageNotes.push(
-          `${volumeKeyName(key)}: entra en lugar de ${out ? (out.name_es ?? out.name) : 'otro ejercicio'} para no dejar el grupo sin trabajo directo.`,
-        );
+        if (added) break;
       }
-      trainedMuscles.add(key);
-      used.add(chosen.id);
+      if (!added && !mainPool.some((e) => cover.direct(e))) {
+        const indirect = uniqueDays()
+          .flatMap((d) => d.items)
+          .filter((it) => {
+            const e = exMap.get(it.exercise_id);
+            return !!e && e.secondary_muscles.includes(key);
+          });
+        if (cover.lower)
+          coverageNotes.push(
+            indirect.length > 0
+              ? `${volumeKeyName(key)}: sin ejercicio directo posible con tu equipo; trabajo indirecto en ${indirect.length} ejercicio(s).`
+              : `${volumeKeyName(key)}: no hay ejercicio posible con tu equipo y limitaciones.`,
+          );
+      }
     }
   }
 
-  // ---- Ajuste de volumen semanal por músculo (Schoenfeld 2017; Israetel MEV a MRV) ----
-  const exMap = new Map(input.exercises.map((e) => [e.id, e]));
-  const isTimed = (it: GeneratedExercise) => it.reps_min === 1 && it.reps_max === 1;
-  const weeklySetsOf = () => {
-    const tot = new Map<string, number>();
-    for (const key of week.split) {
-      for (const it of week.built.get(key)!.items) {
-        const m = exMap.get(it.exercise_id)?.primary_muscles[0];
-        if (m && !isTimed(it)) tot.set(m, (tot.get(m) ?? 0) + it.sets);
+  // -- Volumen semanal por grupo grande con series fraccionales (R-02) --
+  const [groupLo, groupHi] = bigGroupRange(p);
+  const groupTotal = (muscles: string[]) => weekSets((items) => fractionalSets(items, exMap, muscles));
+  for (const [, muscles] of Object.entries(BIG_GROUPS)) {
+    for (let guard = 0; guard < 40; guard++) {
+      const now = groupTotal(muscles);
+      if (now === 0 || now >= groupLo) break;
+      let done = false;
+      // Primero: más series en un ejercicio existente (hasta el máximo por ejercicio).
+      for (const day of uniqueDays()) {
+        const occ = occurrences(day);
+        const it = day.items.find((x) => {
+          const e = exMap.get(x.exercise_id);
+          return !!e && !isTimed(x) && x.sets < p.programme.maxSetsPerExercise && setWeight(e, muscles) === 1;
+        });
+        if (!it || now + occ > groupHi) continue;
+        const snap = snapshot(day);
+        it.sets += 1;
+        refresh(day);
+        while (day.raw > maxRaw && (trimStep(day) || reallocateStep(day, muscles)));
+        if (day.raw > maxRaw) {
+          restore(day, snap);
+          continue;
+        }
+        done = true;
+        break;
       }
+      // Después: un segundo ejercicio del grupo.
+      if (!done) {
+        const trains = (d: ReturnType<typeof buildDay>) =>
+          d.items.some((x) => {
+            const e = exMap.get(x.exercise_id);
+            return !!e && setWeight(e, muscles) === 1;
+          });
+        for (const day of [...uniqueDays()].sort((a, b) => Number(trains(b)) - Number(trains(a)) || a.raw - b.raw)) {
+          const occ = occurrences(day);
+          const cand = candidatesFor(day, (e) => e.primary_muscles.some((m) => muscles.includes(m)), true)[0];
+          if (!cand || now + occ * 2 > groupHi) continue;
+          const { item } = toItem(cand);
+          item.sets = 2;
+          item.rationale = rationaleFor(cand, {
+            slot: [cand.primary_muscles[0]],
+            p,
+            history: input.history,
+            extra: 'Volumen semanal del grupo por debajo del rango recomendado',
+          });
+          if (tryAdd(day, item, false, muscles)) {
+            used.add(cand.id);
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done) break;
     }
+    for (let guard = 0; guard < 40; guard++) {
+      if (groupTotal(muscles) <= groupHi) break;
+      let done = false;
+      for (const day of uniqueDays()) {
+        const it = [...day.items].reverse().find((x) => {
+          const e = exMap.get(x.exercise_id);
+          return !!e && !isTimed(x) && x.sets > 2 && setWeight(e, muscles) > 0;
+        });
+        if (!it) continue;
+        it.sets -= 1;
+        refresh(day);
+        done = true;
+        break;
+      }
+      if (!done) break;
+    }
+  }
+
+  // -- Músculos menores (bíceps, tríceps, pantorrillas, abdomen...): tope semanal por serie principal --
+  const bigMuscles = new Set(Object.values(BIG_GROUPS).flat());
+  const primaryTotals = () => {
+    const tot = new Map<string, number>();
+    for (const k of week.split)
+      for (const it of week.built.get(k)!.items) {
+        const m = exMap.get(it.exercise_id)?.primary_muscles[0];
+        if (m && !bigMuscles.has(m) && !isTimed(it) && it.role !== 'cardio' && it.role !== 'movilidad')
+          tot.set(m, (tot.get(m) ?? 0) + it.sets);
+      }
     return tot;
   };
-  const lowerBound = (m: string) => weeklyRange(m, p.programme)?.[0] ?? 0;
-  const upperBound = (m: string) => weeklyRange(m, p.programme)?.[1] ?? 99;
   for (let guard = 0; guard < 40; guard++) {
-    const now = weeklySetsOf();
-    const lacking = [...now.entries()].find(([m, n]) => n < lowerBound(m));
-    if (!lacking) break;
-    let done = false;
-    for (const day of new Set(week.split.map((k) => week.built.get(k)!))) {
-      const it = day.items.find((x) => {
-        const ex = exMap.get(x.exercise_id);
-        return ex?.primary_muscles[0] === lacking[0] && !isTimed(x) && x.sets < p.programme.maxSetsPerExercise;
-      });
-      if (!it) continue;
-      const extra = (it.reps_max * 3.5 + it.rest_seconds) / 60;
-      if (day.raw + extra > p.minutes) continue;
-      it.sets += 1;
-      day.raw += extra;
-      done = true;
-      break;
-    }
-    if (!done) break;
-  }
-  for (let guard = 0; guard < 40; guard++) {
-    const now = weeklySetsOf();
-    const over = [...now.entries()].find(([m, n]) => n > upperBound(m));
+    const over = [...primaryTotals().entries()].find(([m, n]) => n > (weeklyRange(m, p.programme)?.[1] ?? 99));
     if (!over) break;
     let done = false;
-    for (const day of new Set(week.split.map((k) => week.built.get(k)!))) {
+    for (const day of uniqueDays()) {
       const it = day.items.find(
         (x) => exMap.get(x.exercise_id)?.primary_muscles[0] === over[0] && !isTimed(x) && x.sets > 2,
       );
       if (!it) continue;
       it.sets -= 1;
-      day.raw -= (it.reps_max * 3.5 + it.rest_seconds) / 60;
+      refresh(day);
       done = true;
       break;
     }
     if (!done) break;
+  }
+
+  // -- Tiempo (P10): nada pasa de la duración declarada + 10 % --
+  for (const day of uniqueDays()) {
+    for (let guard = 0; guard < 60 && day.raw > maxRaw; guard++) {
+      if (!trimStep(day) && !lastResortStep(day)) break;
+    }
   }
   for (const d of week.built.values()) d.minutes = Math.round(d.raw / 5) * 5;
 
@@ -1012,7 +1234,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add('Retomas: ejercicios básicos y poco peso.');
   }
   if (p.starterVolume) {
-    notes.add('Primeras 2 semanas: 2 series. Luego 3.');
+    notes.add('Empiezas con 2 series por ejercicio para adaptarte; el volumen sube con tu progreso.');
   }
   if (p.poorSleep) {
     notes.add('Duermes poco: menos series. Dormir 7-8 h ayuda mucho.');
@@ -1063,9 +1285,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
   if (goals.includes('postura')) {
     notes.add('Más espalda, abdomen y estiramientos para tu postura.');
   }
-  if (genderFocus.length > 0) {
-    notes.add(`Más trabajo en: ${genderFocus.map((a) => labelOf(FOCUS_OPTIONS, a).toLowerCase()).join(', ')}.`);
-  } else if (focusAreas.size > 0) {
+  if (focusAreas.size > 0) {
     notes.add(`Más trabajo en: ${[...focusAreas].map((a) => labelOf(FOCUS_OPTIONS, a).toLowerCase()).join(', ')}.`);
   }
   if (wantsCardio && cardioPool.length === 0) {
@@ -1085,6 +1305,46 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add('No se pudo armar la rutina. Revisa tu equipo y lesiones.');
   }
 
+  // ---- Avisos honestos: grupos grandes bajo el mínimo semanal tras el ajuste ----
+  const volumeWarnings: VolumeWarning[] = [];
+  const [minSets] = bigGroupRange(p);
+  const REASON_TEXT: Record<VolumeWarning['reason'], string> = {
+    tiempo: `tus sesiones de ${p.minutes} min no dan para más sin quitar ejercicios principales`,
+    dias: 'con 2 días por semana no caben más series sin alargar las sesiones',
+    lesion: 'tu lesión activa limita los ejercicios de ese grupo',
+    objetivo: 'tu objetivo y el cardio ocupan parte de la sesión',
+  };
+  const GROUP_ES: Record<string, string> = {
+    pecho: 'Pecho',
+    espalda: 'Espalda',
+    cuadriceps: 'Cuádriceps',
+    isquios: 'Isquiotibiales',
+    gluteos: 'Glúteos',
+    hombros: 'Hombros',
+  };
+  if (!stretchOnly) {
+    for (const [key, muscles] of Object.entries(BIG_GROUPS)) {
+      const sets = week.split.reduce((n, k) => n + fractionalSets(week.built.get(k)!.items, exMap, muscles), 0);
+      if (sets >= minSets) continue;
+      const hasOptions = mainPool.some((e) => e.primary_muscles.some((m) => muscles.includes(m)));
+      const injured = p.activeInjuryAreas.size > 0 && !hasOptions;
+      // Un grupo sin ningún trabajo solo se avisa si una lesión lo excluye.
+      if (sets === 0 && !injured) continue;
+      const reason: VolumeWarning['reason'] = injured
+        ? 'lesion'
+        : p.daysPerWeek === 2
+          ? 'dias'
+          : goalKindOf(p) === 'resistencia' || (wantsCardio && cardioPool.length > 0)
+            ? 'objetivo'
+            : 'tiempo';
+      const group = BIG_GROUP_LABEL[key];
+      volumeWarnings.push({ group, sets, min: minSets, reason });
+      notes.add(
+        `${GROUP_ES[group]} queda en ${sets} series semanales (recomendado ≥${minSets}) porque ${REASON_TEXT[reason]}.`,
+      );
+    }
+  }
+
   return {
     name: `Rutina ${labelOf(GOAL_OPTIONS, p.goal).toLowerCase()} · ${p.daysPerWeek} días`,
     goal: p.goal,
@@ -1092,5 +1352,6 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     place: input.place,
     notes: [...notes],
     days,
+    volume_warnings: volumeWarnings,
   };
 }

@@ -234,6 +234,7 @@ do $$
 declare
   v_link uuid;
   v_copy uuid;
+  v_offer uuid;
   v_summary jsonb;
 begin
   perform pg_temp.ana();
@@ -261,14 +262,18 @@ begin
   assert (public.partner_weekly_summary(4) ->> 'reason') = 'no_comparte', 'el resumen exige consentimiento';
 
   perform pg_temp.ana();
-  v_copy := public.share_routine_with_partner((select id from public.routines limit 1));
+  v_offer := public.share_routine_with_partner((select id from public.routines limit 1));
   perform public.set_partner_sharing(true);
   assert (select count(*) from public.routines) = 1, 'Ana no ve la copia de Beto';
   -- Beto no comparte: Ana no ve su resumen.
   assert (public.partner_weekly_summary(4) ->> 'reason') = 'no_comparte', 'Beto no comparte';
 
   perform pg_temp.beto();
-  assert (select count(*) from public.routines where id = v_copy and not is_active and shared_by_name = 'Ana Prueba') = 1, 'Beto recibió la copia inactiva';
+  -- ADR-004: compartir solo crea una OFERTA pendiente; Beto aún no tiene la copia hasta aceptar.
+  assert (select status from public.routine_share_offers where id = v_offer) = 'pendiente', 'la oferta queda pendiente';
+  assert (select count(*) from public.routines where shared_from is not null) = 0, 'compartir no escribe en la cuenta de Beto';
+  v_copy := (public.accept_routine_share(v_offer) ->> 'routine_id')::uuid;
+  assert (select count(*) from public.routines where id = v_copy and not is_active and shared_from = '00000000-0000-4000-a000-00000000000a' and shared_by_name = 'Ana Prueba') = 1, 'Beto recibió la copia inactiva';
   assert (select count(*) from public.routine_exercises e join public.routine_days d on d.id = e.day_id where d.routine_id = v_copy) = 3, 'copia con los 3 ejercicios';
   -- La copia no trae cargas: la carga de Beto en aductores sigue siendo la suya (40 kg), no el nivel de Ana.
   assert (select load_unit from public.exercise_load_settings where exercise_id = 'Thigh_Adductor') = 'kg', 'la configuración de Beto es independiente';

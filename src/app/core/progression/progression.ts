@@ -27,6 +27,10 @@ export interface RecordedSet {
   reps: number | null;
   load: number | null;
   rir: number | null;
+  /** Tipo de serie (ausente = efectiva). Las aproximaciones y los drops no son trabajo efectivo. */
+  kind?: 'aproximacion' | 'efectiva' | 'top' | 'backoff' | 'drop';
+  /** Motivo declarado de una serie corta (fuerza, fatiga, tecnica, dolor, descanso, tiempo). */
+  shortfall?: string | null;
   /** Número de serie dentro de la sesión (para ordenarlas). */
   order?: number;
 }
@@ -122,6 +126,32 @@ function repsText(reps: number[]): string {
   return reps.join(', ');
 }
 
+/**
+ * Estancamiento: las últimas STALL_SESSIONS sesiones con la misma carga y sin sumar repeticiones,
+ * sin haber llegado al tope del rango. `sessions` va de la más antigua a la más reciente.
+ */
+export function isStalled(sessions: readonly SessionSummary[], target: ProgressionTarget): boolean {
+  const last = sessions[sessions.length - 1];
+  if (!last) return false;
+  const done = last.reps.length;
+  const allTop = done >= target.sets && last.reps.slice(0, target.sets).every((r) => r >= target.repsMax);
+  const recent = sessions.slice(-STALL_SESSIONS);
+  return (
+    recent.length === STALL_SESSIONS &&
+    recent.every((s) => s.load === last.load) &&
+    recent.every(
+      (s, i) => i === 0 || sum(s.reps.slice(0, target.sets)) <= sum(recent[i - 1].reps.slice(0, target.sets)),
+    ) &&
+    !allTop
+  );
+}
+
+/**
+ * @deprecated Fase 6b: la propuesta de carga la da el motor adaptativo (`engine/advice.ts`,
+ * `adaptation/analyze.ts`). Sin consumidores de producción; se conserva con sus pruebas como referencia
+ * de las reglas anteriores y se puede retirar junto con ellas. Siguen vigentes `summarize`, `isStalled`
+ * y los tipos de este archivo.
+ */
 export function recommendProgression(input: ProgressionInput): ProgressionAdvice {
   const { target, settings, isolation } = input;
   const label = settings.unitLabel;
@@ -203,14 +233,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
   }
   if (dropped) flags.push('caida_rendimiento');
 
-  const recent = sessions.slice(-STALL_SESSIONS);
-  const stalled =
-    recent.length === STALL_SESSIONS &&
-    recent.every(sameLoad) &&
-    recent.every(
-      (s, i) => i === 0 || sum(s.reps.slice(0, target.sets)) <= sum(recent[i - 1].reps.slice(0, target.sets)),
-    ) &&
-    !allTop;
+  const stalled = isStalled(sessions, target);
   if (stalled) flags.push('estancamiento');
 
   if (done < target.sets) flags.push('series_incompletas');

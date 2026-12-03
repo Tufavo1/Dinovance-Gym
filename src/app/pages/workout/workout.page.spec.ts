@@ -1,0 +1,1619 @@
+import type { ComponentFixture } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { AlertController, ToastController } from '@ionic/angular';
+
+import { DraftService, userDrafts, type UserDrafts } from '../../core/drafts.service';
+import { AdaptationService } from '../../core/adaptation.service';
+import type { PlannedExercise } from '../../core/engine/session-plan';
+import { ExerciseService } from '../../core/exercise.service';
+import type { Exercise } from '../../core/models';
+import { ProfileService } from '../../core/profile.service';
+import { ProgressionService } from '../../core/progression.service';
+import { RoutineService, type StoredDay, type StoredRoutine } from '../../core/routine.service';
+import type { SetSpec } from '../../core/prescription/set-plan';
+import type { Alternative } from '../../core/routine/generator';
+import { WorkoutRejectedError, WorkoutService, type SessionPayload } from '../../core/workout.service';
+import { WorkoutPage } from './workout.page';
+
+/**
+ * Pruebas de CARACTERIZACIÓN de WorkoutPage: fijan el comportamiento actual (no el deseado) antes
+ * de dividir la pantalla en subcomponentes. Los servicios son dobles; el reloj es falso.
+ */
+
+const T0 = new Date('2026-03-02T10:00:00.000Z');
+
+const bench = {
+  id: 'ex-bench',
+  name: 'Barbell Bench Press',
+  name_es: 'Press de banca',
+  category: 'strength',
+  level: 'beginner',
+  force_type: 'push',
+  mechanic: 'compound',
+  equipment: 'barbell',
+  primary_muscles: ['chest'],
+  secondary_muscles: ['triceps'],
+  instructions: [],
+  images: ['bench/0.jpg', 'bench/1.jpg'],
+} as Exercise;
+
+const plank = {
+  id: 'ex-plank',
+  name: 'Plank',
+  name_es: 'Plancha',
+  category: 'strength',
+  level: 'beginner',
+  force_type: 'static',
+  mechanic: null,
+  equipment: 'body only',
+  primary_muscles: ['abdominals'],
+  secondary_muscles: [],
+  instructions: [],
+  images: [],
+} as Exercise;
+
+const altEx = {
+  ...bench,
+  id: 'ex-alt',
+  name: 'Dumbbell Press',
+  name_es: 'Press con mancuernas',
+  equipment: 'dumbbell',
+};
+
+const DAY: StoredDay = {
+  id: 'day-1',
+  day_index: 1,
+  name: 'Día 1',
+  estimated_minutes: 30,
+  routine_exercises: [
+    {
+      id: 're-1',
+      exercise_id: 'ex-bench',
+      position: 1,
+      sets: 2,
+      reps_min: 8,
+      reps_max: 10,
+      rest_seconds: 60,
+      notes: null,
+    },
+    {
+      id: 're-2',
+      exercise_id: 'ex-plank',
+      position: 2,
+      sets: 1,
+      reps_min: 1,
+      reps_max: 1,
+      rest_seconds: 0,
+      notes: 'Mantén 30 segundos',
+    },
+  ],
+};
+
+const ROUTINE = { id: 'routine-1', routine_days: [DAY] } as unknown as StoredRoutine;
+
+describe('WorkoutPage: caracterización', () => {
+  let drafts: UserDrafts;
+  let store: Map<string, unknown>;
+  let saveSession: ReturnType<typeof vi.fn>;
+  let swapExercise: ReturnType<typeof vi.fn>;
+  let alternatives: ReturnType<typeof vi.fn>;
+  let alertRole: string;
+  let navigateByUrl: ReturnType<typeof vi.fn>;
+  let day: StoredDay | null;
+  let plans: Map<string, PlannedExercise>;
+  let planError: boolean;
+
+  const alt = {
+    exercise: altEx,
+    item: { exercise_id: 'ex-alt', sets: 3, reps_min: 8, reps_max: 12, rest_seconds: 90, notes: null },
+    why: 'mismo patrón',
+  } as unknown as Alternative;
+
+  async function setup(draft?: unknown) {
+    store = new Map(draft === undefined ? [] : [['session.day-1', draft]]);
+    drafts = {
+      owner: 'u1',
+      get: <T>(n: string) => (store.has(n) ? (store.get(n) as T) : null),
+      set: (n, v) => void store.set(n, JSON.parse(JSON.stringify(v))),
+      remove: (n) => void store.delete(n),
+    };
+    saveSession = vi.fn(async (_p: SessionPayload) => 'saved' as const);
+    swapExercise = vi.fn(async () => undefined);
+    alternatives = vi.fn(async () => [alt]);
+    navigateByUrl = vi.fn(async () => true);
+    alertRole = 'confirm';
+    plans ??= new Map();
+
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: DraftService, useValue: { forCurrentUser: () => drafts } },
+        {
+          provide: ExerciseService,
+          useValue: {
+            ensureLoaded: async () => undefined,
+            byId: () =>
+              new Map([
+                ['ex-bench', bench],
+                ['ex-plank', plank],
+                ['ex-alt', altEx],
+              ]),
+            imageUrls: (ex?: Exercise) => (ex?.images ?? []).map((i) => `img/${i}`),
+            imageUrl: (ex?: Exercise) => (ex?.images?.[0] ? `img/${ex.images[0]}` : null),
+          },
+        },
+        {
+          provide: RoutineService,
+          useValue: {
+            loadActive: async () => ({ routine: day ? { ...ROUTINE, routine_days: [day] } : null, offline: false }),
+            alternatives,
+            swapExercise,
+          },
+        },
+        { provide: WorkoutService, useValue: { saveSession } },
+        {
+          provide: AdaptationService,
+          useValue: {
+            syncDecisions: async () => undefined,
+            planFor: async () => {
+              if (planError) throw new Error('motor no disponible');
+              return plans;
+            },
+          },
+        },
+        {
+          provide: ProfileService,
+          useValue: { load: async () => undefined, health: () => null, profile: () => null, injuries: () => [] },
+        },
+        {
+          provide: ProgressionService,
+          useValue: {
+            sessions: async () => new Map(),
+            loadSettings: async () => new Map(),
+            rejectedLoads: async () => new Map(),
+            saveSettings: async () => undefined,
+          },
+        },
+        {
+          provide: AlertController,
+          useValue: {
+            create: async () => ({ present: async () => undefined, onDidDismiss: async () => ({ role: alertRole }) }),
+          },
+        },
+        { provide: ToastController, useValue: { create: async () => ({ present: async () => undefined }) } },
+      ],
+    });
+    const router = TestBed.inject(Router);
+    router.navigateByUrl = navigateByUrl as unknown as Router['navigateByUrl'];
+    const fixture = TestBed.createComponent(WorkoutPage);
+    fixture.componentRef.setInput('dayId', 'day-1');
+    fixture.detectChanges();
+    await settle(fixture);
+    return { fixture, page: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
+  }
+
+  async function settle(fixture: ComponentFixture<WorkoutPage>, ms = 0) {
+    await vi.advanceTimersByTimeAsync(ms);
+    fixture.detectChanges();
+  }
+
+  const mainButton = (el: HTMLElement) => el.querySelector<HTMLElement>('ion-footer ion-button.main');
+  const mainLabel = (el: HTMLElement) => mainButton(el)?.textContent?.trim() ?? null;
+  const buttonByText = (el: HTMLElement, text: string) =>
+    [...el.querySelectorAll<HTMLElement>('ion-button, button')].find((b) => b.textContent?.trim() === text);
+
+  /** Empezar el ejercicio actual: cuenta regresiva de 3.7 s y primera fase de trabajo. */
+  async function start(fixture: ComponentFixture<WorkoutPage>) {
+    const el = fixture.nativeElement as HTMLElement;
+    mainButton(el)!.click();
+    await settle(fixture, 3700);
+  }
+
+  beforeEach(() => {
+    day = DAY;
+    plans = new Map();
+    planError = false;
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  describe('flujo de fases', () => {
+    it('recorre loading, exercise, set, rir, rest, set, rir, exercise, timed, finish y done', async () => {
+      const { fixture, page, el } = await setup();
+      expect(page.phase()).toBe('exercise');
+      expect(page.title()).toBe('Ejercicio 1 de 2');
+      expect(mainLabel(el)).toBe('Empezar');
+      expect(page.current()?.name).toBe('Press de banca');
+
+      // exercise -> set (cuenta regresiva 3-2-1 + ¡Vamos!)
+      mainButton(el)!.click();
+      await settle(fixture, 1000);
+      expect(page.countdown()).toBe(2);
+      expect(
+        mainButton(el)!.hasAttribute('disabled') || mainButton(el)!.getAttribute('ng-reflect-disabled'),
+      ).toBeTruthy();
+      await settle(fixture, 2700);
+      expect(page.countdown()).toBeNull();
+      expect(page.phase()).toBe('set');
+      expect(mainLabel(el)).toBe('Serie 1 lista');
+      expect(el.textContent).toContain('Serie 1 de 2');
+
+      // set -> rir
+      mainButton(el)!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rir');
+      expect(mainButton(el)).toBeNull(); // sin RIR elegido no hay acción principal
+      expect(el.textContent).toContain('¿Cuántas repeticiones más podías hacer?');
+
+      // rir -> rest (serie 1 de 2)
+      page.chooseRir(2);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      expect(page.setNumber()).toBe(2);
+      expect(page.timerLeft()).toBe(60);
+      expect(mainButton(el)).toBeNull();
+      expect(el.textContent).toContain('Descansando…');
+
+      // rest -> set al agotarse el descanso
+      await settle(fixture, 61_000);
+      expect(page.phase()).toBe('set');
+      expect(mainLabel(el)).toBe('Serie 2 lista');
+
+      // última serie: rir con calificación y botón "Siguiente ejercicio"
+      mainButton(el)!.click();
+      fixture.detectChanges();
+      page.chooseRir(1);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rir');
+      expect(page.rirChosen()).toBe(1);
+      expect(mainLabel(el)).toBe('Siguiente ejercicio');
+      expect(el.textContent).toContain('¿Qué tal te pareció este ejercicio?');
+
+      // rir -> exercise (siguiente)
+      mainButton(el)!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('exercise');
+      expect(page.index()).toBe(1);
+      expect(page.current()?.timed).toBe(true);
+      expect(mainLabel(el)).toBe('Empezar');
+
+      // exercise -> timed (arranca solo el cronómetro tras la cuenta regresiva)
+      await start(fixture);
+      expect(page.phase()).toBe('timed');
+      expect(page.timerLeft()).toBeGreaterThan(0);
+      expect(mainLabel(el)).toBe('Listo');
+
+      // timed -> finish (último ejercicio)
+      mainButton(el)!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('finish');
+      expect(page.title()).toBe('Resumen');
+      expect(page.incomplete()).toBe(false);
+      expect(el.textContent).toContain('¡Terminaste!');
+      expect(mainLabel(el)).toBe('Guardar');
+
+      // finish -> done
+      mainButton(el)!.click();
+      await settle(fixture);
+      expect(saveSession).toHaveBeenCalledTimes(1);
+      expect(page.phase()).toBe('done');
+      expect(mainLabel(el)).toBe('Volver al inicio');
+      mainButton(el)!.click();
+      expect(navigateByUrl).toHaveBeenCalledWith('/home', { replaceUrl: true });
+    });
+
+    it('si el día ya no existe en la rutina muestra el error y permite reintentar', async () => {
+      day = null;
+      const { page, fixture, el } = await setup();
+      expect(page.phase()).toBe('error');
+      expect(page.error()).toBe('Este día ya no está en tu rutina actual.');
+      expect(el.textContent).toContain('Este día ya no está en tu rutina actual.');
+      expect(buttonByText(el, 'Reintentar')).toBeTruthy();
+      expect(mainButton(el)).toBeNull();
+      expect(fixture).toBeTruthy();
+    });
+
+    it('el botón anterior está desactivado en el primer ejercicio y la flecha siguiente avanza', async () => {
+      const { fixture, page, el } = await setup();
+      const prev = el.querySelector<HTMLElement>('ion-footer ion-button.nav') as HTMLElement & { disabled?: boolean };
+      expect(prev.disabled === true || prev.hasAttribute('disabled')).toBe(true);
+      el.querySelectorAll<HTMLElement>('ion-footer ion-button.nav')[1].click();
+      fixture.detectChanges();
+      expect(page.index()).toBe(1);
+      expect(page.phase()).toBe('exercise');
+    });
+  });
+
+  describe('registro de series y payload', () => {
+    it('guarda reps (stepper), carga, RIR y todas las claves del payload con client_id', async () => {
+      const { fixture, page, el } = await setup();
+      await start(fixture);
+      expect(page.reps()).toBe(10); // reps_max
+      const [minus, plus] = [...el.querySelectorAll<HTMLElement>('.stepper ion-button')];
+      minus.click();
+      minus.click();
+      plus.click();
+      fixture.detectChanges();
+      expect(page.reps()).toBe(9);
+      page.weight.set(40);
+      await settle(fixture, 25_000);
+      mainButton(el)!.click();
+      fixture.detectChanges();
+      page.chooseRir(3);
+      await settle(fixture, 61_000); // descanso completo
+      expect(page.phase()).toBe('set');
+      page.weight.set(42.5);
+      page.bumpReps(-2);
+      await settle(fixture, 20_000);
+      page.finishSet();
+      page.chooseRir(0);
+      page.rate('ex-bench', 8);
+      page.nextExercise();
+      fixture.detectChanges();
+      await start(fixture);
+      await settle(fixture, 30_000);
+      page.finishTimed();
+      page.sessionRpe.set(7);
+      page.guideRating.set(4);
+      page.feedback.set('  Todo bien  ');
+      page.readiness.set(3);
+      page.fatigue.set(2);
+      fixture.detectChanges();
+      await page.save();
+
+      expect(saveSession).toHaveBeenCalledTimes(1);
+      const p = saveSession.mock.calls[0][0] as SessionPayload;
+      expect(p.client_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(p).toEqual({
+        routine_day_id: 'day-1',
+        started_at: T0.toISOString(),
+        finished_at: p.finished_at,
+        session_rpe: 7,
+        guide_rating: 4,
+        notes: 'Todo bien',
+        inol: p.inol,
+        paused_s: 0,
+        ratings: [{ exercise_id: 'ex-bench', rating: 8 }],
+        ended_early: false,
+        end_reasons: [],
+        end_note: null,
+        exercises_planned: 2,
+        exercises_done: 2,
+        skipped_exercises: [],
+        client_id: p.client_id,
+        readiness: 3,
+        fatigue: 2,
+        discomfort_areas: [],
+        discomfort_note: null,
+        sets: p.sets,
+      });
+      expect(typeof p.inol === 'number' || p.inol === null).toBe(true);
+      expect(new Date(p.finished_at).getTime()).toBeGreaterThanOrEqual(T0.getTime());
+
+      expect(p.sets.length).toBe(3);
+      const [s1, s2, s3] = p.sets;
+      expect(s1).toMatchObject({ exercise_id: 'ex-bench', set_number: 1, reps: 9, rir: 3, rest_s: 0 });
+      expect(s2).toMatchObject({ exercise_id: 'ex-bench', set_number: 2, reps: 7, rir: 0, rest_s: 60 });
+      expect(s1.duration_s).toBe(25);
+      expect(s2.duration_s).toBe(21); // el descanso termina en el primer tick tras vencer (61 s), no a los 60
+      // Carga: lo registrado, en su unidad (kg), sin convertir.
+      expect(s1.weight_kg).toBe(40);
+      expect(s1.load_value).toBe(40);
+      expect(s1.load_unit).toBe('kg');
+      expect(s2.weight_kg).toBe(42.5);
+      expect(s2.load_value).toBe(42.5);
+      // Ejercicio por tiempo: sin peso ni repeticiones, solo duración.
+      expect(s3).toMatchObject({
+        exercise_id: 'ex-plank',
+        set_number: 1,
+        reps: null,
+        weight_kg: null,
+        rir: null,
+        duration_s: 30,
+        rest_s: 0,
+      });
+    });
+
+    it('bumpReps queda acotado entre 0 y 100', async () => {
+      const { page } = await setup();
+      page.bumpReps(-50);
+      expect(page.reps()).toBe(0);
+      page.bumpReps(500);
+      expect(page.reps()).toBe(100);
+    });
+
+    it('un entrenamiento guardado en cola ("pending") pasa a done y muestra el aviso sin conexión', async () => {
+      saveSession = vi.fn();
+      const { fixture, page, el } = await setup();
+      saveSession.mockResolvedValue('pending');
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      await page.save();
+      fixture.detectChanges();
+      expect(page.saved()).toBe('pending');
+      expect(page.phase()).toBe('done');
+      expect(el.textContent).toContain('Sin conexión: lo guardamos en tu teléfono y se enviará solo.');
+      expect(store.has('session.day-1')).toBe(false); // borrador eliminado
+    });
+
+    it('un guardado correcto borra el borrador y muestra "Guardado"', async () => {
+      const { fixture, page, el } = await setup();
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      expect(store.has('session.day-1')).toBe(true);
+      await page.save();
+      fixture.detectChanges();
+      expect(page.saved()).toBe('saved');
+      expect(store.has('session.day-1')).toBe(false);
+      expect(el.textContent).toContain('Guardado. La próxima recomendación');
+    });
+
+    it('un rechazo permanente conserva el borrador y muestra el aviso específico (sin pasar a done)', async () => {
+      const { fixture, page, el } = await setup();
+      saveSession.mockRejectedValue(new WorkoutRejectedError({ status: 400, code: '22023', message: 'inválido' }));
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      await page.save();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('finish');
+      expect(page.saving()).toBe(false);
+      expect(page.saveError()?.title).toBe('No se pudo guardar el entrenamiento en tu cuenta.');
+      expect(page.saveError()?.body).toContain('Revisa tus respuestas y toca Guardar otra vez');
+      expect(store.has('session.day-1')).toBe(true);
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+        'No se pudo guardar el entrenamiento en tu cuenta.',
+      );
+      // Reintentar limpia el error y vuelve a llamar.
+      saveSession.mockResolvedValue('saved');
+      await page.save();
+      expect(saveSession).toHaveBeenCalledTimes(2);
+      expect(page.saveError()).toBeNull();
+      expect(page.phase()).toBe('done');
+    });
+
+    it('un error no permanente (p. ej. sin sesión) muestra el aviso genérico y conserva el borrador', async () => {
+      const { page } = await setup();
+      saveSession.mockRejectedValue(new Error('Sin sesión'));
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      expect(page.phase()).toBe('finish');
+      expect(page.saveError()?.title).toBe('No se pudo guardar el entrenamiento.');
+      expect(store.has('session.day-1')).toBe(true);
+    });
+
+    it('no envía dos veces mientras guarda (doble toque)', async () => {
+      const { page } = await setup();
+      let release: (v: 'saved') => void = () => undefined;
+      saveSession.mockReturnValue(new Promise<'saved'>((r) => (release = r)));
+      page.nextExercise();
+      page.nextExercise();
+      const first = page.save();
+      void page.save();
+      expect(saveSession).toHaveBeenCalledTimes(1);
+      release('saved');
+      await first;
+    });
+
+    it('el client_id es el mismo en reintentos del mismo entrenamiento', async () => {
+      const { page } = await setup();
+      saveSession.mockRejectedValueOnce(new Error('x'));
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      await page.save();
+      const ids = saveSession.mock.calls.map((c) => (c[0] as SessionPayload).client_id);
+      expect(ids[0]).toBeTruthy();
+      expect(ids[1]).toBe(ids[0]);
+    });
+  });
+
+  describe('calificación del ejercicio', () => {
+    async function toRatingScreen() {
+      const ctx = await setup();
+      await start(ctx.fixture);
+      ctx.page.finishSet();
+      ctx.page.chooseRir(2);
+      await settle(ctx.fixture, 60_000);
+      ctx.page.finishSet();
+      ctx.page.chooseRir(2);
+      ctx.fixture.detectChanges();
+      return ctx;
+    }
+    const swapOffer = (el: HTMLElement) => buttonByText(el, 'Cambiarlo por otro la próxima vez');
+
+    it('sin calificar no ofrece cambio; con 5 o más tampoco', async () => {
+      const { fixture, page, el } = await toRatingScreen();
+      expect(page.ratingFor('ex-bench')).toBeNull();
+      expect(swapOffer(el)).toBeUndefined();
+      page.rate('ex-bench', 5);
+      fixture.detectChanges();
+      expect(swapOffer(el)).toBeUndefined();
+    });
+
+    it('con 4 o menos ofrece cambiar el ejercicio; con 5 deja de ofrecerlo', async () => {
+      const { fixture, page, el } = await toRatingScreen();
+      const dots = [...el.querySelectorAll<HTMLElement>('.scale .dot')];
+      expect(dots.length).toBe(10);
+      dots[3].click(); // 4
+      fixture.detectChanges();
+      expect(page.ratingFor('ex-bench')).toBe(4);
+      expect(swapOffer(el)).toBeTruthy();
+      dots[4].click(); // 5
+      fixture.detectChanges();
+      expect(page.ratingFor('ex-bench')).toBe(5);
+      expect(swapOffer(el)).toBeUndefined();
+      dots[0].click(); // 1
+      fixture.detectChanges();
+      expect(swapOffer(el)).toBeTruthy();
+    });
+
+    it('la calificación se envía como ratings y se puede cambiar', async () => {
+      const { page } = await toRatingScreen();
+      page.rate('ex-bench', 3);
+      page.rate('ex-bench', 9);
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      expect((saveSession.mock.calls[0][0] as SessionPayload).ratings).toEqual([
+        { exercise_id: 'ex-bench', rating: 9 },
+      ]);
+    });
+
+    it('con calificación <= 4 el motivo del cambio se fija en "no me gusta"', async () => {
+      const { page } = await toRatingScreen();
+      page.swapReason.set('muy_dificil');
+      page.rate('ex-bench', 4);
+      await page.openSwap();
+      expect(page.swapReason()).toBe('no_me_gusta');
+      page.swapOpen.set(false);
+      page.rate('ex-bench', 9);
+      page.swapReason.set('muy_dificil');
+      await page.openSwap();
+      expect(page.swapReason()).toBe('muy_dificil');
+    });
+  });
+
+  describe('cambio de ejercicio (swap)', () => {
+    it('abre el selector, carga alternativas y reemplaza en la rutina con el motivo elegido', async () => {
+      const { fixture, page, el } = await setup();
+      buttonByText(el, 'No me gusta, cambiar ejercicio')!.click();
+      await settle(fixture);
+      expect(page.swapOpen()).toBe(true);
+      expect(alternatives).toHaveBeenCalledWith(expect.objectContaining({ id: 'routine-1' }), 'ex-bench');
+      expect(page.alternatives()).toEqual([alt]);
+      expect(page.alternativesLoading()).toBe(false);
+
+      page.swapReason.set('molestia');
+      await page.chooseAlternative(alt);
+      expect(swapExercise).toHaveBeenCalledWith('routine-1', 'ex-bench', alt.item, 'molestia');
+      expect(page.swapOpen()).toBe(false);
+      expect(page.swapping()).toBe(false);
+      expect(page.items()[0].exercise_id).toBe('ex-alt');
+      expect(page.items()[0].id).toBe('re-1'); // conserva id y posición
+      expect(page.items()[0].position).toBe(1);
+      expect(page.items()[0].sets).toBe(3);
+      expect(page.phase()).toBe('exercise');
+      expect(page.current()?.name).toBe('Press con mancuernas');
+    });
+
+    it('opciones de motivo disponibles', async () => {
+      const { page } = await setup();
+      expect(page.swapReasons.map((r) => r.value)).toEqual([
+        'no_me_gusta',
+        'molestia',
+        'no_hay_maquina',
+        'muy_dificil',
+      ]);
+      expect(page.swapReason()).toBe('no_me_gusta');
+    });
+
+    it('si el cambio falla no modifica el día y libera swapping', async () => {
+      const { page } = await setup();
+      swapExercise.mockRejectedValue(new Error('red'));
+      await page.openSwap();
+      await page.chooseAlternative(alt);
+      expect(page.items()[0].exercise_id).toBe('ex-bench');
+      expect(page.swapping()).toBe(false);
+    });
+
+    it('sin alternativas (error del servicio) deja la lista vacía', async () => {
+      const { page } = await setup();
+      alternatives.mockRejectedValue(new Error('x'));
+      await page.openSwap();
+      expect(page.alternatives()).toEqual([]);
+      expect(page.alternativesLoading()).toBe(false);
+    });
+
+    it('cambiar tras terminar la serie (fase rir) no interrumpe: sigue en rir y avisa para la próxima vez', async () => {
+      const { fixture, page } = await setup();
+      await start(fixture);
+      page.finishSet();
+      page.chooseRir(2);
+      await settle(fixture, 61_000);
+      page.finishSet();
+      page.chooseRir(2);
+      expect(page.phase()).toBe('rir');
+      await page.openSwap();
+      await page.chooseAlternative(alt);
+      expect(page.phase()).toBe('rir');
+      expect(page.items()[0].exercise_id).toBe('ex-alt');
+    });
+  });
+
+  describe('descanso', () => {
+    async function toRest() {
+      const ctx = await setup();
+      await start(ctx.fixture);
+      ctx.page.finishSet();
+      ctx.page.chooseRir(2);
+      ctx.fixture.detectChanges();
+      return ctx;
+    }
+
+    it('+30 s suma 30 segundos al descanso', async () => {
+      const { fixture, page, el } = await toRest();
+      expect(page.phase()).toBe('rest');
+      expect(page.timerLeft()).toBe(60);
+      buttonByText(el, '+30 s')!.click();
+      await settle(fixture);
+      expect(page.timerLeft()).toBe(90);
+      page.addRest(30);
+      await settle(fixture);
+      expect(page.timerLeft()).toBe(120);
+    });
+
+    it('"Saltar descanso" pasa a la siguiente serie y registra el descanso real', async () => {
+      const { fixture, page, el } = await toRest();
+      await settle(fixture, 12_000);
+      buttonByText(el, 'Saltar descanso')!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('set');
+      expect(page.timerEndsAt()).toBeNull();
+      expect(page.setNumber()).toBe(2);
+      page.finishSet();
+      expect(page.sets()[1].rest_s).toBe(12);
+    });
+
+    it('al terminar el tiempo el descanso pasa solo a la serie siguiente', async () => {
+      const { fixture, page } = await toRest();
+      await settle(fixture, 59_000);
+      expect(page.phase()).toBe('rest');
+      await settle(fixture, 2_000); // el descanso termina en el primer tick posterior al vencimiento
+      expect(page.phase()).toBe('set');
+    });
+
+    it('pausar congela el descanso y reanudar lo retoma con el tiempo restante', async () => {
+      const { fixture, page, el } = await toRest();
+      await settle(fixture, 20_000);
+      page.pauseWorkout();
+      fixture.detectChanges();
+      expect(page.paused()).toBe(true);
+      expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Entrenamiento en pausa');
+      expect(page.canPause()).toBe(false);
+      await settle(fixture, 120_000);
+      expect(page.phase()).toBe('rest'); // en pausa no avanza
+      page.resumeWorkout();
+      await settle(fixture);
+      expect(page.paused()).toBe(false);
+      expect(page.timerLeft()).toBe(40);
+      expect(page['pausedTotalMs']).toBe(120_000);
+    });
+  });
+
+  describe('fin anticipado y motivos', () => {
+    it('terminar el día confirma, marca incompleto y muestra motivos; keepTraining vuelve al primer ejercicio sin hacer', async () => {
+      const { fixture, page, el } = await setup();
+      await start(fixture);
+      page.finishSet();
+      page.chooseRir(2);
+      await settle(fixture, 61_000);
+      await page.askEndDay();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('finish');
+      expect(page.endedEarly()).toBe(true);
+      expect(page.incomplete()).toBe(true);
+      expect(el.textContent).toContain('Fin del día');
+      expect(el.textContent).toContain('Hiciste 1 de 2 ejercicios.');
+      expect(el.textContent).toContain('¿Por qué terminaste antes?');
+      expect(el.querySelectorAll('.reasons .reason').length).toBeGreaterThanOrEqual(page.endReasonOptions.length);
+
+      page.keepTraining();
+      fixture.detectChanges();
+      expect(page.endedEarly()).toBe(false);
+      expect(page.endReasons()).toEqual([]);
+      expect(page.finishedAt()).toBeNull();
+      expect(page.phase()).toBe('exercise');
+      expect(page.index()).toBe(1); // el ejercicio 0 ya tiene series: vuelve al primero sin hacer
+    });
+
+    it('keepTraining va al primer ejercicio sin series', async () => {
+      const { page } = await setup();
+      page.sets.set([
+        { exercise_id: 'ex-bench', set_number: 1, reps: 8, weight_kg: 40, rir: 2, duration_s: 10, rest_s: 0 },
+      ]);
+      await page.askEndDay();
+      page.keepTraining();
+      expect(page.index()).toBe(1);
+    });
+
+    it('si no se confirma el cierre anticipado, no cambia nada', async () => {
+      const { page } = await setup();
+      alertRole = 'cancel';
+      await page.askEndDay();
+      expect(page.phase()).toBe('exercise');
+      expect(page.endedEarly()).toBe(false);
+    });
+
+    it('envía end_reasons y end_note solo si el día quedó incompleto', async () => {
+      const { page } = await setup();
+      await page.askEndDay();
+      page.toggleEndReason('cansancio');
+      page.toggleEndReason('dolor');
+      page.toggleEndReason('sin_tiempo');
+      page.toggleEndReason('dolor'); // quitar
+      page.endNote.set('  me dolió el hombro  ');
+      await page.save();
+      const p = saveSession.mock.calls[0][0] as SessionPayload;
+      expect(p).toMatchObject({
+        ended_early: true,
+        end_reasons: ['cansancio', 'sin_tiempo'],
+        end_note: 'me dolió el hombro',
+        exercises_planned: 2,
+        exercises_done: 0,
+        skipped_exercises: ['ex-bench', 'ex-plank'],
+      });
+    });
+
+    it('si el día se completó, ignora motivos y nota aunque estén cargados', async () => {
+      const { page } = await setup();
+      page.sets.set([
+        { exercise_id: 'ex-bench', set_number: 1, reps: 8, weight_kg: 40, rir: 2, duration_s: 10, rest_s: 0 },
+        { exercise_id: 'ex-plank', set_number: 1, reps: null, weight_kg: null, rir: null, duration_s: 30, rest_s: 0 },
+      ]);
+      page.endReasons.set(['otro']);
+      page.endNote.set('x');
+      await page.save();
+      const p = saveSession.mock.calls[0][0] as SessionPayload;
+      expect(p).toMatchObject({
+        ended_early: false,
+        end_reasons: [],
+        end_note: null,
+        exercises_done: 2,
+        skipped_exercises: [],
+      });
+    });
+
+    it('terminar el día solo pide motivos en la plantilla cuando está incompleto', async () => {
+      const { fixture, page, el } = await setup();
+      page.sets.set([
+        { exercise_id: 'ex-bench', set_number: 1, reps: 8, weight_kg: 40, rir: 2, duration_s: 10, rest_s: 0 },
+        { exercise_id: 'ex-plank', set_number: 1, reps: null, weight_kg: null, rir: null, duration_s: 30, rest_s: 0 },
+      ]);
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      expect(el.textContent).not.toContain('¿Por qué terminaste antes?');
+    });
+
+    it('al terminar el último ejercicio con otros sin hacer también es incompleto', async () => {
+      const { fixture, page, el } = await setup();
+      page.goNext(); // ir al segundo
+      page.goNext(); // último: cierra el día
+      fixture.detectChanges();
+      expect(page.phase()).toBe('finish');
+      expect(page.incomplete()).toBe(true);
+      expect(el.textContent).toContain('¿Por qué terminaste antes?');
+    });
+  });
+
+  describe('molestias y estado declarado', () => {
+    it('envía discomfort_areas y discomfort_note (recortada) cuando hay zonas marcadas', async () => {
+      const { fixture, page, el } = await setup();
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      const zones = [...el.querySelectorAll<HTMLElement>('.reasons .reason')];
+      expect(zones.length).toBeGreaterThan(0);
+      const area = page.bodyAreas[0].value;
+      const other = page.bodyAreas[1].value;
+      page.toggleDiscomfort(area);
+      page.toggleDiscomfort(other);
+      page.toggleDiscomfort(other); // quitar
+      page.discomfortNote.set('  pinchazo al subir  ');
+      await page.save();
+      const p = saveSession.mock.calls[0][0] as SessionPayload;
+      expect(p.discomfort_areas).toEqual([area]);
+      expect(p.discomfort_note).toBe('pinchazo al subir');
+    });
+
+    it('sin zonas marcadas la nota se descarta (null) aunque exista texto', async () => {
+      const { page } = await setup();
+      page.discomfortNote.set('texto suelto');
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      const p = saveSession.mock.calls[0][0] as SessionPayload;
+      expect(p.discomfort_areas).toEqual([]);
+      expect(p.discomfort_note).toBeNull();
+    });
+
+    it('nota vacía con zonas marcadas se envía como null', async () => {
+      const { page } = await setup();
+      page.toggleDiscomfort(page.bodyAreas[0].value);
+      page.discomfortNote.set('   ');
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      expect((saveSession.mock.calls[0][0] as SessionPayload).discomfort_note).toBeNull();
+    });
+
+    it('readiness, fatigue, sRPE y valoración de la guía vacíos viajan como null; notes vacío como null', async () => {
+      const { page } = await setup();
+      page.feedback.set('   ');
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      expect(saveSession.mock.calls[0][0]).toMatchObject({
+        readiness: null,
+        fatigue: null,
+        session_rpe: null,
+        guide_rating: null,
+        notes: null,
+      });
+    });
+
+    it('la plantilla muestra el campo de nota solo cuando hay zonas marcadas', async () => {
+      const { fixture, page, el } = await setup();
+      page.nextExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      expect(el.textContent).not.toContain('¿Qué sentiste?');
+      expect(el.querySelectorAll('ion-textarea').length).toBe(1); // solo "¿Algo que mejorar?"
+      page.toggleDiscomfort(page.bodyAreas[0].value);
+      fixture.detectChanges();
+      expect(el.querySelectorAll('ion-textarea').length).toBe(2);
+    });
+  });
+
+  describe('borrador (recuperación tras interrupción)', () => {
+    const setupWithDraft = (draft: unknown) => setup(draft);
+
+    it('guarda el avance en cada cambio de fase y mapea rest/rir a "set"', async () => {
+      const { fixture, page } = await setup();
+      expect(store.get('session.day-1')).toMatchObject({
+        dayId: 'day-1',
+        index: 0,
+        setNumber: 1,
+        phase: 'exercise',
+        sets: [],
+      });
+      await start(fixture);
+      page.finishSet();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rir');
+      expect(store.get('session.day-1')).toMatchObject({
+        phase: 'set',
+        sets: [expect.objectContaining({ set_number: 1 })],
+      });
+      page.chooseRir(2);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      expect(store.get('session.day-1')).toMatchObject({ phase: 'set', setNumber: 2 });
+      expect((store.get('session.day-1') as { clientId: string }).clientId).toBeTruthy();
+    });
+
+    it('restaura índice, serie, series hechas, pesos, inicio y client_id; entra en "set" del ejercicio guardado', async () => {
+      // Se prepara un borrador y se vuelve a abrir la pantalla con el mismo almacén.
+      const first = await setup();
+      await start(first.fixture);
+      first.page.weight.set(37.5);
+      first.page.finishSet();
+      first.page.chooseRir(2);
+      first.fixture.detectChanges();
+      const saved = JSON.parse(JSON.stringify(store.get('session.day-1')));
+      first.fixture.destroy();
+      TestBed.resetTestingModule();
+
+      const second = await setupWithDraft(saved);
+      const page = second.page;
+      expect(page.index()).toBe(0);
+      expect(page.setNumber()).toBe(2);
+      expect(page.sets().length).toBe(1);
+      expect(page.weights()['ex-bench']).toBe(37.5);
+      expect(page.weight()).toBe(37.5);
+      // La fase guardada era "set" pero se reabre en la presentación del ejercicio (hay que pulsar Continuar).
+      expect(page.phase()).toBe('set');
+      expect(page['startedAt']).toBe(saved.startedAt);
+      expect(page['clientId']).toBe(saved.clientId);
+      await page.save();
+      expect((saveSession.mock.calls[0][0] as SessionPayload).client_id).toBe(saved.clientId);
+      expect((saveSession.mock.calls[0][0] as SessionPayload).started_at).toBe(saved.startedAt);
+    });
+
+    it('con un borrador de más de 12 h se descarta y empieza de cero', async () => {
+      const old = {
+        dayId: 'day-1',
+        startedAt: new Date(T0.getTime() - 13 * 3600_000).toISOString(),
+        index: 1,
+        setNumber: 1,
+        phase: 'set',
+        sets: [{ exercise_id: 'ex-bench', set_number: 1, reps: 8, weight_kg: 40, rir: 2, duration_s: 10, rest_s: 0 }],
+        weights: {},
+        clientId: 'old-client',
+      };
+      const { page } = await setupWithDraft(old);
+      expect(page.index()).toBe(0);
+      expect(page.sets()).toEqual([]);
+      expect(page.phase()).toBe('exercise');
+      expect(page['startedAt']).toBe(T0.toISOString());
+      expect(page['clientId']).not.toBe('old-client');
+    });
+
+    it('un borrador con índice fuera de rango abre directamente el cierre (finish)', async () => {
+      const { page } = await setupWithDraft({
+        dayId: 'day-1',
+        startedAt: new Date(T0.getTime() - 3600_000).toISOString(),
+        index: 9,
+        setNumber: 1,
+        phase: 'exercise',
+        sets: [],
+        weights: {},
+      });
+      expect(page.index()).toBe(2);
+      expect(page.phase()).toBe('finish');
+    });
+
+    it('un borrador sin clientId conserva el generado nuevo', async () => {
+      const { page } = await setupWithDraft({
+        dayId: 'day-1',
+        startedAt: new Date(T0.getTime() - 3600_000).toISOString(),
+        index: 0,
+        setNumber: 1,
+        phase: 'exercise',
+        sets: [],
+        weights: {},
+      });
+      expect(page['clientId']).toMatch(/^[0-9a-f-]{36}$/);
+    });
+
+    it('el borrador está aislado por persona: sin dueño no se lee ni se escribe', () => {
+      const none = userDrafts(null);
+      none.set('session.day-1', { a: 1 });
+      expect(none.get('session.day-1')).toBeNull();
+    });
+  });
+
+  describe('cronómetros y pausa', () => {
+    it('el reloj del ejercicio y de la serie avanzan con el tiempo y se detienen en pausa', async () => {
+      const { fixture, page } = await setup();
+      await start(fixture);
+      await settle(fixture, 10_300);
+      expect(page.exerciseElapsed()).toBe(10);
+      expect(page.setElapsed()).toBe(10);
+      page.pauseWorkout();
+      await settle(fixture, 30_000);
+      page.resumeWorkout();
+      await settle(fixture, 5_000);
+      expect(page.exerciseElapsed()).toBe(15);
+      page.finishSet();
+      expect(page.sets()[0].duration_s).toBe(15);
+    });
+
+    it('el tiempo en pausa se envía como paused_s', async () => {
+      const { fixture, page } = await setup();
+      await start(fixture);
+      page.pauseWorkout();
+      await settle(fixture, 45_400);
+      page.resumeWorkout();
+      page.nextExercise();
+      page.nextExercise();
+      await page.save();
+      expect((saveSession.mock.calls[0][0] as SessionPayload).paused_s).toBe(45);
+    });
+
+    it('ejercicio por tiempo: el cronómetro arranca solo tras la cuenta y termina en 0', async () => {
+      const { fixture, page } = await setup();
+      page.goTo(1);
+      expect(page.current()?.seconds).toBe(30);
+      await start(fixture);
+      expect(page.phase()).toBe('timed');
+      expect(page.timerLeft()).toBe(30);
+      await settle(fixture, 31_000);
+      expect(page.timerLeft()).toBeNull();
+      expect(page.phase()).toBe('timed'); // no avanza solo: espera "Listo"
+    });
+  });
+
+  describe('integración del motor (RED: comportamiento aún ausente)', () => {
+    const spec = (kind: SetSpec['kind'], reps: [number, number], extra: Partial<SetSpec> = {}): SetSpec => ({
+      kind,
+      reps,
+      rir: kind === 'aproximacion' ? null : 2,
+      rest_sec: kind === 'drop' ? 0 : 60,
+      counts_as_volume: kind !== 'aproximacion',
+      ...extra,
+    });
+    /** `load_explanation` lo añade backend a `PlannedExercise`: se tipa aparte hasta que exista. */
+    type PlanExtra = Partial<PlannedExercise> & { load_explanation?: string | null };
+    const planOf = (set_plan: SetSpec[], extra: PlanExtra = {}): PlannedExercise =>
+      ({
+        exercise_id: 'ex-bench',
+        load: 62,
+        sets: set_plan.filter((x) => x.kind !== 'aproximacion').length,
+        reps: [8, 10],
+        rir: [2, 3],
+        rest_sec: 60,
+        set_plan,
+        decisions: [],
+        explanation: [],
+        swap_suggested: false,
+        progression_blocked: false,
+        recovery_recommended: false,
+        load_explanation: null,
+        ...extra,
+      }) as PlannedExercise;
+    const usePlan = (p: PlannedExercise) => (plans = new Map([['ex-bench', p]]));
+
+    const text = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ');
+    const clickText = (el: HTMLElement, label: string) => {
+      const b = [...el.querySelectorAll<HTMLElement>('ion-button, button')].find(
+        (x) => x.textContent?.trim() === label,
+      );
+      expect(b, `botón "${label}"`).toBeTruthy();
+      b!.click();
+    };
+    /** Termina la serie en curso con el botón principal y, si se pide RIR, elige uno. */
+    async function doneSet(ctx: { fixture: ComponentFixture<WorkoutPage>; el: HTMLElement }, rir = 2) {
+      mainButton(ctx.el)!.click();
+      await settle(ctx.fixture);
+      if (text(ctx.el).includes('¿Cuántas repeticiones más podías hacer?')) {
+        ctx.el.querySelectorAll<HTMLElement>('.rir-list .rir')[Math.min(rir, 4)]?.click();
+        await settle(ctx.fixture);
+      }
+    }
+    async function skipRest(ctx: { fixture: ComponentFixture<WorkoutPage>; el: HTMLElement; page: WorkoutPage }) {
+      if (ctx.page.phase() === 'rest') {
+        clickText(ctx.el, 'Saltar descanso');
+        await settle(ctx.fixture);
+      }
+    }
+    const lastPayload = () => saveSession.mock.calls.at(-1)![0] as SessionPayload;
+
+    describe('1. series estructuradas', () => {
+      it('recorre 2 aproximaciones (sin RIR, carga = carga x % redondeada) y luego "Serie 1 de 3"', async () => {
+        usePlan(
+          planOf([
+            spec('aproximacion', [8, 8], { load_pct: 0.5, rest_sec: 30 }),
+            spec('aproximacion', [3, 3], { load_pct: 0.75, rest_sec: 30 }),
+            spec('efectiva', [8, 10]),
+            spec('efectiva', [8, 10]),
+            spec('efectiva', [8, 10]),
+          ]),
+        );
+        const ctx = await setup();
+        await start(ctx.fixture);
+        expect(text(ctx.el)).toContain('Aproximación 1 de 2');
+        expect(ctx.page.weight()).toBe(30); // 62 x 0,5 = 31 -> incremento 2,5
+        await doneSet(ctx);
+        expect(ctx.page.phase()).not.toBe('rir'); // las aproximaciones no piden RIR
+        await skipRest(ctx);
+        expect(text(ctx.el)).toContain('Aproximación 2 de 2');
+        expect(ctx.page.weight()).toBe(47.5); // 62 x 0,75 = 46,5 -> 47,5
+        await doneSet(ctx);
+        expect(ctx.page.phase()).not.toBe('rir');
+        await skipRest(ctx);
+        expect(text(ctx.el)).toContain('Serie 1 de 3');
+        expect(text(ctx.el)).not.toContain('Aproximación');
+        expect(ctx.page.weight()).toBe(62); // la serie de trabajo vuelve a la carga del plan, no hereda la de la aproximación
+      });
+
+      it('envía set_kind correcto en cada serie', async () => {
+        usePlan(
+          planOf([
+            spec('aproximacion', [8, 8], { load_pct: 0.5, rest_sec: 30 }),
+            spec('aproximacion', [3, 3], { load_pct: 0.75, rest_sec: 30 }),
+            spec('efectiva', [8, 10]),
+            spec('efectiva', [8, 10]),
+            spec('efectiva', [8, 10]),
+          ]),
+        );
+        const ctx = await setup();
+        await start(ctx.fixture);
+        for (let i = 0; i < 5; i++) {
+          await doneSet(ctx);
+          await skipRest(ctx);
+        }
+        await ctx.page.save();
+        expect(lastPayload().sets.map((x) => x.set_kind)).toEqual([
+          'aproximacion',
+          'aproximacion',
+          'efectiva',
+          'efectiva',
+          'efectiva',
+        ]);
+      });
+
+      it('top y back-off muestran sus etiquetas y se envían con su set_kind', async () => {
+        usePlan(planOf([spec('top', [3, 5], { rir: 1 }), spec('backoff', [6, 8], { load_pct: 0.85, rest_sec: 120 })]));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        expect(text(ctx.el)).toContain('Serie top');
+        await doneSet(ctx, 1);
+        await skipRest(ctx);
+        expect(text(ctx.el)).toContain('Back-off');
+        await doneSet(ctx, 1);
+        await ctx.page.save();
+        expect(lastPayload().sets.map((x) => x.set_kind)).toEqual(['top', 'backoff']);
+      });
+
+      it.each([
+        [105, 95], // 105 x 0,9 = 94,5 -> incremento 2,5
+        [100, 90],
+      ])('back-off sobre la carga realmente usada en el top: top %s kg -> back-offs %s kg', async (used, expected) => {
+        usePlan(
+          planOf(
+            [
+              spec('top', [3, 5], { rir: 1 }),
+              spec('backoff', [6, 8], { load_pct: 0.9, rest_sec: 120 }),
+              spec('backoff', [6, 8], { load_pct: 0.9, rest_sec: 120 }),
+            ],
+            { load: 100 },
+          ),
+        );
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.weight.set(used);
+        await doneSet(ctx, 1);
+        await skipRest(ctx);
+        expect(text(ctx.el)).toContain('Back-off');
+        expect(ctx.page.weight()).toBe(expected);
+        await doneSet(ctx, 1);
+        await skipRest(ctx);
+        expect(ctx.page.weight()).toBe(expected);
+        await doneSet(ctx, 1);
+        await ctx.page.save();
+        const sets = lastPayload().sets;
+        expect(sets.map((x) => x.set_kind)).toEqual(['top', 'backoff', 'backoff']);
+        expect(sets.map((x) => x.weight_kg)).toEqual([used, expected, expected]);
+      });
+
+      it('drop: tras la última efectiva aparece "Drop set" con carga x % redondeada al incremento y sin descanso previo', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10]), spec('drop', [8, 12], { load_pct: 0.8 })], { load: 60 }));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.weight.set(60);
+        await doneSet(ctx);
+        expect(ctx.page.phase()).not.toBe('rest'); // antes de un drop el descanso es siempre 0
+        expect(text(ctx.el)).toContain('Drop set');
+        expect(ctx.page.weight()).toBe(47.5); // 60 x 0,8 = 48 -> incremento 2,5
+        await doneSet(ctx, 0);
+        await ctx.page.save();
+        const sets = lastPayload().sets;
+        expect(sets.map((x) => x.set_kind)).toEqual(['efectiva', 'drop']);
+        expect(sets[1].rest_s).toBe(0);
+        expect(sets[1].weight_kg).toBe(47.5);
+      });
+
+      it('drop: se calcula sobre la carga realmente usada en la serie anterior, no sobre plan.load', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10]), spec('drop', [8, 12], { load_pct: 0.8 })], { load: 60 }));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.weight.set(62.5);
+        await doneSet(ctx);
+        expect(text(ctx.el)).toContain('Drop set');
+        expect(ctx.page.weight()).toBe(50); // 62,5 x 0,8
+        await doneSet(ctx, 0);
+        await ctx.page.save();
+        expect(lastPayload().sets.map((x) => x.weight_kg)).toEqual([62.5, 50]);
+      });
+
+      it('el descanso previo a un drop es 0 aunque la efectiva anterior declare rest_sec; las demás sí descansan', async () => {
+        usePlan(
+          planOf(
+            [
+              spec('efectiva', [8, 10], { rest_sec: 90 }),
+              spec('efectiva', [8, 10], { rest_sec: 90 }),
+              spec('drop', [8, 12], { load_pct: 0.8 }),
+            ],
+            { load: 60 },
+          ),
+        );
+        const ctx = await setup();
+        await start(ctx.fixture);
+        await doneSet(ctx);
+        expect(ctx.page.phase()).toBe('rest'); // entre efectivas sí hay descanso
+        await skipRest(ctx);
+        await doneSet(ctx);
+        expect(ctx.page.phase()).not.toBe('rest'); // la última efectiva antes del drop no descansa
+        expect(text(ctx.el)).toContain('Drop set');
+        await doneSet(ctx, 0);
+        await ctx.page.save();
+        expect(lastPayload().sets.map((x) => x.rest_s)[2]).toBe(0);
+      });
+    });
+
+    describe('borrador con plan del motor', () => {
+      const withApproach = () =>
+        planOf([
+          spec('aproximacion', [8, 8], { load_pct: 0.5, rest_sec: 30 }),
+          spec('aproximacion', [3, 3], { load_pct: 0.75, rest_sec: 30 }),
+          spec('efectiva', [8, 10]),
+          spec('efectiva', [8, 10]),
+          spec('efectiva', [8, 10]),
+        ]);
+      const reopenAfter = async (done: number) => {
+        usePlan(withApproach());
+        const first = await setup();
+        await start(first.fixture);
+        for (let n = 0; n < done; n++) {
+          await doneSet(first);
+          await skipRest(first);
+        }
+        first.fixture.detectChanges();
+        const saved = JSON.parse(JSON.stringify(store.get('session.day-1')));
+        first.fixture.destroy();
+        TestBed.resetTestingModule();
+        const second = await setup(saved);
+        second.fixture.detectChanges();
+        return { saved, ...second };
+      };
+
+      it('restaura en la segunda aproximación con su etiqueta y su carga sugerida', async () => {
+        const { saved, page, el } = await reopenAfter(1);
+        expect(saved.phase).toBe('set');
+        expect(page.sets().length).toBe(1);
+        expect(page.phase()).toBe('set');
+        expect(el.textContent).toContain('Aproximación 2 de 2');
+        expect(page.weight()).toBe(47.5);
+      });
+
+      it('restaura en la segunda serie efectiva con etiqueta "Serie 2 de 3" y la carga de trabajo', async () => {
+        const { page, el } = await reopenAfter(3);
+        expect(page.sets().length).toBe(3);
+        expect(el.textContent).toContain('Serie 2 de 3');
+        expect(el.textContent).not.toContain('Aproximación');
+        expect(page.weight()).toBe(62);
+      });
+    });
+
+    describe('2. motivo de serie corta', () => {
+      const twoSets = () => usePlan(planOf([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])]));
+      async function shortSet(reps: number) {
+        twoSets();
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.reps.set(reps);
+        await doneSet(ctx);
+        return ctx;
+      }
+      const reasons: [string, string][] = [
+        ['Me faltó fuerza', 'fuerza'],
+        ['Cansancio', 'fatiga'],
+        ['Técnica', 'tecnica'],
+        ['Dolor', 'dolor'],
+        ['Descanso corto', 'descanso'],
+        ['Sin tiempo', 'tiempo'],
+      ];
+
+      it('con reps < reps_min pregunta "¿Qué pasó?" con 6 opciones y "Omitir"', async () => {
+        const { el } = await shortSet(7);
+        expect(text(el)).toContain('¿Qué pasó?');
+        const labels = [...el.querySelectorAll<HTMLElement>('ion-button, button')].map((b) => b.textContent?.trim());
+        for (const [label] of reasons) expect(labels).toContain(label);
+        expect(labels).toContain('Omitir');
+      });
+
+      it.each(reasons)('la opción "%s" se envía como shortfall_reason "%s"', async (label, value) => {
+        const ctx = await shortSet(7);
+        clickText(ctx.el, label);
+        await settle(ctx.fixture);
+        if (text(ctx.el).includes('¿Cuántas repeticiones más podías hacer?')) {
+          ctx.el.querySelectorAll<HTMLElement>('.rir-list .rir')[0].click();
+          await settle(ctx.fixture);
+        }
+        expect(text(ctx.el)).not.toContain('¿Qué pasó?');
+        await ctx.page.save();
+        expect(lastPayload().sets[0].shortfall_reason).toBe(value);
+      });
+
+      it('"Omitir" deja shortfall_reason en null', async () => {
+        const ctx = await shortSet(7);
+        clickText(ctx.el, 'Omitir');
+        await settle(ctx.fixture);
+        await ctx.page.save();
+        expect(lastPayload().sets[0].shortfall_reason ?? null).toBeNull();
+      });
+
+      it('"Omitir" nunca bloquea el flujo: la pregunta se cierra y se puede seguir hasta guardar', async () => {
+        const ctx = await shortSet(7);
+        clickText(ctx.el, 'Omitir');
+        await settle(ctx.fixture);
+        if (text(ctx.el).includes('¿Cuántas repeticiones más podías hacer?')) {
+          ctx.el.querySelectorAll<HTMLElement>('.rir-list .rir')[2].click();
+          await settle(ctx.fixture);
+        }
+        expect(text(ctx.el)).not.toContain('¿Qué pasó?');
+        expect(ctx.page.phase()).toBe('rest'); // sigue el descanso hacia la serie 2
+        await skipRest(ctx);
+        expect(ctx.page.phase()).toBe('set');
+        expect(text(ctx.el)).toContain('Serie 2 de 2');
+        await ctx.page.save();
+        expect(ctx.page.phase()).toBe('done');
+      });
+
+      it('con reps >= reps_min no aparece la pregunta', async () => {
+        const { el } = await shortSet(8);
+        expect(text(el)).not.toContain('¿Qué pasó?');
+      });
+    });
+
+    describe('3. molestia con intensidad', () => {
+      async function toFinish() {
+        const ctx = await setup();
+        ctx.page.nextExercise();
+        ctx.page.nextExercise();
+        ctx.fixture.detectChanges();
+        return ctx;
+      }
+      const control = (el: HTMLElement) => el.querySelector<HTMLElement>('[aria-label*="ntensidad"]');
+
+      it('sin zonas no hay control ni discomfort_score', async () => {
+        const ctx = await toFinish();
+        expect(control(ctx.el)).toBeNull();
+        await ctx.page.save();
+        expect(lastPayload().discomfort_score ?? null).toBeNull();
+      });
+
+      it('con una zona aparece el control 0-10 sin valor por defecto y se envía el elegido', async () => {
+        const ctx = await toFinish();
+        ctx.page.toggleDiscomfort(ctx.page.bodyAreas[0].value);
+        await settle(ctx.fixture);
+        const c = control(ctx.el)!;
+        expect(c).toBeTruthy();
+        const options = [...c.querySelectorAll<HTMLElement>('button, ion-button')];
+        expect(options.map((o) => o.textContent?.trim())).toEqual([
+          '0',
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+          '6',
+          '7',
+          '8',
+          '9',
+          '10',
+        ]);
+        expect(options.some((o) => o.getAttribute('aria-pressed') === 'true' || o.classList.contains('on'))).toBe(
+          false,
+        );
+        // Sin elegir intensidad no se envía valor.
+        await ctx.page.save();
+        expect(lastPayload().discomfort_score ?? null).toBeNull();
+        options[7].click();
+        await settle(ctx.fixture);
+        await ctx.page.save();
+        expect(lastPayload().discomfort_score).toBe(7);
+      });
+    });
+
+    describe('4. explicaciones del motor', () => {
+      const explanation = ['Subes a 62 kg: cumpliste todas las reps con RIR bajo.', 'Mantén la técnica controlada.'];
+
+      it('la presentación muestra exactamente los textos de explanation, sin añadidos', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10])], { explanation }));
+        const { el } = await setup();
+        for (const e of explanation) expect(text(el)).toContain(e);
+        const first = [...el.querySelectorAll<HTMLElement>('li')].find(
+          (n) => n.textContent?.trim() === explanation[0],
+        )!;
+        expect(first, 'cada explicación en su propio li').toBeTruthy();
+        const items = [...first.parentElement!.children].map((n) => n.textContent?.trim());
+        expect(items).toEqual(explanation);
+      });
+
+      it('progression_blocked muestra aviso de que no se subirá la carga; sin él, no', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10])], { progression_blocked: true }));
+        let ctx = await setup();
+        expect(text(ctx.el)).toMatch(/no se subirá (la )?carga/i);
+        ctx.fixture.destroy();
+        TestBed.resetTestingModule();
+        usePlan(planOf([spec('efectiva', [8, 10])]));
+        ctx = await setup();
+        expect(text(ctx.el)).not.toMatch(/no se subirá (la )?carga/i);
+      });
+
+      it('swap_suggested ofrece cambiar el ejercicio y abre el selector', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10])], { swap_suggested: true }));
+        const ctx = await setup();
+        expect(text(ctx.el)).toMatch(/sugerimos cambiar/i);
+        const offer = [...ctx.el.querySelectorAll<HTMLElement>('ion-button, button')].find(
+          (b) => b.textContent?.trim() === 'Cambiar ejercicio',
+        );
+        expect(offer, 'botón "Cambiar ejercicio" junto a la sugerencia').toBeTruthy();
+        offer!.click();
+        await settle(ctx.fixture);
+        expect(alternatives).toHaveBeenCalled();
+      });
+
+      it('sin swap_suggested no aparece la sugerencia de cambio', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10])]));
+        const ctx = await setup();
+        expect(text(ctx.el)).not.toMatch(/sugerimos cambiar/i);
+      });
+
+      it('en descanso muestra exactamente load_explanation (si no es null) y ninguna otra explicación', async () => {
+        const why = 'Bajas a 60 kg: la última serie quedó lejos del RIR objetivo.';
+        usePlan(planOf([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])], { explanation, load_explanation: why }));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        await doneSet(ctx);
+        expect(ctx.page.phase()).toBe('rest');
+        expect(text(ctx.el)).toContain(why);
+        for (const e of explanation) expect(text(ctx.el)).not.toContain(e);
+      });
+
+      it('en descanso con load_explanation null no muestra línea de motivo', async () => {
+        usePlan(
+          planOf([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])], { explanation, load_explanation: null }),
+        );
+        const ctx = await setup();
+        await start(ctx.fixture);
+        await doneSet(ctx);
+        expect(ctx.page.phase()).toBe('rest');
+        for (const e of explanation) expect(text(ctx.el)).not.toContain(e);
+        expect(ctx.el.querySelector('[data-testid="rest-reason"], .rest-reason')).toBeNull();
+      });
+    });
+
+    describe('7. persistencia del borrador y guardas (D2, D3)', () => {
+      const twoSets = () => usePlan(planOf([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])]));
+      async function reopen(first: Awaited<ReturnType<typeof setup>>) {
+        first.fixture.detectChanges();
+        const saved = JSON.parse(JSON.stringify(store.get('session.day-1')));
+        first.fixture.destroy();
+        TestBed.resetTestingModule();
+        const second = await setup(saved);
+        second.fixture.detectChanges();
+        return second;
+      }
+
+      it('D2: recargar entre "Serie lista" y el RIR continúa en el RIR de esa serie, sin duplicarla', async () => {
+        twoSets();
+        const first = await setup();
+        await start(first.fixture);
+        mainButton(first.el)!.click();
+        await settle(first.fixture);
+        expect(first.page.phase()).toBe('rir');
+        const second = await reopen(first);
+        expect(second.page.phase()).toBe('rir');
+        expect(second.page.sets().length).toBe(1);
+        expect(text(second.el)).toContain('¿Cuántas repeticiones más podías hacer?');
+        second.el.querySelectorAll<HTMLElement>('.rir-list .rir')[2].click();
+        await settle(second.fixture);
+        expect(second.page.phase()).toBe('rest');
+        await skipRest(second);
+        expect(text(second.el)).toContain('Serie 2 de 2');
+        expect(second.page.sets().map((x) => x.set_number)).toEqual([1]);
+      });
+
+      it('D2: recargar en la calificación tras el RIR de la última serie no reabre esa serie', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10])]));
+        const first = await setup();
+        await start(first.fixture);
+        await doneSet(first);
+        expect(text(first.el)).toContain('¡Listo!');
+        const second = await reopen(first);
+        expect(second.page.phase()).toBe('rir');
+        expect(second.page.sets().length).toBe(1);
+        expect(text(second.el)).toContain('¡Listo!');
+      });
+
+      it('D3: dos llamadas seguidas a finishSet registran una sola serie', async () => {
+        usePlan(planOf([spec('aproximacion', [8, 8], { load_pct: 0.5, rest_sec: 30 }), spec('efectiva', [8, 10])]));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.finishSet();
+        ctx.page.finishSet();
+        expect(ctx.page.sets().length).toBe(1);
+      });
+
+      it('motivo de carga en descanso: se muestra antes de la top o de una efectiva, no antes de aproximación, back-off ni drop', async () => {
+        const why = 'Subes a 62 kg: cumpliste todas las reps.';
+        const restAfterFirst = async (plan: SetSpec[]) => {
+          usePlan(planOf(plan, { load_explanation: why }));
+          const ctx = await setup();
+          await start(ctx.fixture);
+          await doneSet(ctx);
+          // Antes de un drop no hay descanso: tampoco hay motivo que mostrar.
+          const shown = ctx.page.phase() === 'rest' && text(ctx.el).includes(why);
+          ctx.fixture.destroy();
+          TestBed.resetTestingModule();
+          return shown;
+        };
+        expect(
+          await restAfterFirst([
+            spec('aproximacion', [8, 8], { load_pct: 0.5 }),
+            spec('aproximacion', [3, 3], { load_pct: 0.75 }),
+            spec('top', [3, 5]),
+          ]),
+        ).toBe(false); // antes de la 2.ª aproximación: sin motivo
+        expect(await restAfterFirst([spec('aproximacion', [8, 8], { load_pct: 0.5 }), spec('top', [3, 5])])).toBe(true); // antes de la top: con motivo
+        expect(await restAfterFirst([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])])).toBe(true);
+        expect(await restAfterFirst([spec('top', [3, 5]), spec('backoff', [6, 8], { load_pct: 0.85 })])).toBe(false);
+        expect(await restAfterFirst([spec('efectiva', [8, 10]), spec('drop', [8, 12], { load_pct: 0.8 })])).toBe(false);
+      });
+    });
+
+    describe('5. sin motor disponible', () => {
+      it('si planFor falla la pantalla funciona como hoy: sin etiquetas del motor ni set_kind', async () => {
+        planError = true;
+        const ctx = await setup();
+        expect(ctx.page.phase()).toBe('exercise');
+        await start(ctx.fixture);
+        expect(text(ctx.el)).toContain('Serie 1 de 2');
+        expect(text(ctx.el)).not.toMatch(/Aproximación|Drop set|Back-off|Serie top|¿Qué pasó\?/);
+        ctx.page.reps.set(5);
+        await doneSet(ctx);
+        expect(text(ctx.el)).not.toContain('¿Qué pasó?');
+        await ctx.page.save();
+        const first = lastPayload().sets[0];
+        expect(first.set_kind ?? null).toBeNull();
+        expect(first.shortfall_reason ?? null).toBeNull();
+        expect(lastPayload().discomfort_score ?? null).toBeNull();
+      });
+    });
+
+    describe('6. accesibilidad', () => {
+      it('"¿Qué pasó?" tiene nombre accesible y recibe el foco al aparecer', async () => {
+        usePlan(planOf([spec('efectiva', [8, 10]), spec('efectiva', [8, 10])]));
+        const ctx = await setup();
+        await start(ctx.fixture);
+        ctx.page.reps.set(5);
+        await doneSet(ctx);
+        const title = [...ctx.el.querySelectorAll<HTMLElement>('*')].find(
+          (n) => n.children.length === 0 && n.textContent?.trim() === '¿Qué pasó?',
+        )!;
+        expect(title).toBeTruthy();
+        const box = title.closest<HTMLElement>('[role="group"], [role="radiogroup"], [role="dialog"]')!;
+        expect(box, 'contenedor con rol').toBeTruthy();
+        expect(box.getAttribute('aria-label') || box.getAttribute('aria-labelledby')).toBeTruthy();
+        expect(box.contains(document.activeElement)).toBe(true);
+      });
+
+      it('el control de intensidad tiene nombre accesible y NO roba el foco al marcar una zona', async () => {
+        const ctx = await setup();
+        ctx.page.nextExercise();
+        ctx.page.nextExercise();
+        ctx.fixture.detectChanges();
+        const zone = [...ctx.el.querySelectorAll<HTMLElement>('.reasons .reason')].find(
+          (b) => b.textContent?.trim() === ctx.page.bodyAreas[0].label,
+        )!;
+        zone.focus();
+        zone.click();
+        await settle(ctx.fixture);
+        const c = ctx.el.querySelector<HTMLElement>('[aria-label*="ntensidad"]')!;
+        expect(c).toBeTruthy();
+        expect(c.getAttribute('role')).toMatch(/group|radiogroup/);
+        expect(c.contains(document.activeElement)).toBe(false);
+        expect(document.activeElement).toBe(zone);
+      });
+    });
+  });
+
+  it.skip('estado "loading" observable dentro de init(): no se puede fijar sin cambiar producción (init es asíncrono y no expone hooks)', () =>
+    undefined);
+  it.skip('sonido/vibración de la cuenta regresiva: beep/buzz usan Web Audio y vibrate, no aislables sin cambiar producción', () =>
+    undefined);
+  it.skip('wake lock de pantalla: depende de navigator.wakeLock, ausente en jsdom', () => undefined);
+});

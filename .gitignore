@@ -85,3 +85,7 @@ Thumbs.db
 
 # Copias de seguridad de la base (datos personales)
 backups/
+
+# Stryker
+/reports/
+/.stryker-tmp/

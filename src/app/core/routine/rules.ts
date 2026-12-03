@@ -174,44 +174,6 @@ export const LOW_IMPACT_CARDIO = new Set([
  */
 export const NOT_FOR_ROUTINE = /manual|partner|towel|body tricep press|with a partner|isometric/i;
 
-/** Categorías que se evitan con condición médica, embarazo o edad avanzada. */
-export const HIGH_RISK_CATS = new Set(['plyometrics', 'olympic weightlifting', 'powerlifting', 'strongman']);
-
-/** Categorías que se bloquean por zona lesionada. */
-export const AREA_BLOCKED_CATS: Record<string, string[]> = {
-  espalda_baja: ['olympic weightlifting', 'powerlifting', 'strongman'],
-  rodilla: ['plyometrics', 'olympic weightlifting', 'strongman'],
-  tobillo: ['plyometrics', 'olympic weightlifting', 'strongman'],
-  cadera: ['plyometrics', 'olympic weightlifting', 'strongman'],
-  hombro: ['olympic weightlifting', 'strongman'],
-  muneca: ['olympic weightlifting', 'strongman'],
-  codo: ['strongman'],
-  cuello: ['olympic weightlifting', 'strongman'],
-};
-
-/** Movimientos que cargan la zona, más allá del músculo principal. */
-export const AREA_NAME_RULES: Record<string, RegExp> = {
-  hombro:
-    /overhead|behind the neck|snatch|jerk|military|arnold|upright row|push press|handstand|\bdips?\b|plank|push-?up/i,
-  espalda_baja:
-    /deadlift|good morning|bent over|bent-over|t-bar|long bar|hyperextension|back extension|clean|snatch|superman|stiff|romanian|sit-up|situp|barbell.*(row|lunge|squat)|walking lunge|hip thrust|glute bridge/i,
-  rodilla:
-    /squat|lunge|jump|leg extension|leg press|hack|step-up|step ups|sprint|pistol|box|hop|jogging|running|stairmaster|step mill/i,
-  cadera: /squat|lunge|deadlift|hip|jump|sprint|abduct|adduct|good morning/i,
-  tobillo: /jump|sprint|calf|hop|skip|run|jog|box|lunge|stairmaster|step mill/i,
-  muneca: /push-up|pushup|handstand|clean|snatch|wrist|plank|front squat/i,
-  codo: /skull|french|extension|\bdips?\b|chin|close-grip|preacher/i,
-  cuello: /neck|shrug|behind the neck|bridge|headstand/i,
-  abdomen: /sit-up|situp|crunch|plank|leg raise|twist|woodchop/i,
-};
-
-/** Embarazo: sin ejercicios boca arriba/abajo, impacto, torsión ni presión abdominal. */
-export const PREGNANCY_AVOID =
-  /crunch|sit-up|situp|leg raise|twist|plank|jump|hop|sprint|running|jogging|bench press|prone|lying|superman|bridge|hip thrust|woodchop|mountain|burpee|push-up|pushup|dead bug|air bike|bicycle|inchworm|locust|lower back curl|cobra|olympic|snatch|clean|jerk|deadlift/i;
-/** Posparto: se evita la presión abdominal fuerte hasta que un profesional lo autorice. */
-export const POSTPARTUM_AVOID =
-  /crunch|sit-up|situp|leg raise|twist|plank|woodchop|mountain|burpee|jump|hop|running|jogging/i;
-
 /**
  * Patrón de movimiento de un ejercicio. En un mismo día no se repite el patrón, así se evita
  * hacer, por ejemplo, "curl martillo" y "curl martillo alterno" seguidos. El orden importa.

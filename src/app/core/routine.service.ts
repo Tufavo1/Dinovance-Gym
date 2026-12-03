@@ -6,9 +6,11 @@ import { ExerciseService } from './exercise.service';
 import { localStore } from './local-store';
 import type { Exercise } from './models';
 import { ProfileService } from './profile.service';
+import { adviceFromEngine, engineLevel } from './engine/advice';
+import { parseStoredPrescription, withPrescription } from './engine/prescription-io';
+import type { StoredPrescription } from './engine/session-plan';
 import { ProgressionService } from './progression.service';
 import { DEFAULT_LOAD_SETTINGS } from './progression/load-units';
-import { recommendProgression } from './progression/progression';
 import {
   allowedExerciseIds,
   findAlternatives,
@@ -21,6 +23,8 @@ import {
   type GeneratorInput,
   type TrainingHistory,
 } from './routine/generator';
+import { LEVEL_RANK } from './routine/rules';
+import { validatePlan, type SafetyFinding } from './safety/validate';
 import { SupabaseService } from './supabase.service';
 
 export interface StoredExercise {
@@ -37,6 +41,8 @@ export interface StoredExercise {
   tempo?: string | null;
   /** Por qué se eligió este ejercicio. */
   rationale?: string | null;
+  /** Prescripción estructurada del motor (rol, plan de series, RIR objetivo, reglas). Null en rutinas antiguas o manuales. */
+  prescription?: StoredPrescription | null;
 }
 
 export interface StoredDay {
@@ -74,6 +80,13 @@ export class EmptyExerciseCatalogError extends Error {
   }
 }
 
+/** El plan contiene ejercicios que el núcleo de seguridad bloquea: no se guarda. */
+export class SafetyBlockError extends Error {
+  constructor(readonly findings: SafetyFinding[]) {
+    super(findings.map((f) => `${f.code}: ${f.message}`).join(' | '));
+  }
+}
+
 /** Faltan datos para generar una rutina segura: se piden, no se suponen. */
 export class MissingRoutineDataError extends Error {
   constructor(readonly missing: string[]) {
@@ -90,7 +103,7 @@ interface RoutineSnapshot {
 const SELECT_FULL =
   'id,name,goal,place,notes,is_active,days_per_week,created_at,shared_by_name,' +
   'routine_days(id,day_index,name,estimated_minutes,objective,' +
-  'routine_exercises(id,exercise_id,position,sets,reps_min,reps_max,rest_seconds,notes,rir_min,rir_max,tempo,rationale))';
+  'routine_exercises(id,exercise_id,position,sets,reps_min,reps_max,rest_seconds,notes,rir_min,rir_max,tempo,rationale,prescription))';
 
 /**
  * Rutinas del usuario. Todas las consultas pasan por RLS: cada persona solo ve, activa o
@@ -177,18 +190,38 @@ export class RoutineService {
       throw new Error('No se pudo armar la rutina con los datos actuales');
     }
 
-    const { error } = await this.sb.rpc('save_routine', {
-      p_routine: { ...generated, notes: generated.notes.join('\n') },
-    });
+    const { error } = await this.sb.rpc('save_routine', { p_routine: persistable(generated) });
     if (error) throw error;
   }
 
   /** Guarda una rutina armada a mano y la deja como rutina actual. */
   async saveManual(routine: GeneratedRoutine): Promise<void> {
-    const { error } = await this.sb.rpc('save_routine', {
-      p_routine: { ...routine, notes: routine.notes.join('\n') },
-    });
+    await this.assertSafe(routine);
+    const { error } = await this.sb.rpc('save_routine', { p_routine: persistable(routine) });
     if (error) throw error;
+  }
+
+  /** Rechaza el plan si algún ejercicio está bloqueado para esta persona (la base lo vuelve a comprobar). */
+  private async assertSafe(routine: GeneratedRoutine): Promise<void> {
+    const health = this.profiles.health();
+    if (!health) return;
+    await this.catalog.ensureLoaded();
+    const catalog = new Map(this.catalog.exercises().map((e) => [e.id, e]));
+    const rank = LEVEL_RANK[health.experience ?? ''] ?? 0;
+    const blocks = validatePlan(
+      routine.days.map((d) => ({ day: d.day_index, items: d.exercises })),
+      {
+        injuries: this.profiles.injuries(),
+        pregnancy_status: health.pregnancy_status,
+        has_medical_condition: health.has_medical_condition,
+        age: ageFrom(this.profiles.profile()?.birth_date ?? null),
+        equipment: [],
+        level: rank >= 2 ? 2 : rank === 1 ? 1 : 0,
+        exercise_contraindications: this.catalog.contraindications(),
+      },
+      catalog,
+    ).filter((f) => f.level === 'bloqueo');
+    if (blocks.length > 0) throw new SafetyBlockError(blocks);
   }
 
   /**
@@ -206,7 +239,7 @@ export class RoutineService {
     const { error } = await this.sb.rpc('swap_exercise', {
       p_routine_id: routineId,
       p_old_exercise: oldExerciseId,
-      p_new: next,
+      p_new: withPrescription(next),
       p_reason: reason,
     });
     if (error) throw error;
@@ -219,7 +252,7 @@ export class RoutineService {
   async saveDay(dayId: string, items: GeneratedExercise[], minutes: number | null): Promise<void> {
     const { error } = await this.sb.rpc('replace_day_exercises', {
       p_day_id: dayId,
-      p_exercises: items,
+      p_exercises: items.map(withPrescription),
       p_minutes: minutes,
     });
     if (error) throw error;
@@ -273,12 +306,15 @@ export class RoutineService {
     const ids = [...performed];
     const [sessions, settings] = await Promise.all([this.progression.sessions(ids), this.progression.loadSettings()]);
     const rir = [2, 3];
+    const level = engineLevel(LEVEL_RANK[this.profiles.health()?.experience ?? ''] ?? 0);
     const stalled = ids.filter((id) => {
       const ex = byId.get(id)!;
       const list = sessions.get(id) ?? [];
       if (list.length < 3) return false;
       const lastSets = list[list.length - 1].sets.length;
-      const advice = recommendProgression({
+      const advice = adviceFromEngine({
+        exerciseId: id,
+        sessions: list,
         target: {
           sets: Math.max(1, lastSets),
           repsMin: ex.rep_range_min ?? 8,
@@ -288,7 +324,8 @@ export class RoutineService {
         },
         settings: settings.get(id) ?? DEFAULT_LOAD_SETTINGS,
         isolation: ex.mechanic === 'isolation',
-        sessions: list,
+        level,
+        cautious: false,
       });
       return advice.flags.includes('estancamiento');
     });
@@ -374,9 +411,22 @@ function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
   });
 }
 
+/** Rutina lista para save_routine: notas en texto y la prescripción del motor en cada ejercicio. */
+function persistable(routine: GeneratedRoutine) {
+  return {
+    ...routine,
+    notes: routine.notes.join('\n'),
+    days: routine.days.map((d) => ({ ...d, exercises: d.exercises.map(withPrescription) })),
+  };
+}
+
 function normalize(routine: StoredRoutine): StoredRoutine {
   routine.routine_days.sort((a, b) => a.day_index - b.day_index);
-  for (const day of routine.routine_days) day.routine_exercises.sort((a, b) => a.position - b.position);
+  for (const day of routine.routine_days) {
+    day.routine_exercises.sort((a, b) => a.position - b.position);
+    // La columna admite cualquier objeto: el motor solo recibe una prescripción con la forma esperada.
+    for (const e of day.routine_exercises) e.prescription = parseStoredPrescription(e.prescription);
+  }
   return routine;
 }
 

@@ -51,37 +51,24 @@ export class ProfileService {
     );
   }
 
-  /** Guarda el cuestionario de salud y reemplaza la lista de lesiones/cirugías. */
+  /**
+   * Guarda el cuestionario de salud y reemplaza la lista de lesiones/cirugías en UNA transacción
+   * (RPC save_onboarding): o queda todo guardado o nada. El dueño lo fija el servidor con la
+   * sesión (auth.uid()); el cliente nunca envía un user_id.
+   */
   async saveOnboarding(health: HealthInput, injuries: InjuryDraft[]): Promise<void> {
-    const uid = this.auth.user()?.id;
-    if (!uid) throw new Error('Sin sesión');
-
-    const up = await this.sb.from('health_profiles').upsert(
-      {
-        user_id: uid,
-        ...health,
-        consent_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' },
-    );
-    if (up.error) throw up.error;
-
-    const del = await this.sb.from('injury_records').delete().eq('user_id', uid);
-    if (del.error) throw del.error;
-
-    if (injuries.length > 0) {
-      const ins = await this.sb.from('injury_records').insert(
-        injuries.map((i) => ({
-          body_area: i.body_area,
-          kind: i.kind,
-          year: i.year,
-          status: i.status,
-          description: i.description.trim() || null,
-        })),
-      );
-      if (ins.error) throw ins.error;
-    }
-
+    if (!this.auth.user()?.id) throw new Error('Sin sesión');
+    const { error } = await this.sb.rpc('save_onboarding', {
+      p_health: health,
+      p_injuries: injuries.map((i) => ({
+        body_area: i.body_area,
+        kind: i.kind,
+        year: i.year,
+        status: i.status,
+        description: i.description.trim() || null,
+      })),
+    });
+    if (error) throw error;
     await this.load(true);
   }
 

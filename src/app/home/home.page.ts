@@ -21,7 +21,7 @@ import {
   type ViewWillEnter,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { logOutOutline } from 'ionicons/icons';
+import { alertCircleOutline, cloudUploadOutline, logOutOutline } from 'ionicons/icons';
 
 import { AuthService } from '../core/auth.service';
 import { GOAL_OPTIONS, PLACE_OPTIONS, STYLE_OPTIONS, labelOf } from '../core/models';
@@ -72,10 +72,43 @@ export class HomePage implements ViewWillEnter {
   readonly loading = signal(true);
   private readonly routine = signal<StoredRoutine | null>(null);
   private readonly progress = signal<WorkoutProgress | null>(null);
+  /** Entrenamientos guardados en el teléfono que aún no llegaron a la cuenta (sin conexión). */
+  readonly pendingCount = signal(0);
+  /** Entrenamientos que la cuenta no aceptó: siguen en el teléfono hasta que la persona los descarte. */
+  readonly rejectedCount = signal(0);
+  readonly discarding = signal(false);
 
   constructor() {
-    addIcons({ logOutOutline });
+    addIcons({ logOutOutline, cloudUploadOutline, alertCircleOutline });
   }
+
+  readonly pendingText = computed(() => {
+    const n = this.pendingCount();
+    if (n === 0) return null;
+    return n === 1
+      ? {
+          title: '1 entrenamiento sin enviar.',
+          body: 'Está a salvo en este teléfono y se enviará solo cuando haya conexión.',
+        }
+      : {
+          title: `${n} entrenamientos sin enviar.`,
+          body: 'Están a salvo en este teléfono y se enviarán solos cuando haya conexión.',
+        };
+  });
+
+  readonly rejectedText = computed(() => {
+    const n = this.rejectedCount();
+    if (n === 0) return null;
+    return n === 1
+      ? {
+          title: '1 entrenamiento no se pudo guardar en tu cuenta.',
+          body: 'Tenía datos que la app no pudo aceptar, así que no se volverá a enviar. Sigue en este teléfono hasta que lo descartes.',
+        }
+      : {
+          title: `${n} entrenamientos no se pudieron guardar en tu cuenta.`,
+          body: 'Tenían datos que la app no pudo aceptar, así que no se volverán a enviar. Siguen en este teléfono hasta que los descartes.',
+        };
+  });
 
   readonly firstName = computed(() => {
     const name = this.profiles.profile()?.full_name?.trim();
@@ -144,7 +177,12 @@ export class HomePage implements ViewWillEnter {
 
   private async load() {
     // Entrenamientos que quedaron sin enviar por falta de conexión.
-    void this.workouts.flushPending().catch(() => undefined);
+    this.rejectedCount.set(this.workouts.rejectedWorkouts().length);
+    void this.workouts
+      .flushPending()
+      .then((r) => this.pendingCount.set(r.pending))
+      .catch(() => undefined)
+      .finally(() => this.rejectedCount.set(this.workouts.rejectedWorkouts().length));
     try {
       const { routine, offline } = await this.routines.loadActive();
       this.routine.set(routine);
@@ -156,6 +194,30 @@ export class HomePage implements ViewWillEnter {
       // Sin conexión y sin copia local: Inicio sigue funcionando con el resumen del plan.
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** Descartar es irreversible: se borran del teléfono los entrenamientos que la cuenta no aceptó. */
+  async discardRejected() {
+    const n = this.rejectedCount();
+    if (n === 0 || this.discarding()) return;
+    this.discarding.set(true);
+    try {
+      const alert = await this.alerts.create({
+        header: n === 1 ? '¿Descartar este entrenamiento?' : `¿Descartar ${n} entrenamientos?`,
+        message: 'Se borrarán de este teléfono y no se podrán recuperar. Tu historial en la cuenta no cambia.',
+        buttons: [
+          { text: 'Conservar', role: 'cancel' },
+          { text: 'Descartar', role: 'destructive' },
+        ],
+      });
+      await alert.present();
+      const { role } = await alert.onDidDismiss();
+      if (role !== 'destructive') return;
+      this.workouts.dismissRejected();
+      this.rejectedCount.set(this.workouts.rejectedWorkouts().length);
+    } finally {
+      this.discarding.set(false);
     }
   }
 

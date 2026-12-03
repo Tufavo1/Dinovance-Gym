@@ -1,4 +1,5 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
   AlertController,
   IonBackButton,
@@ -22,8 +23,17 @@ import {
   type ViewDidEnter,
 } from '@ionic/angular';
 
+import { ExerciseService } from '../../core/exercise.service';
+import { exerciseName } from '../../core/routine/exercise-names';
 import { volumeKeyName } from '../../core/anatomy/muscles';
-import { PartnerService, type PartnerLink, type PartnerSummary } from '../../core/partner.service';
+import {
+  PartnerService,
+  type AcceptedShare,
+  type PartnerLink,
+  type PartnerSummary,
+  type ShareOffer,
+  type ShareOffers,
+} from '../../core/partner.service';
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
 import { StatsService, type Stats } from '../../core/stats.service';
 import { isoDate } from '../../core/analysis/weekly-report';
@@ -60,6 +70,7 @@ interface CompareRow {
     IonSelectOption,
     IonSpinner,
     IonToggle,
+    RouterLink,
     TabBarComponent,
   ],
   template: `
@@ -89,7 +100,10 @@ interface CompareRow {
             <ion-card>
               <ion-card-header><ion-card-title>Vincular cuentas</ion-card-title></ion-card-header>
               <ion-card-content>
-                <p>Escribe el correo con el que tu pareja se registró. Le llegará una invitación dentro de la app.</p>
+                <p>
+                  Escribe el correo con el que tu pareja se registró. Si tiene cuenta y aún no está vinculada, verá la
+                  invitación dentro de la app.
+                </p>
                 <ion-input
                   label="Correo de tu pareja"
                   labelPlacement="stacked"
@@ -101,16 +115,19 @@ interface CompareRow {
                   (ionInput)="email.set($event.detail.value ?? '')"
                 ></ion-input>
                 <ion-button expand="block" [disabled]="busy()" (click)="invite()">Enviar invitación</ion-button>
+                @if (inviteNote()) {
+                  <p class="hint">{{ inviteNote() }}</p>
+                }
               </ion-card-content>
             </ion-card>
           } @else if (link(); as l) {
             <ion-card>
               <ion-card-header
-                ><ion-card-title>{{ l.partner_name }}</ion-card-title></ion-card-header
+                ><ion-card-title>{{ linkTitle(l) }}</ion-card-title></ion-card-header
               >
               <ion-card-content>
                 @if (l.status === 'pendiente' && l.i_invited) {
-                  <p>Invitación enviada. Falta que la acepte desde su cuenta.</p>
+                  <p>Invitación enviada. Cuando la otra persona la acepte desde su cuenta, verás aquí su nombre.</p>
                   <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="unlink()"
                     >Cancelar invitación</ion-button
                   >
@@ -135,6 +152,70 @@ interface CompareRow {
                 }
               </ion-card-content>
             </ion-card>
+
+            @if (l.status === 'aceptada') {
+              @if (offersError()) {
+                <ion-card>
+                  <ion-card-content>
+                    <ion-note color="danger">No se pudieron cargar las rutinas ofrecidas.</ion-note>
+                    <ion-button expand="block" fill="outline" (click)="reloadOffers()">Reintentar</ion-button>
+                  </ion-card-content>
+                </ion-card>
+              }
+              @if (accepted(); as a) {
+                <ion-card>
+                  <ion-card-header><ion-card-title>Rutina agregada</ion-card-title></ion-card-header>
+                  <ion-card-content>
+                    <div #acceptedBox class="result" role="status" tabindex="-1">
+                      <p>Se agregó como rutina inactiva.</p>
+                      @if (a.skipped.length > 0) {
+                        <p>
+                          No se copiaron {{ a.skipped.length }}
+                          {{ a.skipped.length === 1 ? 'ejercicio' : 'ejercicios' }} porque no son compatibles con lo que
+                          declaraste:
+                        </p>
+                        <ul>
+                          @for (n of a.skipped; track n) {
+                            <li>{{ n }}</li>
+                          }
+                        </ul>
+                      }
+                      <ion-button expand="block" fill="outline" [routerLink]="['/rutina', a.routineId]"
+                        >Ver la rutina</ion-button
+                      >
+                    </div>
+                  </ion-card-content>
+                </ion-card>
+              }
+              @if (offers().received.length > 0) {
+                <ion-card>
+                  <ion-card-header><ion-card-title>Rutinas que te ofrecieron</ion-card-title></ion-card-header>
+                  <ion-card-content>
+                    @for (o of offers().received; track o.id) {
+                      <div class="offer" role="group" [attr.aria-label]="'Oferta: ' + o.routine_name">
+                        <p class="offer-name">{{ o.routine_name }}</p>
+                        <p class="hint">Te la ofrece {{ l.partner_name || 'tu pareja' }}.</p>
+                        <div class="offer-actions">
+                          <ion-button
+                            [disabled]="busy()"
+                            [attr.aria-label]="'Aceptar ' + o.routine_name"
+                            (click)="acceptOffer(o)"
+                            >Aceptar</ion-button
+                          >
+                          <ion-button
+                            fill="outline"
+                            [disabled]="busy()"
+                            [attr.aria-label]="'Rechazar ' + o.routine_name"
+                            (click)="declineOffer(o)"
+                            >Rechazar</ion-button
+                          >
+                        </div>
+                      </div>
+                    }
+                  </ion-card-content>
+                </ion-card>
+              }
+            }
 
             @if (l.status === 'aceptada') {
               <ion-card>
@@ -162,9 +243,18 @@ interface CompareRow {
                     >
                   }
                   <p class="hint">
-                    Recibe una copia en "Rutinas" con los mismos ejercicios, series y repeticiones, sin ninguna carga.
-                    Cada quien registra y progresa con sus propios pesos, y puede editar su copia.
+                    Se envía como oferta: {{ l.partner_name }} debe aceptarla. Si la acepta, recibe una copia inactiva
+                    con los mismos ejercicios, series y repeticiones, sin ninguna carga. Los ejercicios que no sean
+                    compatibles con lo que declaró no se copian.
                   </p>
+                  @if (pendingSent().length > 0) {
+                    <h3 class="sub">Ofertas enviadas</h3>
+                    <ul class="sent" aria-label="Ofertas enviadas pendientes">
+                      @for (o of pendingSent(); track o.id) {
+                        <li>{{ o.routine_name }}: pendiente</li>
+                      }
+                    </ul>
+                  }
                 </ion-card-content>
               </ion-card>
 
@@ -266,6 +356,34 @@ interface CompareRow {
       width: 100%;
       min-height: 44px;
     }
+    .offer {
+      padding: 8px 0;
+      border-bottom: 1px solid var(--ion-color-light-shade);
+    }
+    .offer-name {
+      font-weight: 700;
+      margin: 0;
+    }
+    .offer-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .offer-actions ion-button {
+      flex: 1;
+      min-height: 44px;
+    }
+    .result:focus {
+      outline: 2px solid var(--ion-color-primary);
+      outline-offset: 2px;
+    }
+    .sub {
+      font-size: 1rem;
+      margin: 16px 0 4px;
+    }
+    .sent {
+      margin: 0;
+      padding-left: 20px;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -291,12 +409,20 @@ export class PartnerPage implements ViewDidEnter {
   private readonly statsService = inject(StatsService);
   private readonly toasts = inject(ToastController);
   private readonly alerts = inject(AlertController);
+  private readonly exercises = inject(ExerciseService);
+  private readonly acceptedBox = viewChild<ElementRef<HTMLElement>>('acceptedBox');
+
+  readonly offers = signal<ShareOffers>({ received: [], sent: [] });
+  readonly offersError = signal(false);
+  readonly accepted = signal<{ routineId: string; skipped: string[] } | null>(null);
 
   readonly loading = signal(true);
   readonly error = signal('');
   readonly busy = signal(false);
   readonly link = signal<PartnerLink | null>(null);
   readonly email = signal('');
+  /** Tras invitar: el servidor no revela si el correo tiene cuenta, así que el texto tampoco. */
+  readonly inviteNote = signal('');
   readonly routines = signal<RoutineSummary[]>([]);
   readonly routineId = signal<string | null>(null);
   readonly compare = signal(false);
@@ -304,6 +430,10 @@ export class PartnerPage implements ViewDidEnter {
   readonly summary = signal<PartnerSummary | null>(null);
   readonly sessionRows = signal<CompareRow[]>([]);
   readonly muscleRows = signal<CompareRow[]>([]);
+
+  pendingSent(): ShareOffer[] {
+    return this.offers().sent.filter((o) => o.status === 'pendiente');
+  }
 
   ionViewDidEnter() {
     void this.load();
@@ -317,10 +447,64 @@ export class PartnerPage implements ViewDidEnter {
       this.link.set(link);
       this.routines.set(routines);
       this.routineId.set(routines.find((r) => r.is_active)?.id ?? routines[0]?.id ?? null);
+      if (link?.status === 'aceptada') await this.reloadOffers();
     } catch {
       this.error.set('No se pudo cargar el vínculo. Revisa tu internet.');
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  async reloadOffers() {
+    try {
+      this.offers.set(await this.partner.offers());
+      this.offersError.set(false);
+    } catch {
+      this.offersError.set(true);
+    }
+  }
+
+  async acceptOffer(o: ShareOffer) {
+    this.busy.set(true);
+    try {
+      const res: AcceptedShare = await this.partner.acceptOffer(o.id);
+      await this.exercises.ensureLoaded().catch(() => undefined);
+      const byId = this.exercises.byId();
+      const names = res.skipped.map((s) => {
+        const ex = byId.get(s.exercise_id);
+        return ex ? exerciseName(ex) : 'Un ejercicio';
+      });
+      this.accepted.set({ routineId: res.routine_id, skipped: names });
+      await this.reloadOffers();
+      await this.toast('Se agregó como rutina inactiva.');
+      setTimeout(() => this.acceptedBox()?.nativeElement.focus(), 0);
+    } catch {
+      await this.toast('No se pudo aceptar la oferta. Inténtalo de nuevo.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async declineOffer(o: ShareOffer) {
+    const alert = await this.alerts.create({
+      header: 'Rechazar oferta',
+      message: `No se agregará "${o.routine_name}" a tus rutinas.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Rechazar', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    if ((await alert.onDidDismiss()).role !== 'confirm') return;
+    this.busy.set(true);
+    try {
+      await this.partner.declineOffer(o.id);
+      await this.reloadOffers();
+      await this.toast('Oferta rechazada.');
+    } catch {
+      await this.toast('No se pudo rechazar. Inténtalo de nuevo.');
+    } finally {
+      this.busy.set(false);
     }
   }
 
@@ -330,11 +514,24 @@ export class PartnerPage implements ViewDidEnter {
       await this.toast('Escribe un correo válido.');
       return;
     }
-    await this.run(
+    this.inviteNote.set('');
+    const ok = await this.run(
       () => this.partner.invite(email),
-      'Invitación enviada.',
-      'No se pudo invitar: revisa que el correo sea el de su cuenta y que ninguna de las dos tenga ya un vínculo.',
+      'Listo. Si existe una cuenta libre con ese correo, recibirá la invitación.',
+      'No se pudo enviar: revisa que no sea tu propio correo y que no tengas ya un vínculo o una invitación.',
     );
+    if (ok) {
+      this.email.set('');
+      this.inviteNote.set(
+        'Si existe una cuenta libre con ese correo, recibirá la invitación. Si no la recibe, revisa con tu pareja que el correo sea el de su cuenta.',
+      );
+    }
+  }
+
+  /** Título de la tarjeta: sin nombre mientras mi invitación está pendiente (no se revela quién es). */
+  linkTitle(l: PartnerLink): string {
+    if (l.status === 'pendiente' && l.i_invited) return 'Invitación pendiente';
+    return l.partner_name?.trim() || 'Tu pareja';
   }
 
   respond(accept: boolean) {
@@ -373,7 +570,10 @@ export class PartnerPage implements ViewDidEnter {
   share() {
     const id = this.routineId();
     if (!id) return;
-    void this.run(() => this.partner.shareRoutine(id), 'Copia enviada. Aparecerá en sus rutinas.');
+    void this.run(async () => {
+      await this.partner.shareRoutine(id);
+      await this.reloadOffers();
+    }, 'Oferta enviada. Tu pareja debe aceptarla para recibirla.');
   }
 
   async toggleCompare(on: boolean) {
@@ -409,14 +609,20 @@ export class PartnerPage implements ViewDidEnter {
     );
   }
 
-  private async run(action: () => Promise<void>, ok: string, fail = 'No se pudo completar. Inténtalo de nuevo.') {
+  private async run(
+    action: () => Promise<void>,
+    ok: string,
+    fail = 'No se pudo completar. Inténtalo de nuevo.',
+  ): Promise<boolean> {
     this.busy.set(true);
     try {
       await action();
       this.link.set(await this.partner.link());
       await this.toast(ok);
+      return true;
     } catch {
       await this.toast(fail);
+      return false;
     } finally {
       this.busy.set(false);
     }

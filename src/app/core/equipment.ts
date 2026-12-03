@@ -197,3 +197,21 @@ export function requiredGear(ex: Exercise): string[] | null {
 
   return [...need];
 }
+
+/** Las dominadas completas no existen en el dataset como máquina: se identifican por nombre. */
+export const isPullUp = (name: string) => /^(pullups|chin-up)$/i.test(name);
+
+/**
+ * Equipo que exige un ejercicio, ajustado a lo que hay en el lugar. Algunas máquinas de gimnasio (hip
+ * thrust, dominadas asistidas) no existen en el dataset y se resuelven aquí. Lógica ÚNICA: la usan el
+ * generador y el núcleo de seguridad (`safety/validate.ts`). `maxRank` es el nivel máximo permitido.
+ */
+export function gearFor(ex: Exercise, gear: Set<string>, maxRank: number): string[] | null {
+  if (ex.name === 'Barbell Hip Thrust' && gear.has('hip_thrust')) return ['hip_thrust'];
+  if (isPullUp(ex.name)) {
+    // Una dominada completa es difícil: los principiantes solo la hacen con asistencia.
+    if (gear.has('dominadas_asistidas')) return ['dominadas_asistidas'];
+    return maxRank >= 1 ? ['barra_dominadas'] : null;
+  }
+  return requiredGear(ex);
+}

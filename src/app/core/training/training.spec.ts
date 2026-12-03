@@ -1,5 +1,5 @@
 import type { Exercise } from '../models';
-import { adjustAfterSet, adviseLoad, rirTarget, type LoadAthlete, type LoadHistoryEntry } from './load-advisor';
+import { adjustAfterSet, adviseLoad, rirTarget, type LoadAthlete } from './load-advisor';
 import { e1rm, inolLabel, loadFor, pctOf1RM, rpeFromRir, sessionMetrics } from './strength-math';
 import { techniqueCues } from './technique';
 
@@ -27,16 +27,6 @@ const man: LoadAthlete = {
   cautious: false,
 };
 const woman: LoadAthlete = { ...man, bodyweightKg: 60, gender: 'femenino' };
-
-const log = (weight: number, reps: number, rir: number | null, n = 1, w = 'w1'): LoadHistoryEntry => ({
-  workout_id: w,
-  exercise_id: 'x',
-  set_number: n,
-  reps,
-  weight_kg: weight,
-  rir,
-  created_at: '2026-11-01',
-});
 
 describe('matemática de fuerza', () => {
   it('RPE = 10 − RIR', () => {
@@ -89,8 +79,8 @@ describe('recomendación de peso', () => {
   });
 
   it('primera vez: estimación conservadora, menor para mujeres en tren superior', () => {
-    const m = adviseLoad(press, target, man, []);
-    const w = adviseLoad(press, target, woman, []);
+    const m = adviseLoad(press, target, man);
+    const w = adviseLoad(press, target, woman);
     expect(m.kg).toBeGreaterThan(10);
     expect(m.kg).toBeLessThan(40);
     expect(w.kg!).toBeLessThan(m.kg!);
@@ -98,32 +88,19 @@ describe('recomendación de peso', () => {
   });
 
   it('barra olímpica: nunca menos de 20 kg', () => {
-    const a = adviseLoad(ex('Barbell Curl', { equipment: 'barbell', mechanic: 'isolation' }), target, woman, []);
+    const a = adviseLoad(ex('Barbell Curl', { equipment: 'barbell', mechanic: 'isolation' }), target, woman);
     expect(a.kg).toBe(20);
   });
 
   it('peso corporal y ejercicios por tiempo no piden carga', () => {
-    expect(adviseLoad(ex('Pushups', { equipment: 'body only' }), target, man, []).mode).toBe('corporal');
-    expect(adviseLoad(ex('Hamstring Stretch', { category: 'stretching' }), target, man, []).mode).toBe('tiempo');
+    expect(adviseLoad(ex('Pushups', { equipment: 'body only' }), target, man).mode).toBe('corporal');
+    expect(adviseLoad(ex('Hamstring Stretch', { category: 'stretching' }), target, man).mode).toBe('tiempo');
   });
 
-  it('con margen la última vez, sube, pero como máximo un escalón o 5 %', () => {
-    const a = adviseLoad(press, target, man, [log(40, 12, 4, 1), log(40, 12, 4, 2), log(40, 12, 4, 3)]);
-    expect(a.kg).toBeGreaterThan(40);
-    expect(a.kg).toBeLessThanOrEqual(42.5);
-  });
-
-  it('si llegó al fallo o no alcanzó el mínimo, baja', () => {
-    const a = adviseLoad(press, target, man, [log(40, 9, 1, 1), log(40, 7, 0, 2)]);
-    expect(a.kg).toBeLessThan(40);
-  });
-
-  it('dominadas asistidas: con margen, quita asistencia', () => {
+  it('dominadas asistidas: parten de una asistencia', () => {
     const pull = ex('Pullups', { equipment: 'body only' });
-    const first = adviseLoad(pull, target, man, [], { assisted: true });
+    const first = adviseLoad(pull, target, man, { assisted: true });
     expect(first.mode).toBe('contrapeso');
-    const next = adviseLoad(pull, target, man, [log(40, 12, 3)], { assisted: true });
-    expect(next.kg).toBe(35);
   });
 
   it('ajuste en vivo entre series según el RIR', () => {
