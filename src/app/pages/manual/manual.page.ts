@@ -52,7 +52,7 @@ import {
 } from 'ionicons/icons';
 
 import { ExerciseService } from '../../core/exercise.service';
-import { localStore } from '../../core/local-store';
+import { DraftService } from '../../core/drafts.service';
 import {
   MAX_EXERCISES_PER_DAY,
   analyzePlan,
@@ -81,7 +81,7 @@ import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { exercisesForMuscle, type GeneratedRoutine, type MuscleOption } from '../../core/routine/generator';
 import { MUSCLE_ES } from '../../core/routine/rules';
-import { RoutineService, ageFrom } from '../../core/routine.service';
+import { RoutineService, SafetyBlockError, ageFrom } from '../../core/routine.service';
 import { askGear } from '../../shared/gear-modal.component';
 import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../../shared/body-map.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
@@ -629,6 +629,8 @@ export class ManualPage implements OnInit {
   private readonly sheets = inject(ActionSheetController);
   private readonly toasts = inject(ToastController);
   private readonly modals = inject(ModalController);
+  /** Borrador de la rutina a mano, ligado a la persona con sesión al abrir la pantalla. */
+  private readonly drafts = inject(DraftService).forCurrentUser();
 
   readonly regions = REGIONS;
   readonly maxPerDay = MAX_EXERCISES_PER_DAY;
@@ -680,13 +682,14 @@ export class ManualPage implements OnInit {
   readonly analysis = computed(() => {
     const p = this.athlete();
     return p
-      ? analyzePlan(this.days(), p, this.blockedMuscles())
+      ? analyzePlan(this.days(), p, this.blockedMuscles(), this.catalog.contraindications())
       : {
           warnings: [] as PlanWarning[],
           weekly: [],
           dayMinutes: [],
           totalSets: 0,
           intensity: { level: 1 as const, label: '', text: '' },
+          blocks: [],
         };
   });
   readonly dayMinutesNow = computed(() => this.analysis().dayMinutes[this.dayIdx()] ?? 0);
@@ -802,7 +805,7 @@ export class ManualPage implements OnInit {
           })),
         ),
       };
-      localStore.set('manual.draft', draft);
+      this.drafts.set('manual', draft);
     });
   }
 
@@ -811,7 +814,7 @@ export class ManualPage implements OnInit {
       await this.profiles.load();
       await this.catalog.ensureLoaded();
       const n = Math.min(7, Math.max(1, this.profiles.health()?.days_per_week ?? 3));
-      const draft = localStore.get<Draft>('manual.draft');
+      const draft = this.drafts.get<Draft>('manual');
       const byId = this.catalog.byId();
       const restored = (draft?.days ?? []).map((d) =>
         d.filter((x) => byId.has(x.exercise_id)).map((x) => ({ ...x, exercise: byId.get(x.exercise_id)! }) as PlanItem),
@@ -1183,12 +1186,16 @@ export class ManualPage implements OnInit {
     this.saving.set(true);
     try {
       await this.routines.saveManual(routine);
-      localStore.remove('manual.draft');
+      this.drafts.remove('manual');
       this.reviewOpen.set(false);
       await this.toast('¡Listo! Es tu rutina actual.');
       await this.router.navigateByUrl('/rutina', { replaceUrl: true });
-    } catch {
-      await this.toast('No se pudo guardar. Revisa tu internet.');
+    } catch (e) {
+      await this.toast(
+        e instanceof SafetyBlockError
+          ? `No se puede guardar: ${e.findings[0].message}`
+          : 'No se pudo guardar. Revisa tu internet.',
+      );
     } finally {
       this.saving.set(false);
     }

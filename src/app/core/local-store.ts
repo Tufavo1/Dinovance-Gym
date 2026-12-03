@@ -1,9 +1,38 @@
 /**
  * Acceso seguro a localStorage. Todo lo que la app guarda en el teléfono lleva el prefijo
- * "avanza." para poder borrarlo completo al cerrar sesión (hay datos de salud en los
- * borradores). Si el almacenamiento no está disponible, la app sigue funcionando.
+ * "avanza." para poder borrarlo al cerrar sesión (hay datos de salud en los borradores). Si el
+ * almacenamiento no está disponible, la app sigue funcionando.
+ *
+ * Lo único que sobrevive al cierre de sesión son los entrenamientos pendientes de sincronizar
+ * (`pending-workouts.<uid>…`): van ligados a su dueño y solo se envían con SU sesión
+ * (ver WorkoutService). Todo lo demás se borra.
  */
 const PREFIX = 'avanza.';
+
+/** Prefijo de las claves de entrenamientos pendientes (y rechazados) de una persona. */
+export const PENDING_PREFIX = 'pending-workouts.';
+
+/**
+ * Claves de borrador de versiones anteriores, sin dueño (`onboarding.draft`, `manual.draft`,
+ * `session.<dayId>`). No se sabe de quién son, así que nunca se restauran: se borran. Los
+ * borradores actuales llevan el `uid` en la clave (ver DraftService).
+ */
+export function isLegacyDraftKey(key: string): boolean {
+  return key === 'onboarding.draft' || key === 'manual.draft' || key.startsWith('session.');
+}
+
+/** Días que se conserva en el teléfono un entrenamiento rechazado por el servidor (N-04). */
+export const REJECTED_RETENTION_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * ¿Caducó un rechazo? Sí cuando han pasado 30 días o más (>= 30 × 24 h) desde `rejected_at`, o si
+ * la fecha falta o no es válida.
+ */
+export function rejectedExpired(rejectedAt: string | null | undefined, now = Date.now()): boolean {
+  const t = rejectedAt ? Date.parse(rejectedAt) : NaN;
+  return !Number.isFinite(t) || now - t >= REJECTED_RETENTION_DAYS * DAY_MS;
+}
 
 export const localStore = {
   get<T>(key: string): T | null {
@@ -31,15 +60,56 @@ export const localStore = {
     }
   },
 
-  /** Borra todo lo de la app (se usa al cerrar sesión). */
-  clearAll(): void {
+  /** Claves de la app guardadas en el teléfono (sin el prefijo). */
+  keys(): string[] {
+    const out: string[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(PREFIX)) out.push(k.slice(PREFIX.length));
+      }
+    } catch {
+      // sin almacenamiento
+    }
+    return out;
+  },
+
+  /**
+   * Borra los datos personales del teléfono (rutina en caché, borradores, mensajes leídos,
+   * cachés) y conserva SOLO los entrenamientos pendientes, ligados a su dueño. Se usa al cerrar
+   * sesión, cuando la librería avisa de que la sesión terminó y cuando cambia la persona.
+   */
+  clearUserData(): void {
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k?.startsWith(PREFIX)) localStorage.removeItem(k);
+        if (k?.startsWith(PREFIX) && !k.startsWith(PREFIX + PENDING_PREFIX)) localStorage.removeItem(k);
       }
     } catch {
       // nada que borrar
+    }
+  },
+
+  /**
+   * Borra los entrenamientos RECHAZADOS por el servidor de una persona (`pending-workouts.<uid>.rejected`).
+   * Ya no se pueden enviar y guardan datos de entrenamiento: no deben quedar en el teléfono tras cerrar
+   * sesión. Los pendientes de envío (`pending-workouts.<uid>`) NO se tocan.
+   */
+  clearRejected(owner: string | null | undefined): void {
+    if (owner) this.remove(`${PENDING_PREFIX}${owner}.rejected`);
+  },
+
+  /**
+   * Borra del teléfono los entrenamientos rechazados caducados de CUALQUIER persona (teléfono
+   * compartido). Se llama al arrancar la app y en cada lectura o vaciado de la cola.
+   */
+  purgeExpiredRejected(now = Date.now()): void {
+    for (const key of this.keys()) {
+      if (!key.startsWith(PENDING_PREFIX) || !key.endsWith('.rejected')) continue;
+      const list = this.get<{ rejected_at?: string }[]>(key);
+      const keep = Array.isArray(list) ? list.filter((r) => !rejectedExpired(r?.rejected_at, now)) : [];
+      if (keep.length === 0) this.remove(key);
+      else if (keep.length !== list?.length) this.set(key, keep);
     }
   },
 };

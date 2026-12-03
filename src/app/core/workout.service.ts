@@ -4,8 +4,9 @@ import { AuthService } from './auth.service';
 import { localStore } from './local-store';
 import type { StoredRoutine } from './routine.service';
 import { SupabaseService } from './supabase.service';
+import type { IncompleteReason } from './adaptation/analyze';
+import type { SetKind } from './prescription/set-plan';
 import type { LoadKind, LoadUnit } from './progression/load-units';
-import type { LoadHistoryEntry } from './training/load-advisor';
 
 export interface WorkoutProgress {
   /** Posición (0..n-1) del día que toca entrenar ahora. */
@@ -37,6 +38,10 @@ export interface SessionSetPayload {
   /** Peso corporal del día, solo en ejercicios con peso corporal o lastre. */
   bodyweight_kg?: number | null;
   note?: string | null;
+  /** Tipo de serie (por defecto, efectiva). Solo efectiva/top/backoff con RIR <= 3 cuentan como series efectivas. */
+  set_kind?: SetKind;
+  /** Por qué la serie quedó corta (si quedó). */
+  shortfall_reason?: IncompleteReason;
 }
 
 /** Entrenamiento completo que se guarda de una vez al terminar (función log_workout). */
@@ -72,8 +77,73 @@ export interface SessionPayload {
   /** Zonas con molestia o dolor durante la sesión (códigos de body_areas). */
   discomfort_areas?: string[];
   discomfort_note?: string | null;
+  /** Molestia o dolor general de la sesión (0 = ninguna, 10 = máxima). */
+  discomfort_score?: number | null;
   sets: SessionSetPayload[];
 }
+
+/** Entrenamiento que el servidor rechazó de forma definitiva (no se reintenta). */
+export interface RejectedWorkout {
+  client_id: string | null;
+  finished_at: string;
+  /** Código de Postgres/PostgREST (22023, 42501…) y mensaje, para poder avisar a la persona. */
+  code: string;
+  message: string;
+  rejected_at: string;
+  /** El entrenamiento completo: no se pierde, se puede revisar o descartar. */
+  payload: SessionPayload;
+}
+
+export interface FlushResult {
+  /** Enviados (o que ya estaban guardados) en este vaciado. */
+  sent: number;
+  /** Rechazados de forma definitiva en este vaciado (ya no están en la cola). */
+  rejected: RejectedWorkout[];
+  /** Los que siguen pendientes (error transitorio o encolados durante el envío). */
+  pending: number;
+}
+
+type SendOutcome = { kind: 'saved' } | { kind: 'transient'; error: unknown } | { kind: 'permanent'; error: RpcFailure };
+
+/** Error de una llamada RPC tal como lo devuelve supabase-js (PostgrestError + estado HTTP). */
+export interface RpcFailure {
+  status: number;
+  code: string;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+/** El servidor rechazó el entrenamiento de forma definitiva (no se encola). */
+export class WorkoutRejectedError extends Error {
+  constructor(readonly failure: RpcFailure) {
+    super(failure.message);
+    this.name = 'WorkoutRejectedError';
+  }
+}
+
+/**
+ * ¿Merece la pena reintentar más tarde? Solo los fallos transitorios: sin red (estado 0), sesión
+ * caducada (401: se renueva sola), 408, 429, 5xx y errores de conexión, concurrencia o recursos de
+ * Postgres. Todo lo demás (validación 22xxx, integridad 23xxx, permiso 42501, otros 4xx) es
+ * permanente: reintentar daría siempre el mismo error.
+ */
+export function isTransientFailure(status: number, code: string | null | undefined): boolean {
+  if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) return true;
+  const c = code ?? '';
+  return c.startsWith('08') || c.startsWith('53') || c.startsWith('PGRST3') || ['40001', '40P01', '57014'].includes(c);
+}
+
+/** 23505 sobre el índice de client_id: ese entrenamiento ya está guardado (servidores sin la 019). */
+export function isAlreadySaved(f: Pick<RpcFailure, 'code' | 'message' | 'details'>): boolean {
+  return f.code === '23505' && /workout_logs_client_idx/.test(`${f.message} ${f.details ?? ''}`);
+}
+
+/** Identidad de un entrenamiento en la cola: su client_id (o el contenido, en pendientes antiguos). */
+const queueId = (p: SessionPayload): string => p.client_id ?? JSON.stringify(p);
+
+const pendingKey = (owner: string) => `pending-workouts.${owner}`;
+const rejectedKey = (owner: string) => `pending-workouts.${owner}.rejected`;
 
 /** Registro de entrenamientos (workout_logs / set_logs, protegidos por RLS). */
 @Injectable({ providedIn: 'root' })
@@ -81,7 +151,14 @@ export class WorkoutService {
   private readonly sb = inject(SupabaseService).client;
   private readonly auth = inject(AuthService);
 
-  /** Marca un día como completado sin registrar series (atajo). */
+  /** Vaciados de la cola en curso: se encadenan para que nunca corran dos a la vez. */
+  private flushing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Marca un día como completado sin registrar series (atajo).
+   * Pendiente: no lleva client_id, así que un reintento manual tras un corte de red podría
+   * registrarlo dos veces (ver informe de la Etapa 0).
+   */
   async completeDay(routineDayId: string): Promise<void> {
     const now = new Date().toISOString();
     const { error } = await this.sb
@@ -91,57 +168,115 @@ export class WorkoutService {
   }
 
   /**
-   * Guarda el entrenamiento. Si no hay conexión queda pendiente en el teléfono y se envía
-   * después (flushPending). Devuelve si quedó guardado o pendiente.
+   * Guarda el entrenamiento. Si falla por un motivo TRANSITORIO (sin red, servidor caído) queda
+   * pendiente en el teléfono, ligado a su dueño, y se envía después (flushPending). Si el servidor
+   * lo rechaza (datos no válidos, sin permiso), el error llega a quien llama y NO se encola.
    */
   async saveSession(payload: SessionPayload): Promise<'saved' | 'pending'> {
+    const owner = this.auth.user()?.id;
+    if (!owner) throw new Error('Sin sesión');
+    const outcome = await this.send(payload);
+    if (outcome.kind === 'saved') return 'saved';
+    if (outcome.kind === 'permanent') throw new WorkoutRejectedError(outcome.error);
+    this.enqueue(owner, payload);
+    return 'pending';
+  }
+
+  /**
+   * Envía los entrenamientos pendientes de la persona con sesión (nunca los de otra).
+   * - Serializado: dos llamadas simultáneas no envían dos veces el mismo entrenamiento.
+   * - Los rechazos definitivos salen de la cola y quedan en `rejectedWorkouts()` con su motivo.
+   * - Lo que se encola mientras tanto no se pierde: al terminar se relee la cola y se fusiona por
+   *   client_id.
+   */
+  flushPending(): Promise<FlushResult> {
+    const run = this.flushing.then(() => this.flushOnce());
+    this.flushing = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Entrenamientos rechazados por el servidor, para avisar a la persona (solo los suyos). */
+  rejectedWorkouts(): RejectedWorkout[] {
+    const owner = this.auth.user()?.id;
+    localStore.purgeExpiredRejected();
+    return owner ? (localStore.get<RejectedWorkout[]>(rejectedKey(owner)) ?? []) : [];
+  }
+
+  /** Olvida los rechazos ya mostrados (por client_id) o todos. */
+  dismissRejected(clientIds?: string[]): void {
+    const owner = this.auth.user()?.id;
+    if (!owner) return;
+    const keep = clientIds ? this.rejectedWorkouts().filter((r) => !clientIds.includes(r.client_id ?? '')) : [];
+    if (keep.length) localStore.set(rejectedKey(owner), keep);
+    else localStore.remove(rejectedKey(owner));
+  }
+
+  private async flushOnce(): Promise<FlushResult> {
+    localStore.purgeExpiredRejected();
+    const owner = this.auth.user()?.id;
+    const result: FlushResult = { sent: 0, rejected: [], pending: 0 };
+    if (!owner) return result;
+    const snapshot = localStore.get<SessionPayload[]>(pendingKey(owner)) ?? [];
+    if (snapshot.length === 0) return result;
+
+    const done = new Set<string>();
+    for (const p of snapshot) {
+      // Si la sesión cambió a mitad del envío, se detiene: nunca se envía bajo otra cuenta.
+      if (this.auth.user()?.id !== owner) break;
+      const outcome = await this.send(p);
+      if (outcome.kind === 'transient') continue;
+      done.add(queueId(p));
+      if (outcome.kind === 'saved') {
+        result.sent += 1;
+      } else {
+        result.rejected.push({
+          client_id: p.client_id ?? null,
+          finished_at: p.finished_at,
+          code: outcome.error.code,
+          message: outcome.error.message,
+          rejected_at: new Date().toISOString(),
+          payload: p,
+        });
+      }
+    }
+
+    // Se relee la cola: lo que se encoló durante el envío se conserva.
+    const left = (localStore.get<SessionPayload[]>(pendingKey(owner)) ?? []).filter((p) => !done.has(queueId(p)));
+    if (left.length) localStore.set(pendingKey(owner), left);
+    else localStore.remove(pendingKey(owner));
+    if (result.rejected.length) {
+      const prev = localStore.get<RejectedWorkout[]>(rejectedKey(owner)) ?? [];
+      localStore.set(rejectedKey(owner), [...prev, ...result.rejected].slice(-50));
+    }
+    result.pending = left.length;
+    return result;
+  }
+
+  private enqueue(owner: string, payload: SessionPayload): void {
+    const list = localStore.get<SessionPayload[]>(pendingKey(owner)) ?? [];
+    const id = queueId(payload);
+    localStore.set(pendingKey(owner), [...list.filter((p) => queueId(p) !== id), payload]);
+  }
+
+  /** Un intento de guardar, clasificado: guardado, fallo transitorio o rechazo definitivo. */
+  private async send(payload: SessionPayload): Promise<SendOutcome> {
     try {
-      const { error } = await this.sb.rpc('log_workout', { p_workout: payload });
-      if (error) throw error;
-      return 'saved';
-    } catch {
-      const key = this.pendingKey();
-      if (!key) throw new Error('Sin sesión');
-      const list = localStore.get<SessionPayload[]>(key) ?? [];
-      localStore.set(key, [...list, payload]);
-      return 'pending';
+      const { error, status } = await this.sb.rpc('log_workout', { p_workout: payload });
+      if (!error) return { kind: 'saved' };
+      const failure: RpcFailure = {
+        status,
+        code: error.code ?? '',
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      };
+      if (isTransientFailure(status, failure.code)) return { kind: 'transient', error: failure };
+      if (isAlreadySaved(failure)) return { kind: 'saved' };
+      return { kind: 'permanent', error: failure };
+    } catch (error) {
+      // La librería no debería lanzar, pero si lo hace no hay respuesta del servidor: se reintenta.
+      return { kind: 'transient', error };
     }
-  }
-
-  /** Envía los entrenamientos que quedaron guardados sin conexión. */
-  async flushPending(): Promise<void> {
-    const key = this.pendingKey();
-    if (!key) return;
-    const list = localStore.get<SessionPayload[]>(key) ?? [];
-    if (list.length === 0) return;
-    const left: SessionPayload[] = [];
-    for (const p of list) {
-      const { error } = await this.sb.rpc('log_workout', { p_workout: p });
-      // Si el día ya no existe (rutina borrada) no tiene sentido reintentar.
-      if (error && !/foreign key|violates row-level/i.test(error.message)) left.push(p);
-    }
-    if (left.length) localStore.set(key, left);
-    else localStore.remove(key);
-  }
-
-  /** Últimas series registradas de estos ejercicios (más recientes primero). */
-  async history(exerciseIds: string[]): Promise<Map<string, LoadHistoryEntry[]>> {
-    const map = new Map<string, LoadHistoryEntry[]>();
-    if (exerciseIds.length === 0) return map;
-    const { data, error } = await this.sb
-      .from('set_logs')
-      .select('workout_id,exercise_id,set_number,reps,weight_kg,rir,created_at')
-      .in('exercise_id', exerciseIds)
-      .order('created_at', { ascending: false })
-      .order('set_number', { ascending: true })
-      .limit(500);
-    if (error) throw error;
-    for (const row of (data ?? []) as LoadHistoryEntry[]) {
-      const list = map.get(row.exercise_id) ?? [];
-      list.push({ ...row, weight_kg: row.weight_kg === null ? null : Number(row.weight_kg) });
-      map.set(row.exercise_id, list);
-    }
-    return map;
   }
 
   /** Qué día toca y cuántos entrenamientos van esta semana para una rutina. */
@@ -171,11 +306,6 @@ export class WorkoutService {
       doneThisWeek: logs.filter((l) => new Date(l.finished_at) >= monday).length,
       lastDoneAt: logs[0].finished_at,
     };
-  }
-
-  private pendingKey(): string | null {
-    const uid = this.auth.user()?.id;
-    return uid ? `pending-workouts.${uid}` : null;
   }
 }
 

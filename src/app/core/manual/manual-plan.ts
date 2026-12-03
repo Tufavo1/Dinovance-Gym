@@ -1,7 +1,9 @@
-import type { Exercise } from '../models';
+import type { Exercise, ExerciseContraindication } from '../models';
+import { bigGroupRange } from '../evidence/programming';
 import type { AthleteProfile } from '../routine/athlete-profile';
 import { estimateMinutes } from '../routine/prescription';
 import { MAIN_LIFTS, MUSCLE_ES, patternOf } from '../routine/rules';
+import { validatePlan, type SafetyFinding } from '../safety/validate';
 
 /**
  * Reglas para rutinas creadas a mano. La persona decide todo, pero la app "contradice" con
@@ -97,6 +99,8 @@ export interface PlanAnalysis {
   dayMinutes: number[];
   totalSets: number;
   intensity: { level: 1 | 2 | 3 | 4; label: string; text: string };
+  /** Bloqueos del núcleo de seguridad (los mismos que valida la base): impiden guardar. */
+  blocks: SafetyFinding[];
 }
 
 /** Músculos que se recuperan rápido: se pueden entrenar días seguidos. */
@@ -192,13 +196,51 @@ function dayMinutes(day: PlanDay, p: AthleteProfile): number {
 
 /** Rango semanal de series por músculo según el nivel (principiantes necesitan menos). */
 function weeklyRange(p: AthleteProfile): [number, number] {
-  return p.beginner ? [6, 15] : [10, 20];
+  return bigGroupRange(p);
+}
+
+/** Bloqueos de seguridad del plan manual (lesiones, embarazo, condición, rangos, catálogo). */
+export function planBlocks(
+  days: PlanDay[],
+  p: AthleteProfile,
+  contra: ExerciseContraindication[] = [],
+): SafetyFinding[] {
+  const catalog = new Map<string, Exercise>();
+  for (const it of days.flat()) catalog.set(it.exercise.id, it.exercise);
+  return validatePlan(
+    days.map((d, k) => ({
+      day: k + 1,
+      items: d.map((i) => ({
+        exercise_id: i.exercise.id,
+        sets: i.sets,
+        reps_min: i.reps_min,
+        reps_max: i.reps_max,
+        rest_seconds: i.rest_seconds,
+      })),
+    })),
+    {
+      injuries: p.activeInjuries,
+      pregnancy_status: p.pregnancyStatus,
+      has_medical_condition: p.hasMedicalCondition,
+      age: p.age,
+      equipment: [],
+      level: p.rank >= 2 ? 2 : p.rank === 1 ? 1 : 0,
+      session_minutes: p.minutes,
+      exercise_contraindications: contra,
+    },
+    catalog,
+  ).filter((f) => f.level === 'bloqueo');
 }
 
 /**
  * @param blocked músculos que la persona no debe entrenar (lesión activa): nunca se sugieren.
  */
-export function analyzePlan(days: PlanDay[], p: AthleteProfile, blocked: Set<string> = new Set()): PlanAnalysis {
+export function analyzePlan(
+  days: PlanDay[],
+  p: AthleteProfile,
+  blocked: Set<string> = new Set(),
+  contra: ExerciseContraindication[] = [],
+): PlanAnalysis {
   const warnings: PlanWarning[] = [];
   const perDay = days.map(daySets);
   const minutes = days.map((d) => dayMinutes(d, p));
@@ -379,5 +421,6 @@ export function analyzePlan(days: PlanDay[], p: AthleteProfile, blocked: Set<str
 
   const order: Record<WarningLevel, number> = { alto: 0, medio: 1, info: 2 };
   warnings.sort((a, b) => order[a.level] - order[b.level]);
-  return { warnings, weekly, dayMinutes: minutes, totalSets, intensity };
+  const blocks = planBlocks(days, p, contra);
+  return { warnings, weekly, dayMinutes: minutes, totalSets, intensity, blocks };
 }

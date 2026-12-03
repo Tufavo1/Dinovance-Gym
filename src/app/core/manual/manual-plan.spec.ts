@@ -1,4 +1,5 @@
 import type { Exercise, HealthProfile } from '../models';
+import { validatePlan, type SafetyContext } from '../safety/validate';
 import { buildAthleteProfile } from '../routine/athlete-profile';
 import {
   MAX_EXERCISES_PER_DAY,
@@ -152,5 +153,65 @@ describe('rutina manual', () => {
 
   it('estima los minutos del día al agregar un ejercicio', () => {
     expect(minutesWith([item(press)], item(fly), profile())).toBeGreaterThan(minutesWith([], item(fly), profile()));
+  });
+});
+
+/**
+ * ADR-002: el creador manual muestra los MISMOS bloqueos que validatePlan.
+ * AMBIGUEDAD: se asume que `PlanAnalysis` expone `blocks: SafetyFinding[]` (solo nivel 'bloqueo').
+ */
+describe('rutina manual: bloqueos del núcleo de seguridad', () => {
+  const kneeProfile = () =>
+    buildAthleteProfile(
+      {
+        experience: 'principiante',
+        days_per_week: 3,
+        session_minutes: 60,
+        goal: 'ganar_musculo',
+        training_styles: ['musculacion'],
+        last_trained: 'actualmente',
+      } as HealthProfile,
+      [{ id: 'i1', body_area: 'rodilla', kind: 'lesion', year: null, status: 'activa', description: null }],
+      30,
+      null,
+    );
+  const ctx: SafetyContext = {
+    injuries: [{ body_area: 'rodilla', status: 'activa', kind: 'lesion' }],
+    pregnancy_status: 'no',
+    has_medical_condition: false,
+    age: 30,
+    equipment: ['maquinas', 'barra', 'mancuernas', 'poleas', 'banco'],
+    level: 0,
+  };
+  const lite = (days: PlanDay[]) =>
+    days.map((d, k) => ({
+      day: k + 1,
+      items: d.map((i) => ({
+        exercise_id: i.exercise.id,
+        sets: i.sets,
+        reps_min: i.reps_min,
+        reps_max: i.reps_max,
+        rest_seconds: i.rest_seconds,
+      })),
+    }));
+  const catalogOf = (days: PlanDay[]) => new Map(days.flat().map((i) => [i.exercise.id, i.exercise]));
+  const blocksOf = (a: unknown) => (a as { blocks?: { code: string; level: string; exercise_id?: string }[] }).blocks;
+
+  it('un ejercicio contraindicado por la lesión sale como bloqueo, igual que en validatePlan', () => {
+    const hack = ex('Hack Squat', ['quadriceps']);
+    const days: PlanDay[] = [[item(press), item(hack)], [], []];
+    const expected = validatePlan(lite(days), ctx, catalogOf(days)).filter((f) => f.level === 'bloqueo');
+    expect(expected.map((f) => f.code)).toContain('CONTRA_LESION');
+    const blocks = blocksOf(analyzePlan(days, kneeProfile()));
+    expect(blocks, 'analyzePlan debe exponer `blocks`').toBeDefined();
+    expect(blocks!.map((b) => `${b.code}:${b.exercise_id}`)).toEqual(expected.map((b) => `${b.code}:${b.exercise_id}`));
+  });
+
+  it('una rutina manual subóptima pero segura no tiene bloqueos', () => {
+    const days: PlanDay[] = [[item(press, 4), item(fly, 4)], [], []];
+    expect(validatePlan(lite(days), ctx, catalogOf(days)).filter((f) => f.level === 'bloqueo')).toEqual([]);
+    const a = analyzePlan(days, kneeProfile());
+    expect(a.warnings.length).toBeGreaterThan(0);
+    expect(blocksOf(a), 'analyzePlan debe exponer `blocks`').toEqual([]);
   });
 });

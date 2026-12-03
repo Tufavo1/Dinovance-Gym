@@ -48,6 +48,11 @@ export interface AthleteProfile {
   daysPerWeek: number;
   minutes: number;
   activeInjuryAreas: Set<string>;
+  /** Lesiones activas con su tipo (para el núcleo de seguridad). */
+  activeInjuries: { body_area: string; status: string; kind: string }[];
+  hasMedicalCondition: boolean;
+  pregnancyStatus: string;
+  age: number | null;
   allInjuryAreas: Set<string>;
   recoveredSurgeries: number;
   /** Lesión activa en rodilla o tobillo: el cardio debe ser de bajo impacto. */
@@ -62,6 +67,8 @@ export interface AthleteProfile {
   strength: StrengthAssessment | null;
   /** Frecuencia semanal pedida por grupo muscular, ya ajustada a la evidencia. */
   frequency: FrequencyPlan;
+  /** Sin historial de registros: el RIR objetivo sube 1 hasta tener datos (lo fija el generador). */
+  calibrating?: boolean;
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -152,6 +159,10 @@ export function buildAthleteProfile(
     daysPerWeek: Math.min(daysPerWeek, programme.maxDays),
     minutes,
     activeInjuryAreas,
+    activeInjuries: active.map((i) => ({ body_area: i.body_area, status: i.status, kind: i.kind })),
+    hasMedicalCondition: !!health.has_medical_condition,
+    pregnancyStatus: health.pregnancy_status ?? 'no',
+    age,
     allInjuryAreas: new Set(injuries.map((i) => i.body_area)),
     recoveredSurgeries: injuries.filter((i) => i.status !== 'activa' && i.kind === 'cirugia').length,
     lowerLimbInjury: activeInjuryAreas.has('rodilla') || activeInjuryAreas.has('tobillo'),

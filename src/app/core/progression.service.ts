@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { AuthService } from './auth.service';
 import { fetchAllRows } from './paginate';
 import type { LoadKind, LoadSettings, LoadUnit } from './progression/load-units';
-import type { ExerciseSession, ProgressionAdvice } from './progression/progression';
+import type { ExerciseSession, ProgressionAdvice, RecordedSet } from './progression/progression';
 import { SupabaseService } from './supabase.service';
 
 interface SettingsRow {
@@ -19,6 +19,7 @@ interface SettingsRow {
 }
 
 interface SetRow {
+  id?: string;
   workout_id: string;
   exercise_id: string;
   set_number: number;
@@ -27,6 +28,11 @@ interface SetRow {
   load_unit: LoadUnit;
   rir: number | null;
   started_at: string;
+}
+
+interface SpecialSet {
+  set_kind: RecordedSet['kind'] | null;
+  shortfall_reason: string | null;
 }
 
 export interface StoredRecommendation {
@@ -114,7 +120,7 @@ export class ProgressionService {
       (from, to) =>
         this.sb
           .from('set_history')
-          .select('workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,started_at')
+          .select('id,workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,started_at')
           .in('exercise_id', exerciseIds)
           .order('started_at', { ascending: false })
           .order('id')
@@ -122,6 +128,8 @@ export class ProgressionService {
       6000,
     );
     const rows = recent.reverse();
+    // Tipo de serie y motivo viven en set_logs: solo se leen las filas que no son "efectiva" sin motivo.
+    const special = await this.specialSets(exerciseIds);
     for (const r of rows) {
       const list = map.get(r.exercise_id) ?? [];
       let session = list.find((x) => x.workoutId === r.workout_id);
@@ -130,12 +138,42 @@ export class ProgressionService {
         list.push(session);
         map.set(r.exercise_id, list);
       }
-      session.sets.push({ reps: r.reps, load: num(r.load_value), rir: r.rir, order: r.set_number });
+      const extra = r.id ? special.get(r.id) : undefined;
+      session.sets.push({
+        reps: r.reps,
+        load: num(r.load_value),
+        rir: r.rir,
+        order: r.set_number,
+        ...(extra?.set_kind && extra.set_kind !== 'efectiva' ? { kind: extra.set_kind } : {}),
+        ...(extra?.shortfall_reason ? { shortfall: extra.shortfall_reason } : {}),
+      });
     }
     for (const [id, list] of map) {
       // Dentro de cada sesión, las series van en el orden en que se hicieron.
       for (const session of list) session.sets.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       map.set(id, list.slice(-perExercise));
+    }
+    return map;
+  }
+
+  /** Series con tipo distinto de "efectiva" o con motivo de serie corta, por id. Base sin la 022: sin filas. */
+  private async specialSets(exerciseIds: string[]): Promise<Map<string, SpecialSet>> {
+    const map = new Map<string, SpecialSet>();
+    try {
+      const rows = await fetchAllRows<SpecialSet & { id: string }>(
+        (from, to) =>
+          this.sb
+            .from('set_logs')
+            .select('id,set_kind,shortfall_reason')
+            .in('exercise_id', exerciseIds)
+            .or('set_kind.neq.efectiva,shortfall_reason.not.is.null')
+            .order('id')
+            .range(from, to),
+        6000,
+      );
+      for (const r of rows) map.set(r.id, r);
+    } catch {
+      // Sin la migración 022 todas las series se tratan como efectivas.
     }
     return map;
   }

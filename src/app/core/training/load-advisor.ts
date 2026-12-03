@@ -2,16 +2,13 @@ import type { Exercise } from '../models';
 import { patternOf } from '../routine/rules';
 import type { StrengthMarks } from '../models';
 import { LIFT_GROUPS, markE1rm } from './benchmarks';
-import { e1rm, loadFor, pctOf1RM } from './strength-math';
+import { loadFor, pctOf1RM } from './strength-math';
 
 /**
- * Recomendación de carga para ENTRENAR (no para competir). Siempre conservadora:
- *
- * - Con historial: e1RM de la mejor serie de la última sesión usando repeticiones + RIR
- *   (Brzycki/Epley) y la tabla de %1RM para el rango de hoy dejando el RIR objetivo.
- *   El salto por sesión se limita (+5 % / +1 escalón) para que la técnica no se pierda.
- * - Primera vez: e1RM estimado desde el peso corporal, sexo, experiencia y edad, con un 10 %
- *   extra de margen. La persona ajusta tras la primera serie según su RIR.
+ * Carga de PARTIDA para ENTRENAR (no para competir): la primera vez que se hace un ejercicio. Siempre
+ * conservadora: e1RM estimado desde la marca de fuerza declarada o, sin ella, desde el peso corporal, sexo,
+ * experiencia y edad, con un margen extra. La persona ajusta tras la primera serie según su RIR.
+ * Con registros propios la carga la propone el motor adaptativo (`engine/advice.ts`), no este módulo.
  */
 
 export type LoadMode = 'total' | 'mancuerna' | 'contrapeso' | 'corporal' | 'tiempo';
@@ -23,20 +20,9 @@ export interface LoadAdvice {
   /** Explicación de una línea. */
   reason: string;
   /**
-   * De dónde sale el número: de los registros de la persona, de una marca de fuerza que ella
-   * declaró, o de una estimación poblacional por peso corporal (que NO es un dato suyo).
+   * De dónde sale el número: de una marca de fuerza que la persona declaró, o de una estimación poblacional por peso corporal (que NO es un dato suyo).
    */
-  basis?: 'historial' | 'marca' | 'estimacion';
-}
-
-export interface LoadHistoryEntry {
-  workout_id: string;
-  exercise_id: string;
-  set_number: number;
-  reps: number | null;
-  weight_kg: number | null;
-  rir: number | null;
-  created_at: string;
+  basis?: 'marca' | 'estimacion';
 }
 
 export interface LoadAthlete {
@@ -128,7 +114,6 @@ export function adviseLoad(
   ex: Exercise,
   target: LoadTarget,
   athlete: LoadAthlete,
-  history: LoadHistoryEntry[],
   opts: { timed?: boolean; assisted?: boolean } = {},
 ): LoadAdvice {
   const mode = loadModeOf(ex, !!opts.timed, !!opts.assisted);
@@ -141,23 +126,9 @@ export function adviseLoad(
   }
 
   const pattern = patternOf(ex.name, 'otro');
-  const lastWorkout = history.find((h) => h.weight_kg !== null && h.reps)?.workout_id;
-  const last = history.filter((h) => h.workout_id === lastWorkout && h.weight_kg !== null && h.reps);
 
   // ---- Contrapeso (dominadas asistidas): menos asistencia = más difícil ----
   if (mode === 'contrapeso') {
-    if (last.length > 0) {
-      const w = last[0].weight_kg!;
-      const minReps = Math.min(...last.map((h) => h.reps!));
-      const rir = last[last.length - 1].rir ?? rirLow;
-      if (rir <= 0 || minReps < target.reps_min) {
-        return { kg: w + 5, mode, step: 5, reason: 'Fue muy exigente: suma 5 kg de asistencia.' };
-      }
-      if (minReps >= target.reps_max && rir >= rirLow) {
-        return { kg: Math.max(0, w - 5), mode, step: 5, reason: 'Lo lograste con margen: quita 5 kg de asistencia.' };
-      }
-      return { kg: w, mode, step: 5, reason: 'Mantén la asistencia y busca 1 repetición más.' };
-    }
     const assist = athlete.beginner ? 0.6 : athlete.rank >= 2 ? 0.25 : 0.4;
     const extra = athlete.gender === 'femenino' ? 0.1 : 0;
     return {
@@ -166,36 +137,6 @@ export function adviseLoad(
       step: 5,
       reason: 'Asistencia de partida. Si te sobran repeticiones, bájala.',
     };
-  }
-
-  // ---- Con historial: e1RM con repeticiones + RIR ----
-  if (last.length > 0) {
-    const lastWeight = Math.max(...last.map((h) => h.weight_kg!));
-    const best = Math.max(...last.map((h) => e1rm(h.weight_kg!, h.reps!, h.rir ?? rirLow)));
-    const minReps = Math.min(...last.map((h) => h.reps!));
-    const lastRir = last[last.length - 1].rir;
-    const step = loadStep(mode, lastWeight);
-
-    let kg = roundTo(loadFor(best, target.reps_max, rirLow), step);
-    // Progresión doble: si completó el máximo del rango con el RIR objetivo, sube al menos un escalón.
-    const hitTop = minReps >= target.reps_max && (lastRir ?? rirLow) >= rirLow;
-    if (hitTop) kg = Math.max(kg, lastWeight + step);
-    // Entrenar, no competir: como máximo +5 % (o un escalón) por sesión.
-    const maxUp = Math.max(lastWeight + step, roundTo(lastWeight * 1.05, step));
-    if (kg > maxUp) kg = maxUp;
-
-    let reason: string;
-    if ((lastRir !== null && lastRir <= 0) || minReps < target.reps_min) {
-      kg = Math.min(kg, roundTo(lastWeight * 0.92, step));
-      reason = 'La última vez llegaste al límite: bajamos un poco para cuidar la técnica.';
-    } else if (kg > lastWeight) {
-      reason = `Te quedó margen la última vez: sube a ${kg} kg.`;
-    } else if (kg < lastWeight) {
-      reason = 'Ajustamos a tu rango de hoy dejando repeticiones en reserva.';
-    } else {
-      reason = 'Mantén el peso y busca 1 repetición más por serie.';
-    }
-    return { kg, mode, step, reason, basis: 'historial' };
   }
 
   // ---- Primera vez: e1RM estimado desde el perfil ----

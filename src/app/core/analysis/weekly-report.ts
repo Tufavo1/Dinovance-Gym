@@ -1,12 +1,13 @@
 import { volumeKeyName } from '../anatomy/muscles';
 import type { Exercise } from '../models';
 import { DEFAULT_LOAD_SETTINGS, formatLoad, type LoadSettings, type LoadUnit } from '../progression/load-units';
+import { adviceFromEngine, type EngineLevel } from '../engine/advice';
 import {
-  recommendProgression,
   summarize,
   type ExerciseSession,
   type ProgressionAdvice,
   type ProgressionTarget,
+  type RecordedSet,
 } from '../progression/progression';
 import { exerciseName } from '../routine/exercise-names';
 
@@ -31,6 +32,8 @@ export interface ReportWorkout {
   fatigue: number | null;
   discomfort_areas: string[];
   discomfort_note: string | null;
+  /** Molestia o dolor general de la sesión (0-10), si se registró. */
+  discomfort_score?: number | null;
 }
 
 export interface ReportSet {
@@ -41,6 +44,9 @@ export interface ReportSet {
   load_value: number | null;
   load_unit: LoadUnit;
   rir: number | null;
+  /** Tipo de serie (ausente = efectiva) y motivo si quedó corta. */
+  set_kind?: RecordedSet['kind'];
+  shortfall_reason?: string | null;
 }
 
 export interface PlannedExercise extends ProgressionTarget {
@@ -63,6 +69,8 @@ export interface WeeklyReportInput {
   weeklyRange: (volumeKey: string) => [number, number] | null;
   /** RIR objetivo general, para ejercicios hechos fuera de la rutina. */
   defaultRir: [number, number];
+  /** Perfil para el motor adaptativo (por defecto nivel 0 sin cautela) y zonas que trabaja cada ejercicio. */
+  engine?: { level: EngineLevel; cautious: boolean; areasOf?: (exerciseId: string) => string[] };
 }
 
 export type Trend = 'mejoro' | 'igual' | 'empeoro' | 'nuevo';
@@ -357,7 +365,13 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       list.push(session);
       sessionsOf.set(s.exercise_id, list);
     }
-    session.sets.push({ reps: s.reps, load: s.load_value, rir: s.rir });
+    session.sets.push({
+      reps: s.reps,
+      load: s.load_value,
+      rir: s.rir,
+      ...(s.set_kind ? { kind: s.set_kind } : {}),
+      ...(s.shortfall_reason ? { shortfall: s.shortfall_reason } : {}),
+    });
   }
 
   let withoutLoad = 0;
@@ -381,7 +395,32 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       rirMin: input.defaultRir[0],
       rirMax: input.defaultRir[1],
     };
-    const advice = recommendProgression({ target, settings, isolation: ex.mechanic === 'isolation', sessions });
+    const areas = input.engine?.areasOf?.(exerciseId) ?? [];
+    const advice = adviceFromEngine({
+      exerciseId,
+      sessions,
+      target,
+      settings,
+      isolation: ex.mechanic === 'isolation',
+      level: input.engine?.level ?? 0,
+      cautious: input.engine?.cautious ?? false,
+      exerciseAreas: areas,
+      contextOf: (workoutId) => {
+        const w = byWorkout.get(workoutId);
+        if (!w) return undefined;
+        const pain = w.discomfort_areas
+          .filter((a) => areas.includes(a))
+          .map((area) => ({
+            area,
+            ...(w.discomfort_score !== null && w.discomfort_score !== undefined ? { score: w.discomfort_score } : {}),
+          }));
+        return {
+          ...(pain.length ? { pain } : {}),
+          ...(w.readiness !== null ? { readiness: w.readiness } : {}),
+          ...(w.fatigue !== null ? { fatigue: w.fatigue } : {}),
+        };
+      },
+    });
 
     const before = sessions
       .filter((s) => !weekIds.has(s.workoutId) && s.unit === unit)
