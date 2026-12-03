@@ -20,6 +20,7 @@ on:
       - 'vitest.config.mts'
       - 'playwright.config.ts'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
   push:
     branches: [main]
     paths:
@@ -37,6 +38,7 @@ on:
       - 'vitest.config.mts'
       - 'playwright.config.ts'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
   workflow_dispatch:
 
 permissions:
