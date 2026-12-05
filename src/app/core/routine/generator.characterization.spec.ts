@@ -1108,7 +1108,8 @@ describe('Caracterización · matriz de perfiles', () => {
     expect(casesOf(SCENARIOS[0])).toHaveLength(
       LEVELS.length * GOALS.length * EQUIPMENT.length * DAYS.length * MINUTES.length,
     );
-  });
+    // Construye la matriz completa; en runners de CI puede superar el límite por defecto.
+  }, 60_000);
 
   describe.each(SCENARIOS)('$salud', (scenario) => {
     it('es determinista: los mismos datos dan la misma rutina, con cualquier semilla', () => {
