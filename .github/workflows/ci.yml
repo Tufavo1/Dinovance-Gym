@@ -2,7 +2,7 @@ name: CI
 
 # Revisa cada cambio antes de unirlo: estilo, pruebas, build y dependencias.
 # Solo corre si cambió código, base de datos, dependencias o configuración.
-# Cambios solo de documentación (README, .md, .gitignore, robots...) no lo disparan.
+# Cambios solo de documentación (README, .md, .gitignore...) no lo disparan; src/** (incluido robots.txt) sí.
 on:
   pull_request:
     paths:
@@ -58,7 +58,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -94,7 +94,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
@@ -122,7 +122,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       # Solo lo que llega a producción; las herramientas de desarrollo no entran al build.
