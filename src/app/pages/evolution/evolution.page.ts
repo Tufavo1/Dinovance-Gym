@@ -116,15 +116,15 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
 
               @if (allPoints().length > 0) {
                 <div class="kpis" aria-label="Cifras clave">
-                  <div>
+                  <div class="pz-fill-yellow">
                     <strong>{{ show(best()) }}</strong
                     ><span>mejor marca</span>
                   </div>
-                  <div>
+                  <div class="pz-fill-section">
                     <strong>{{ show(allPoints()[allPoints().length - 1].load) }}</strong
                     ><span>última carga</span>
                   </div>
-                  <div>
+                  <div class="pz-fill-sky">
                     <strong>{{ change4w() }}</strong
                     ><span>cambio en 4 semanas</span>
                   </div>
@@ -198,10 +198,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                   </tbody>
                 </table>
                 @if (last().e1rmKg !== null && points()[0].e1rmKg !== null) {
-                  <p class="hint">
-                    Fuerza máxima estimada: {{ num(points()[0].e1rmKg!) }} → {{ kg(last().e1rmKg!) }} (lo que podrías
-                    mover una sola vez).
-                  </p>
+                  <p class="hint">Fuerza máxima estimada: {{ num(points()[0].e1rmKg!) }} → {{ kg(last().e1rmKg!) }}.</p>
                 }
                 @if (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro') {
                   <p class="hint">Sin fuerza estimada: los niveles y placas no tienen equivalencia en kilos.</p>
@@ -318,27 +315,27 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 <p>Aún no tienes metas.</p>
               }
               @for (g of goalRows(); track g.goal.id) {
-                <div class="goal">
+                <div class="goal" [class.pz-fill-yellow]="g.goal.status === 'lograda'">
                   <p class="goal-head">
                     <strong>{{ g.goal.title }}</strong>
                     <span class="tag" [class]="g.goal.status">{{ statusLabel(g.goal.status) }}</span>
                   </p>
                   <p class="small">
-                    Objetivo: {{ num(g.goal.target_value) }} {{ g.goal.unit
+                    Objetivo: {{ num(g.goal.target_value) }} {{ unitLabel(g.goal.unit)
                     }}{{ g.goal.target_date ? ' para el ' + day(g.goal.target_date) : '' }}.
                     {{
                       g.current !== null
-                        ? 'Último registro: ' + num(g.current) + ' ' + g.goal.unit + '.'
+                        ? 'Último registro: ' + num(g.current) + ' ' + unitLabel(g.goal.unit) + '.'
                         : 'Sin registro actual para medir el avance.'
                     }}
                   </p>
                   @if (g.progress !== null) {
-                    <div class="bar" role="img" [attr.aria-label]="'Avance ' + g.progress + ' %'">
-                      <div [style.width.%]="g.progress"></div>
+                    <div class="bar pz-meter" role="img" [attr.aria-label]="'Avance ' + g.progress + ' %'">
+                      <div class="pz-meter-fill" [style.width.%]="g.progress"></div>
                     </div>
                     <p class="small">
                       {{ g.progress }} % del camino desde
-                      {{ g.goal.start_value !== null ? num(g.goal.start_value) : '' }} {{ g.goal.unit }}.
+                      {{ g.goal.start_value !== null ? num(g.goal.start_value) : '' }} {{ unitLabel(g.goal.unit) }}.
                     </p>
                   }
                   @if (g.goal.status === 'en_curso') {
@@ -411,10 +408,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 ></ion-input>
               </div>
               <ion-button expand="block" [disabled]="saving()" (click)="saveGoal()">Crear meta</ion-button>
-              <p class="hint">
-                El valor inicial se toma de tu último registro real. Si no existe, la meta se guarda sin punto de
-                partida y el avance no se calcula hasta que haya datos.
-              </p>
+              <p class="hint">El inicio sale de tu último registro. Sin registro, no se calcula el avance.</p>
             </div>
           </details>
         }
@@ -482,10 +476,19 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       min-height: var(--pz-target);
       padding: 0 var(--pz-space-4);
       border-radius: 999px;
-      border: 2px solid var(--pz-line-strong);
-      background: transparent;
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      background: var(--pz-surface);
       color: var(--pz-text);
-      font-size: var(--pz-text-md);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      box-shadow: var(--pz-shadow-btn);
+    }
+    .chips button:active {
+      transform: translate(var(--pz-press), var(--pz-press));
+      box-shadow: none;
     }
     .kpis {
       display: grid;
@@ -494,14 +497,22 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       margin: var(--pz-space-3) 0 var(--pz-space-1);
     }
     .kpis div {
-      border: 2px solid var(--pz-text);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      background: var(--pz-fill, var(--pz-surface));
+      box-shadow: var(--pz-shadow);
       padding: var(--pz-space-3) var(--pz-space-1);
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
+    }
+    /* Zoom al 200 %: las cifras y los campos se apilan en vez de salirse de la pantalla. */
+    @media (max-width: 260px) {
+      .kpis,
+      .pair {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
     .kpis strong {
       font-family: var(--pz-font-display);
@@ -523,9 +534,10 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       grid-template-rows: 80px auto;
       column-gap: var(--pz-space-2);
       padding: var(--pz-space-2);
-      border: 1px solid var(--pz-line);
-      border-radius: var(--pz-radius-control);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
     }
     .yaxis {
       display: flex;
@@ -546,10 +558,10 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     .spark {
       width: 100%;
       height: 80px;
-      color: var(--pz-accent-text);
+      color: var(--pz-section-deep);
     }
     .spark.alt {
-      color: var(--pz-text-2);
+      color: var(--pz-lav-deep);
     }
     table {
       width: 100%;
@@ -562,7 +574,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     td {
       text-align: left;
       padding: var(--pz-space-2) var(--pz-space-1);
-      border-bottom: 1px solid var(--pz-line);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
       overflow-wrap: anywhere;
     }
     .measure {
@@ -576,7 +588,13 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     }
     .goal {
       padding: var(--pz-space-3) 0;
-      border-bottom: 1px solid var(--pz-line);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
+    }
+    .goal.pz-fill-yellow {
+      margin: var(--pz-space-2) 0;
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
     }
     .goal p {
       margin: 2px 0;
@@ -593,27 +611,28 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       flex: none;
       font-size: var(--pz-text-xs);
       font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--pz-line-strong);
+      padding: 2px 10px;
+      border-radius: var(--pz-radius-pill);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      background: var(--pz-lav);
+      color: var(--pz-ink);
     }
     .tag.lograda {
-      border-color: var(--pz-ok);
-      color: var(--pz-ok);
+      background: var(--pz-mint);
+    }
+    .tag.en_curso {
+      background: var(--pz-yellow);
     }
     .bar {
-      height: 10px;
-      border-radius: 5px;
-      background: var(--pz-line);
-      overflow: hidden;
       margin: var(--pz-space-2) 0;
     }
     .bar div {
-      height: 100%;
-      background: var(--pz-ok);
+      border-width: 0 var(--pz-border-control) 0 0;
+      border-radius: 0;
     }
     .row {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--pz-space-2);
     }
   `,
@@ -874,7 +893,9 @@ export class EvolutionPage implements ViewDidEnter {
         kind,
         exercise_id: exerciseId,
         measure_kind: measure,
-        title: ex ? `${exerciseName(ex)}: ${target} ${unit}` : `${label}: ${target} ${unit}`,
+        title: ex
+          ? `${exerciseName(ex)}: ${target} ${this.unitLabel(unit)}`
+          : `${label}: ${target} ${this.unitLabel(unit)}`,
         start_value: this.currentValue(kind, exerciseId, measure),
         target_value: target,
         unit,
@@ -899,6 +920,8 @@ export class EvolutionPage implements ViewDidEnter {
   }
 
   num = (n: number) => formatNumber(n);
+  /** Texto mostrado de la unidad de una meta; el valor guardado ('reps') no cambia. */
+  unitLabel = (u: string) => (u === 'reps' ? 'repeticiones' : u);
   kg = (n: number) => formatKg(n);
   day = (iso: string) => formatDay(iso);
   text = (v: unknown): string => (typeof v === 'string' ? v : '');

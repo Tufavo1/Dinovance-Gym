@@ -29,7 +29,7 @@ describe('planWeek: calibración (M1) y descarga planificada (M3)', () => {
         volume_factor: 1,
       });
       expect(p.evidence).toEqual(['R-04']);
-      expect(p.justification).toContain(`Semana ${week}: calibración sin historial`);
+      expect(p.justification).toContain(`Semana ${week}: calibración`);
     }
     expect(planWeek(wk({ has_history: false, week_index: 3 })).phase).toBe('acumulacion');
     expect(planWeek(wk({ has_history: true, week_index: 1 })).phase).toBe('acumulacion');
@@ -44,7 +44,7 @@ describe('planWeek: calibración (M1) y descarga planificada (M3)', () => {
       volume_factor: 0.55,
     });
     expect(p.evidence).toEqual(['R-10']);
-    expect(p.justification).toContain('semana más suave (descarga) planificada tras 5 semanas');
+    expect(p.justification).toContain('más suave tras 5 semanas');
     expect(planWeek(wk({ week_index: 4 })).phase).toBe('acumulacion');
     expect(planWeek(wk({ week_index: 8, last_deload_week: 3 })).phase).toBe('descarga');
     expect(planWeek(wk({ week_index: 7, last_deload_week: 3 })).phase).toBe('acumulacion');
@@ -56,7 +56,7 @@ describe('planWeek: fatiga (M4)', () => {
     const p = planWeek(wk({ week_index: 2, fatigue_weeks: 2, last_deload_week: null }));
     expect(p).toMatchObject({ phase: 'descarga', rule: 'M4', rir_offset: 2, volume_factor: 0.55 });
     expect(p.evidence).toEqual(['R-10', 'R-01']);
-    expect(p.justification).toContain('semana más suave (descarga) reactiva por fatiga alta durante 2 semanas');
+    expect(p.justification).toContain('semana más suave por fatiga alta 2 semanas seguidas');
     expect(planWeek(wk({ week_index: 1, fatigue_weeks: 3 })).rule).toBe('M4');
   });
   it('1 semana de fatiga no descarga', () => {
@@ -72,7 +72,7 @@ describe('planWeek: fatiga (M4)', () => {
       volume_factor: 1,
     });
     expect(recent.evidence).toEqual(['R-10', 'R-01']);
-    expect(recent.justification).toContain('hubo una semana más suave (descarga) en la semana 4');
+    expect(recent.justification).toContain('la 4 fue más suave');
     expect(
       planWeek(wk({ week_index: 5, fatigue_weeks: 2, last_deload_week: 4, mesocycle_weeks: 8 })).volume_delta_sets,
     ).toBe(-1);
@@ -90,10 +90,10 @@ describe('planWeek: acumulación (M2)', () => {
     const w1 = planWeek(wk({ week_index: 1 }));
     expect(w1).toMatchObject({ phase: 'acumulacion', rule: 'M2', volume_delta_sets: 0, rir_offset: 0 });
     expect(w1.evidence).toEqual(['R-01']);
-    expect(w1.justification).toBe('Semana 1 de acumulación; sin aumento de series todavía.');
+    expect(w1.justification).toBe('Semana 1: sin aumento de series todavía.');
     const w2 = planWeek(wk({ week_index: 2 }));
     expect(w2.volume_delta_sets).toBe(1);
-    expect(w2.justification).toBe('Semana 2 de acumulación; +1 serie por grupo grande.');
+    expect(w2.justification).toBe('Semana 2: +1 serie por grupo grande.');
   });
   it('sin historial ni descarga previa el primer aumento llega en la semana 4', () => {
     expect(planWeek(wk({ has_history: false, week_index: 3 })).volume_delta_sets).toBe(0);
@@ -113,16 +113,14 @@ describe('planWeek: acumulación (M2)', () => {
   it('1 semana de fatiga detiene la subida y lo explica; antes de la 2ª semana solo dice "sin incremento"', () => {
     const f = planWeek(wk({ week_index: 3, fatigue_weeks: 1 }));
     expect(f.volume_delta_sets).toBe(0);
-    expect(f.justification).toBe('Semana 3 de acumulación; con fatiga de 1 semana la cantidad de series no sube.');
+    expect(f.justification).toBe('Semana 3: con fatiga de 1 semana las series no suben.');
     const early = planWeek(wk({ week_index: 1, fatigue_weeks: 1 }));
-    expect(early.justification).toBe('Semana 1 de acumulación; sin aumento de series todavía.');
+    expect(early.justification).toBe('Semana 1: sin aumento de series todavía.');
   });
   it('última semana antes de la descarga: RIR -1, salvo con cautela, y solo desde la 2ª semana del mesociclo', () => {
     const p = planWeek(wk({ week_index: 4 }));
     expect(p.rir_offset).toBe(-1);
-    expect(p.justification).toBe(
-      'Semana 4 de acumulación; +1 serie por grupo grande; última semana antes de la semana más suave (descarga): una repetición menos en reserva.',
-    );
+    expect(p.justification).toBe('Semana 4: +1 serie por grupo grande; 1 repetición menos en reserva.');
     expect(planWeek(wk({ week_index: 3 })).rir_offset).toBe(0);
     expect(planWeek(wk({ week_index: 4, cautious: true })).rir_offset).toBe(0);
     expect(planWeek(wk({ week_index: 4, cautious: true })).justification).not.toContain('RIR -1');
@@ -220,11 +218,11 @@ describe('planNextRun', () => {
     const p = plan({ history: [run('2026-03-20', 30, 10), run('2026-03-25', 25, 5.3)] });
     expect(p).toMatchObject({ rule: 'C1', max_distance_km: 11, max_minutes: 33 });
     expect(p.evidence).toEqual(['R-12']);
-    expect(p.justification).toBe('Tu carrera más larga de 30 días fue 10 km (30 min): aumento máximo de 10 %.');
+    expect(p.justification).toBe('Tu carrera más larga de 30 días fue 10 km en 30 min: aumento máximo de 10 %.');
     const q = plan({ history: [run('2026-03-25', 25, 5.3)] });
     expect(q.max_distance_km).toBe(5.8); // 5,83
     expect(q.max_minutes).toBe(28); // 27,5
-    expect(q.justification).toContain('5,3 km (25 min)');
+    expect(q.justification).toContain('5,3 km en 25 min');
   });
   it('las carreras fuera de la ventana no cuentan para "la más larga"', () => {
     const p = plan({ history: [run('2026-01-01', 90, 20), run('2026-03-25', 30, 5)] });
@@ -244,7 +242,7 @@ describe('planNextRun', () => {
     const p = plan({ strength_volume_increasing: true, history: [run('2026-03-25', 30, 10)] });
     expect(p).toMatchObject({ rule: 'C2', max_distance_km: 10, max_minutes: 30 });
     expect(p.evidence).toEqual(['R-11']);
-    expect(p.justification).toContain('máximo igual a tu más larga (10 km (30 min))');
+    expect(p.justification).toContain('máximo igual a tu más larga (10 km en 30 min)');
   });
   it('C3: con dolor de tren inferior baja al 80 % y manda sobre la fuerza', () => {
     const p = plan({ pain_lower_body: true, strength_volume_increasing: true, history: [run('2026-03-25', 30, 10)] });

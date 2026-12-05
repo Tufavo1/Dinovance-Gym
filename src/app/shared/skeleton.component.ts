@@ -5,6 +5,7 @@ import { Component, computed, input } from '@angular/core';
   selector: 'app-skeleton',
   template: `
     <div class="sk" role="status" [attr.aria-label]="label()">
+      <span class="say" aria-hidden="true">{{ label() }}…</span>
       @if (heading()) {
         <span class="bone title"></span>
         <span class="bone line short"></span>
@@ -21,6 +22,21 @@ import { Component, computed, input } from '@angular/core';
       gap: var(--pz-space-3);
       padding: var(--pz-space-2) 0;
     }
+    /* Frase corta en una etiqueta del color de la sección: la espera también tiene voz. */
+    .say {
+      align-self: flex-start;
+      padding: 0 var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-section);
+      color: var(--pz-ink);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-md);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      transform: rotate(-2deg);
+    }
     .bone {
       display: block;
       border-radius: var(--pz-radius-control);
@@ -36,12 +52,35 @@ import { Component, computed, input } from '@angular/core';
       height: 16px;
       width: 45%;
     }
+    /* Tarjeta de espera: sticker con borde de tinta y una mancha pastel donde irá el ícono. */
     .card {
+      position: relative;
       height: 84px;
+      box-sizing: border-box;
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
+      box-shadow: var(--pz-shadow);
+    }
+    .card::before {
+      content: '';
+      position: absolute;
+      left: var(--pz-space-3);
+      top: 50%;
+      width: 40px;
+      height: 40px;
+      box-sizing: border-box;
+      transform: translateY(-50%);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: 50%;
+      background: var(--pz-section);
     }
     .card.thin {
       height: 20px;
+      box-shadow: none;
+      border-width: var(--pz-border-control);
+    }
+    .card.thin::before {
+      display: none;
     }
     @keyframes sk-shimmer {
       from {

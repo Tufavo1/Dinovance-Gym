@@ -19,6 +19,7 @@ import { checkmarkCircle, openOutline, searchOutline } from 'ionicons/icons';
 import { PubmedService, type PubmedArticle, type Verification } from '../../core/evidence/pubmed.service';
 import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence/references';
 import { ChoiceCardsComponent } from '../../shared/choice-cards.component';
+import { ExplainComponent } from '../workout/parts/explain.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 
 /** Biblioteca de estudios en los que se basan las reglas del generador. */
@@ -28,6 +29,7 @@ import { StateMessageComponent } from '../../shared/state-message.component';
     FormsModule,
     IonButton,
     ChoiceCardsComponent,
+    ExplainComponent,
     StateMessageComponent,
     IonHeader,
     IonToolbar,
@@ -49,12 +51,12 @@ import { StateMessageComponent } from '../../shared/state-message.component';
     </ion-header>
     <ion-content>
       <div class="page">
-        <p class="hint">
-          Las reglas de tus rutinas salen de estos estudios. Puedes buscar más en PubMed (la biblioteca médica pública)
-          o comprobar que cada cita existe.
-        </p>
+        <p class="hint">Tus rutinas se basan en estos estudios. Puedes buscar más en PubMed.</p>
+        <app-explain label="¿Qué es PubMed?">
+          PubMed es la biblioteca médica pública. Ahí también puedes comprobar que cada cita existe.
+        </app-explain>
 
-        <section class="live card" aria-labelledby="t-search">
+        <section class="live card pz-sticker" aria-labelledby="t-search">
           <h2 id="t-search">Buscar en PubMed</h2>
           <form (ngSubmit)="search()">
             <div class="pz-field">
@@ -90,7 +92,7 @@ import { StateMessageComponent } from '../../shared/state-message.component';
             ></app-state-message>
           }
           @for (a of results(); track a.pmid) {
-            <article class="ref">
+            <article class="ref found">
               <h3>{{ a.title }}</h3>
               <p class="meta">
                 {{ a.authors }} · {{ a.year }} · <em>{{ a.journal }}</em>
@@ -128,7 +130,7 @@ import { StateMessageComponent } from '../../shared/state-message.component';
         </ion-segment>
 
         @for (r of list(); track r.id) {
-          <article class="ref">
+          <article class="ref pz-sticker">
             <h3>{{ r.title }}</h3>
             <p class="meta">
               {{ r.authors }} · {{ r.year }} · <em>{{ r.journal }}</em>
@@ -165,24 +167,36 @@ import { StateMessageComponent } from '../../shared/state-message.component';
   `,
   styles: `
     ion-segment {
-      margin: 8px 0 16px;
+      margin: var(--pz-space-2) 0 var(--pz-space-4);
     }
     .ref {
-      border-bottom: 1px solid var(--pz-line);
-      padding: 12px 0;
+      margin: 0 0 var(--pz-space-4);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      background: var(--pz-surface);
+    }
+    .ref.found {
+      margin: var(--pz-space-3) 0 0;
+      padding: var(--pz-space-3) 0 0;
+      border: 0;
+      border-top: var(--pz-border-control) dashed var(--pz-line);
+      border-radius: 0;
+      box-shadow: none;
+      background: transparent;
     }
     .ref h3 {
+      font-family: var(--pz-font-text);
       font-size: var(--pz-text-md);
-      margin: 0 0 4px;
+      margin: 0 0 var(--pz-space-1);
+      overflow-wrap: anywhere;
     }
     .meta {
       font-size: var(--pz-text-sm);
       color: var(--pz-text-2);
-      margin: 0 0 6px;
+      margin: 0 0 var(--pz-space-2);
     }
     .take {
       font-size: var(--pz-text-md);
-      margin: 0 0 6px;
+      margin: 0 0 var(--pz-space-2);
     }
     a {
       color: var(--pz-accent-text);
@@ -191,11 +205,12 @@ import { StateMessageComponent } from '../../shared/state-message.component';
       align-items: center;
       gap: 4px;
       min-height: var(--pz-target);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      overflow-wrap: anywhere;
     }
     .card {
       background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
-      border-radius: var(--pz-radius-card);
       padding: var(--pz-space-1) var(--pz-space-4) var(--pz-space-4);
       margin: var(--pz-space-4) 0 var(--pz-space-2);
     }

@@ -1,36 +1,95 @@
 /*
- * Sistema de diseño "Pizarra de entrenador".
- * Claro = papel cálido y tinta; oscuro = pizarra y tiza.
- * Los colores salen de src/theme/palette.ts (contrast.spec.ts comprueba que coinciden
- * y que cumplen WCAG 2.2 AA). Usa siempre estas variables, nunca colores sueltos.
+ * Sistema de diseño "Stickers con borde".
+ * Los colores salen de src/theme/palette.ts (contrast.spec.ts comprueba que coinciden y que cumplen
+ * WCAG 2.2 AA). Usa siempre estas variables, nunca colores sueltos.
+ *
+ * Reglas del sistema:
+ *  - Los pasteles (--pz-pink, --pz-sky, --pz-yellow, --pz-mint, --pz-lav) solo van como RELLENO y con tinta
+ *    (--pz-ink) encima. Nunca como color de texto ni de ícono sobre un fondo neutro: para eso, las variantes
+ *    --pz-*-deep (en oscuro coinciden con el pastel).
+ *  - Cada pantalla fija su color de sección con --pz-section y --pz-section-deep (ver global.scss).
+ *  - Sobre un pastel el texto y los bordes van en tinta: la clase .pz-on-pastel lo ajusta (también en oscuro).
  */
 :root {
-  /* Color (claro) */
-  --pz-bg: #f6f1e8;
-  --pz-surface: #fffdf8;
-  --pz-text: #1b1a17;
-  --pz-text-2: #4a463f;
-  --pz-line: #d9d1c3;
-  --pz-line-strong: #8c8373;
-  --pz-accent: #c23e1b;
-  --pz-on-accent: #ffffff;
-  --pz-accent-text: #b83a18;
-  --pz-ok: #3f5a1f;
-  --pz-warn: #8a5a00;
-  --pz-danger: #a8321e;
-  --pz-accent-rgb: 194, 62, 27;
-  --pz-ok-rgb: 63, 90, 31;
-  --pz-warn-rgb: 138, 90, 0;
-  --pz-danger-rgb: 168, 50, 30;
+  /* Color (claro): crema derivada del amarillo, superficie blanca, tinta casi negra con toque violeta */
+  --pz-bg: #fffdf0;
+  --pz-surface: #ffffff;
+  --pz-text: #1a1423;
+  --pz-text-2: #4b4357;
+  --pz-line: #e6dfcc;
+  --pz-line-strong: #1a1423;
+  --pz-shadow-color: #1a1423;
 
-  /* Pizarra fija para cabeceras de marca (hero) en ambos temas */
-  --pz-board: #161a17;
-  --pz-chalk: #ede8dc;
-  --pz-chalk-2: #b9b3a6;
-  --pz-board-accent: #ff7a52;
+  /* Papel: superficie blanca fija para controles dentro de un pastel (igual en claro y oscuro) */
+  --pz-paper: #ffffff;
 
-  /* Elevación: sombras sutiles y cálidas */
-  --pz-shadow: 0 1px 2px rgba(60, 40, 10, 0.06), 0 4px 12px rgba(60, 40, 10, 0.05);
+  /* Tinta y pasteles de marca */
+  --pz-ink: #1a1423;
+  --pz-ink-2: #3d3447;
+  --pz-pink: #ffb5c5;
+  --pz-sky: #b0e0e6;
+  --pz-yellow: #fffacd;
+  --pz-mint: #98fb98;
+  --pz-lav: #e6e6fa;
+  /* Variantes deep: texto de acento, enlaces e íconos sobre bg y surface */
+  --pz-pink-deep: #b01e5a;
+  --pz-sky-deep: #0b6577;
+  --pz-yellow-deep: #7f5800;
+  --pz-mint-deep: #1d6b2f;
+  --pz-lav-deep: #5b3fb5;
+
+  /* Acento (botón primario: rosa con tinta) y estados */
+  --pz-accent: #ffb5c5;
+  --pz-on-accent: #1a1423;
+  --pz-accent-text: #b01e5a;
+  --pz-ok: #1d6b2f;
+  --pz-warn: #7f5800;
+  --pz-danger: #b3261e;
+  --pz-danger-fill: #ff8a8a;
+  /* Estados como texto dentro de un pastel (global.scss los asigna a --pz-ok/warn/danger en .pz-on-pastel y .pz-fill-*) */
+  --pz-ok-on-pastel: #0f4a1b;
+  --pz-warn-on-pastel: #4f3800;
+  --pz-danger-on-pastel: #7a1510;
+
+  --pz-bg-rgb: 255, 253, 240;
+  --pz-text-rgb: 26, 20, 35;
+  --pz-text-2-rgb: 75, 67, 87;
+  --pz-ink-rgb: 26, 20, 35;
+  --pz-pink-rgb: 255, 181, 197;
+  --pz-sky-rgb: 176, 224, 230;
+  --pz-yellow-rgb: 255, 250, 205;
+  --pz-mint-rgb: 152, 251, 152;
+  --pz-lav-rgb: 230, 230, 250;
+  --pz-accent-rgb: 255, 181, 197;
+  --pz-ok-rgb: 29, 107, 47;
+  --pz-warn-rgb: 127, 88, 0;
+  --pz-danger-rgb: 179, 38, 30;
+  --pz-danger-fill-rgb: 255, 138, 138;
+
+  /* Un color por sección. Cada pantalla fija --pz-section en su raíz (global.scss). */
+  --pz-sec-hoy: var(--pz-pink);
+  --pz-sec-plan: var(--pz-sky);
+  --pz-sec-progreso: var(--pz-mint);
+  --pz-sec-tu: var(--pz-lav);
+  --pz-sec-logro: var(--pz-yellow);
+  --pz-sec-hoy-deep: var(--pz-pink-deep);
+  --pz-sec-plan-deep: var(--pz-sky-deep);
+  --pz-sec-progreso-deep: var(--pz-mint-deep);
+  --pz-sec-tu-deep: var(--pz-lav-deep);
+  --pz-sec-logro-deep: var(--pz-yellow-deep);
+  --pz-section: var(--pz-sec-hoy);
+  --pz-section-deep: var(--pz-sec-hoy-deep);
+
+  /* Gramática de sticker: borde de tinta, sombra sólida desplazada y sin desenfoque */
+  --pz-border-card: 2.5px;
+  --pz-border-control: 2px;
+  --pz-shadow: 4px 4px 0 var(--pz-shadow-color);
+  --pz-shadow-btn: 3px 3px 0 var(--pz-shadow-color);
+  --pz-press: 3px;
+
+  /* Patrón sutil de puntos para el fondo (opacidad baja; no afecta al contraste del texto) */
+  --pz-dots: radial-gradient(circle, rgba(var(--pz-text-rgb), 0.07) 1.2px, transparent 1.6px);
+  --pz-dots-size: 22px 22px;
 
   /* Tipografía. html usa 106.25 % (17 px con el tamaño por defecto del sistema); todo en rem
      para respetar el tamaño de texto que elija la persona. */
@@ -41,9 +100,10 @@
   --pz-text-sm: 0.8824rem; /* 15 px */
   --pz-text-md: 1rem; /* 17 px */
   --pz-text-lg: 1.1765rem; /* 20 px */
-  --pz-display-1: clamp(1.647rem, 1.4rem + 1vw, 1.882rem); /* 28-32 px */
-  --pz-display-2: clamp(2.118rem, 1.8rem + 1.4vw, 2.5rem); /* 36-42 px */
-  --pz-display-3: clamp(2.824rem, 2.3rem + 2.2vw, 3.294rem); /* 48-56 px */
+  --pz-display-1: clamp(1.882rem, 1.6rem + 1.2vw, 2.2rem); /* 32-37 px */
+  --pz-display-2: clamp(2.5rem, 2.1rem + 1.8vw, 3rem); /* 42-51 px */
+  --pz-display-3: clamp(2.824rem, 2.3rem + 2.2vw, 3.294rem); /* 48-56 px: cifras (carga, temporizador) */
+  --pz-display-4: clamp(3.5rem, 2.9rem + 2.6vw, 4.2rem); /* 60-71 px: nombre en Hoy */
   --pz-leading: 1.5;
 
   /* Espaciado (base 4) */
@@ -56,12 +116,17 @@
   --pz-space-7: 48px;
   --pz-space-8: 64px;
 
-  /* Radios: controles 10, tarjetas 16 */
-  --pz-radius-control: 10px;
-  --pz-radius-card: 16px;
+  /* Radios: controles 14, tarjetas 18, chips en píldora */
+  --pz-radius-control: 14px;
+  --pz-radius-card: 18px;
+  --pz-radius-pill: 999px;
 
   /* Objetivo táctil mínimo */
   --pz-target: 48px;
+
+  /* Fondo fijo oscuro para pantallas completas de enfoque (zoom de imagen, pausa), igual en ambos temas */
+  --pz-night: #15121c;
+  --pz-night-text: #f4f0ff;
 
   /* Movimiento */
   --pz-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -73,27 +138,33 @@
   :root,
   :root.md,
   :root.ios {
-    --pz-bg: #161a17;
-    --pz-surface: #1f2420;
-    --pz-text: #ede8dc;
-    --pz-text-2: #b9b3a6;
-    --pz-line: #2e342f;
-    --pz-line-strong: #7a8479;
-    --pz-accent: #ff7a52;
-    --pz-on-accent: #161a17;
-    --pz-accent-text: #ff7a52;
-    --pz-ok: #a3c46a;
-    --pz-warn: #e3b04b;
-    --pz-danger: #ff8a75;
-    --pz-accent-rgb: 255, 122, 82;
-    --pz-ok-rgb: 163, 196, 106;
-    --pz-warn-rgb: 227, 176, 75;
-    --pz-danger-rgb: 255, 138, 117;
+    /* Violeta muy oscuro, texto claro y bordes claros. Los pasteles se mantienen para que las tarjetas brillen. */
+    --pz-bg: #15121c;
+    --pz-surface: #211c2d;
+    --pz-text: #f4f0ff;
+    --pz-text-2: #bdb4d1;
+    --pz-line: #352e45;
+    --pz-line-strong: #f4f0ff;
+    /* Sombra sólida en violeta medio: sobre fondo oscuro, negro no se vería */
+    --pz-shadow-color: #7c6fb0;
 
-    --pz-board: #1f2420;
+    --pz-pink-deep: #ffb5c5;
+    --pz-sky-deep: #b0e0e6;
+    --pz-yellow-deep: #fffacd;
+    --pz-mint-deep: #98fb98;
+    --pz-lav-deep: #e6e6fa;
 
-    /* En oscuro la elevación la da el borde de línea, no la sombra */
-    --pz-shadow: none;
+    --pz-accent-text: #ffb5c5;
+    --pz-ok: #98fb98;
+    --pz-warn: #fffacd;
+    --pz-danger: #ff9aa2;
+
+    --pz-bg-rgb: 21, 18, 28;
+    --pz-text-rgb: 244, 240, 255;
+    --pz-text-2-rgb: 189, 180, 209;
+    --pz-ok-rgb: 152, 251, 152;
+    --pz-warn-rgb: 255, 250, 205;
+    --pz-danger-rgb: 255, 154, 162;
   }
 }
 

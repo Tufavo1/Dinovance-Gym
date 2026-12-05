@@ -172,9 +172,9 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
       suggestedLoad: start,
       reason:
         start !== null
-          ? `Aún no hay registros tuyos de este ejercicio. Parte de la carga inicial que configuraste (${show(start)}).`
-          : 'Aún no hay registros tuyos de este ejercicio, así que no hay base para recomendar una carga.',
-      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin} o ${target.rirMax} repeticiones en reserva y regístrala: con eso se calculará la siguiente.`,
+          ? `Sin registros aún. Parte de tu carga inicial (${show(start)}).`
+          : 'Sin registros aún: no hay base para sugerir una carga.',
+      nextGoal: `Elige una carga para hacer ${target.repsMin}-${target.repsMax} repeticiones y que te queden ${target.rirMin} o ${target.rirMax} en reserva. Regístrala.`,
       flags,
       evidence: { rule: 'sin_registros', target, sessions: [] },
     };
@@ -218,9 +218,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
     evidence: { rule, target, sessions: evidenceSessions },
   });
 
-  const lastLine = `Última sesión con ${show(last.load, unit)}: ${repsText(last.reps)} repeticiones${
-    hasRir ? ` (repeticiones en reserva: ${last.rir.map((r) => r ?? '–').join(', ')})` : ''
-  }; objetivo ${target.sets} × ${target.repsMin}-${target.repsMax} dejando entre ${target.rirMin} y ${target.rirMax} repeticiones en reserva.`;
+  const lastLine = `Última vez con ${show(last.load, unit)}: ${repsText(last.reps)} repeticiones.`;
 
   // ---------- 3. Caída de rendimiento y estancamiento (misma carga, sesiones consecutivas) ----------
   const sameLoad = (s: SessionSummary) => s.load === last.load;
@@ -246,8 +244,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'mantener',
         last.load,
         'tope_sin_rir',
-        `${lastLine} Completaste el tope del rango, pero no registraste las repeticiones en reserva: no se puede confirmar que quede margen para ${harder}.`,
-        'Repite la carga y registra cuántas repeticiones te quedaban en cada serie.',
+        `${lastLine} Sin repeticiones en reserva anotadas, no se sabe si puedes ${harder}.`,
+        'Repite la carga y anota cuántas repeticiones te quedaban en cada serie.',
       );
     }
     if (!effortOk) {
@@ -255,8 +253,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'mantener',
         last.load,
         'tope_sin_margen',
-        `${lastLine} Llegaste al tope del rango, pero al límite (te quedaban ${minRir} repeticiones en reserva y el objetivo es ${target.rirMin}): todavía no hay margen para ${harder}.`,
-        `Repite la carga hasta completar ${target.sets} × ${target.repsMax} dejando al menos ${target.rirMin} repeticiones en reserva.`,
+        `${lastLine} Al límite (te quedaban ${minRir}; el mínimo es ${target.rirMin}): aún no toca ${harder}.`,
+        `Repite la carga hasta lograr ${target.sets} × ${target.repsMax} con ${target.rirMin} o más repeticiones en reserva.`,
       );
     }
     if (dropped) {
@@ -264,8 +262,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'mantener',
         last.load,
         'tope_con_caida',
-        `${lastLine} El rendimiento bajó respecto de la sesión anterior, así que se mantiene la carga.`,
-        'Repite la carga y confirma el resultado antes de progresar.',
+        `${lastLine} Rendiste menos que la vez anterior: mantén la carga.`,
+        'Repite la carga y confírmalo antes de progresar.',
       );
     }
 
@@ -277,8 +275,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
           'progresar_reps',
           last.load,
           'sin_salto_definido',
-          `${lastLine} Cumpliste el criterio para progresar, pero no está definido el salto mínimo de esta unidad.`,
-          'Configura el salto mínimo de esta máquina, o progresa sumando una repetición por serie o haciendo la bajada más lenta.',
+          `${lastLine} Cumpliste el criterio, pero falta definir el salto mínimo de esta unidad.`,
+          'Define el salto mínimo de la máquina, o suma una repetición por serie o baja más lento.',
         );
       }
       flags.push('tope_de_escala');
@@ -286,8 +284,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'progresar_reps',
         last.load,
         'tope_de_escala',
-        `${lastLine} Cumpliste el criterio para progresar, pero ${show(last.load, unit)} es el límite configurado del equipo.`,
-        'Progresa sin cambiar la carga: una repetición más por serie, bajada más lenta (3 segundos) o una pausa en el punto difícil.',
+        `${lastLine} Cumpliste el criterio, pero ${show(last.load, unit)} es el límite del equipo.`,
+        'Sin cambiar la carga: suma una repetición por serie, baja en 3 segundos o pausa en el punto difícil.',
       );
     }
 
@@ -305,26 +303,26 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
       flags.push('salto_grande');
       const size =
         ratio === null
-          ? `el siguiente salto disponible es ${show(next, unit)} y no se conoce cuánto más pesa`
-          : `el siguiente salto disponible (${show(next, unit)}) es un ${Math.round(ratio * 100)} % más`;
+          ? `el siguiente salto (${show(next, unit)}) no tiene tamaño conocido`
+          : `el siguiente salto (${show(next, unit)}) pesa ${Math.round(ratio * 100)} % más`;
       return base(
         'progresar_reps',
         last.load,
         'salto_grande_sin_confirmar',
-        `${lastLine} Cumpliste el criterio, pero ${size}: se pide repetirlo una sesión más antes de cambiar.`,
-        `Repite ${show(last.load, unit)} buscando ${target.sets} × ${target.repsMax} con el mismo margen; si lo confirmas, la próxima vez se propondrá ${show(next, unit)}.`,
+        `${lastLine} Cumpliste el criterio, pero ${size}: repítelo una sesión más.`,
+        `Repite ${show(last.load, unit)} con ${target.sets} × ${target.repsMax}; si lo confirmas, la próxima se propondrá ${show(next, unit)}.`,
       );
     }
 
-    const note = !inc.configured && isMass(unit) ? ' (salto orientativo: usa el más cercano que tenga tu equipo)' : '';
+    const note = !inc.configured && isMass(unit) ? ' (salto orientativo)' : '';
     return base(
       'subir',
       next,
       confirmed && needsConfirmation ? 'tope_confirmado_dos_sesiones' : 'tope_del_rango_con_margen',
-      `${lastLine} Completaste todas las series en el tope del rango con el esfuerzo objetivo${
-        confirmed && needsConfirmation ? ' en dos sesiones seguidas' : ''
+      `${lastLine} Todas las series en el tope${
+        confirmed && needsConfirmation ? ' en dos sesiones' : ''
       }: corresponde ${harder} a ${show(next, unit)}${note}.`,
-      `Con ${show(next, unit)} parte desde ${target.repsMin} repeticiones y vuelve a subir hasta ${target.repsMax}.`,
+      `Con ${show(next, unit)} empieza en ${target.repsMin} repeticiones y sube hasta ${target.repsMax}.`,
     );
   }
 
@@ -338,7 +336,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
           'bajar',
           lower,
           'bajo_el_minimo_dos_sesiones',
-          `${lastLine} En dos sesiones seguidas quedaste bajo el mínimo del rango con esta carga: conviene ${easier} a ${show(lower, unit)} y reconstruir.`,
+          `${lastLine} Bajo el mínimo 2 sesiones seguidas: conviene ${easier} a ${show(lower, unit)}.`,
           `Con ${show(lower, unit)} busca ${target.sets} × ${target.repsMin}-${target.repsMax} con buena técnica.`,
         );
       }
@@ -347,8 +345,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
       'mantener',
       last.load,
       'bajo_el_minimo',
-      `${lastLine} ${belowMin === 1 ? 'Una serie quedó' : `${belowMin} series quedaron`} bajo el mínimo de ${target.repsMin} repeticiones: se mantiene la carga.`,
-      `Repite ${show(last.load, unit)} y busca que todas las series lleguen al menos a ${target.repsMin}. Si vuelve a pasar, se propondrá ${easier}.`,
+      `${lastLine} ${belowMin === 1 ? 'Una serie quedó' : `${belowMin} series quedaron`} bajo ${target.repsMin} repeticiones: mantén la carga.`,
+      `Repite ${show(last.load, unit)} y busca que todas las series lleguen a ${target.repsMin}. Si se repite, se propondrá ${easier}.`,
     );
   }
 
@@ -358,8 +356,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
       'mantener',
       last.load,
       'estancamiento',
-      `${lastLine} Llevas ${STALL_SESSIONS} sesiones con ${show(last.load, unit)} sin sumar repeticiones: no estás avanzando.`,
-      'Mantén la carga y revisa lo que más influye: descanso entre series, sueño y que cada serie termine con las repeticiones en reserva que corresponden. Si sigue igual, cambia a una variante equivalente del catálogo.',
+      `${lastLine} Llevas ${STALL_SESSIONS} sesiones con ${show(last.load, unit)} sin sumar repeticiones.`,
+      'Mantén la carga y revisa descanso, sueño y repeticiones en reserva. Si sigue igual, cambia a una variante equivalente.',
     );
   }
   const missing =
@@ -369,8 +367,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
     last.load,
     dropped ? 'dentro_del_rango_con_caida' : 'dentro_del_rango',
     `${lastLine} ${
-      dropped ? 'El rendimiento bajó respecto de la sesión anterior. ' : ''
-    }Aún ${missing === 1 ? 'falta 1 serie' : `faltan ${missing} series`} por llegar a ${target.repsMax} repeticiones: se mantiene la carga.`,
+      dropped ? 'Rendiste menos que la vez anterior. ' : ''
+    }${missing === 1 ? 'Falta 1 serie' : `Faltan ${missing} series`} para llegar a ${target.repsMax}: mantén la carga.`,
     done < target.sets
       ? `Completa las ${target.sets} series planificadas con ${show(last.load, unit)}.`
       : `Mantén ${show(last.load, unit)} y suma 1 repetición en las series que aún no llegan a ${target.repsMax}.`,

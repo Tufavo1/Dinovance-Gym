@@ -6,7 +6,7 @@ import {
   input,
   signal,
   viewChild,
-  type ElementRef,
+  ElementRef,
   type OnDestroy,
   type OnInit,
 } from '@angular/core';
@@ -97,6 +97,8 @@ import { ScalePickerComponent } from './parts/scale-picker.component';
 import { SegmentProgressComponent } from './parts/segment-progress.component';
 import { RestPanelComponent } from './parts/rest-panel.component';
 import { RirPickerComponent } from './parts/rir-picker.component';
+import { QuestionCardComponent } from './parts/question-card.component';
+import { ExplainComponent } from './parts/explain.component';
 import { ExerciseRatingComponent } from './parts/exercise-rating.component';
 import { SetEntryComponent } from './parts/set-entry.component';
 import { TimedSetComponent } from './parts/timed-set.component';
@@ -106,6 +108,7 @@ import { ShortfallAskComponent } from './parts/shortfall-ask.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { LoadInputComponent } from '../../shared/load-input.component';
 import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.component';
+import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
 import { beep, buzz } from '../../shared/sound';
 
 type Phase = 'loading' | 'error' | 'exercise' | 'set' | 'timed' | 'rir' | 'rest' | 'finish' | 'done';
@@ -178,7 +181,7 @@ const GUIDE_OPTIONS = [
   { value: 2, icon: 'sad-outline', label: 'Regular' },
   { value: 3, icon: 'remove-circle-outline', label: 'Normal' },
   { value: 4, icon: 'happy-outline', label: 'Buena' },
-  { value: 5, icon: 'happy', label: 'Excelente' },
+  { value: 5, icon: 'happy', label: 'Genial' },
 ];
 
 @Component({
@@ -211,7 +214,14 @@ const GUIDE_OPTIONS = [
     ScalePickerComponent,
     DoneStatsComponent,
     SegmentProgressComponent,
+    QuestionCardComponent,
+    ExplainComponent,
   ],
+  host: {
+    '[class.ph-rest]': "phase() === 'rest'",
+    '[class.ph-finish]': "phase() === 'finish'",
+    '[class.ph-done]': "phase() === 'done'",
+  },
   template: `
     <ion-header>
       <ion-toolbar>
@@ -268,7 +278,7 @@ const GUIDE_OPTIONS = [
             @if (current(); as c) {
               <h1 class="ex-name">{{ c.name }}</h1>
 
-              <section class="goal">
+              <section class="goal pz-fill-pink pz-sticker">
                 <p class="goal-title"><ion-icon name="flag-outline" aria-hidden="true"></ion-icon> Tu objetivo</p>
                 @for (line of c.objective; track line) {
                   <p class="goal-line">{{ line }}</p>
@@ -351,7 +361,7 @@ const GUIDE_OPTIONS = [
                   @if (c.advice.settings.kind === 'asistido') {
                     <p class="hint">Más asistencia = más fácil.</p>
                   }
-                  <p class="hint">Tú decides la carga: se guarda exactamente lo que registres.</p>
+                  <p class="hint">Tú decides la carga: se guarda lo que registres.</p>
                 </section>
               } @else if (c.advice.reason) {
                 <p class="hint">{{ c.advice.reason }}</p>
@@ -363,18 +373,14 @@ const GUIDE_OPTIONS = [
               @if (doneSetsFor(c.item.exercise_id); as done) {
                 <p class="todo">
                   <ion-icon name="checkmark" aria-hidden="true"></ion-icon> Ya hiciste {{ done }} de
-                  {{ c.totalSets }} series de este ejercicio.
-                  {{
-                    done >= c.totalSets
-                      ? 'Puedes hacer una serie extra o pasar al siguiente.'
-                      : 'Toca Continuar para seguir.'
-                  }}
+                  {{ c.totalSets }} series.
+                  {{ done >= c.totalSets ? 'Puedes hacer una extra o seguir.' : 'Toca Continuar para seguir.' }}
                 </p>
               } @else {
                 <p class="todo">
                   <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
-                  {{ c.advice.loadable ? 'Colócate, prepara el peso y toca' : 'Colócate y toca' }}
-                  <strong>Empezar</strong>. Con las flechas cambias de ejercicio.
+                  {{ c.advice.loadable ? 'Prepara el peso y toca' : 'Colócate y toca' }}
+                  <strong>Empezar</strong>. Las flechas cambian de ejercicio.
                 </p>
               }
             }
@@ -428,11 +434,8 @@ const GUIDE_OPTIONS = [
           @case ('rir') {
             @if (current(); as c) {
               @if (shortfallPending()) {
-                <app-shortfall-ask
-                  (chosen)="answerShortfall($event)"
-                  (skipped)="answerShortfall(null)"
-                ></app-shortfall-ask>
-              } @else if (rirChosen() === null) {
+                <app-shortfall-ask (chosen)="answerShortfall($event)"></app-shortfall-ask>
+              } @else if (rirChosen() === null && !c.timed) {
                 <app-rir-picker
                   [options]="rirOptions"
                   [target]="target"
@@ -471,65 +474,118 @@ const GUIDE_OPTIONS = [
             ></app-rest-panel>
           }
 
-          <!-- 5. Fin del día: primero la celebración, después la única pregunta obligatoria; el resto, plegado -->
+          <!-- 5. Fin del día: celebración y una tarjeta numerada por cada respuesta obligatoria -->
           @case ('finish') {
-            <h1 class="celebrate">{{ incomplete() ? 'Fin del día' : '¡Terminaste!' }}</h1>
-            <div class="big-stats">
-              <div>
-                <strong>{{ summary().minutes }}</strong>
-                <span>{{ summary().minutes === 1 ? 'minuto' : 'minutos' }}</span>
+            <section class="celebrate-card pz-fill-mint pz-sticker">
+              <h1 class="celebrate">{{ incomplete() ? 'Fin del día' : '¡Terminaste!' }}</h1>
+              <div class="big-stats">
+                <div>
+                  <strong>{{ summary().minutes }}</strong>
+                  <span>{{ summary().minutes === 1 ? 'minuto' : 'minutos' }}</span>
+                </div>
+                <div>
+                  <strong>{{ sets().length }}</strong>
+                  <span>{{ sets().length === 1 ? 'serie hecha' : 'series hechas' }}</span>
+                </div>
+                <div>
+                  <strong>{{ exercisesDone() }}</strong>
+                  <span>{{ exercisesDone() === 1 ? 'ejercicio' : 'ejercicios' }}</span>
+                </div>
               </div>
-              <div>
-                <strong>{{ sets().length }}</strong>
-                <span>{{ sets().length === 1 ? 'serie hecha' : 'series hechas' }}</span>
-              </div>
-              <div>
-                <strong>{{ exercisesDone() }}</strong>
-                <span>{{ exercisesDone() === 1 ? 'ejercicio' : 'ejercicios' }}</span>
-              </div>
-            </div>
-            @if (incomplete()) {
-              <p class="done-note">Hiciste {{ exercisesDone() }} de {{ items().length }} ejercicios.</p>
-              <p class="q">¿Por qué terminaste antes? (puedes elegir varios)</p>
-              <p class="hint">Con esto ajustamos tus próximas rutinas.</p>
-              <div class="reasons">
-                @for (r of endReasonOptions; track r.value) {
-                  <button class="reason" [class.on]="endReasons().includes(r.value)" (click)="toggleEndReason(r.value)">
-                    {{ r.label }}
-                  </button>
-                }
-              </div>
-              @if (endReasons().includes('otro') || endReasons().length > 0) {
-                <ion-textarea
-                  label="Cuéntanos más (opcional)"
-                  labelPlacement="floating"
-                  fill="outline"
-                  [maxlength]="300"
-                  [autoGrow]="true"
-                  [value]="endNote()"
-                  (ionInput)="endNote.set($event.detail.value ?? '')"
-                ></ion-textarea>
+              @if (incomplete()) {
+                <p class="done-note">Hiciste {{ exercisesDone() }} de {{ items().length }} ejercicios.</p>
               }
-              <ion-button expand="block" fill="clear" (click)="keepTraining()"
-                >Me equivoqué, seguir entrenando</ion-button
-              >
-            }
-            <p class="q">¿Qué tan duro fue el entrenamiento de hoy?</p>
-            <p class="hint">Elige un número: 1 es muy suave, como caminar; 10 es lo más duro que puedes.</p>
-            <app-scale-picker
-              label="¿Qué tan duro fue el entrenamiento de hoy?"
-              low="Muy fácil"
-              high="Al límite"
-              [values]="srpeScale"
-              [value]="sessionRpe()"
-              (picked)="sessionRpe.set($event)"
-            ></app-scale-picker>
-            <p class="hint center-text effort">{{ sessionRpe() ? srpeLabel(sessionRpe()!) : '' }}</p>
+            </section>
+            <p class="counter" data-testid="answer-counter">
+              <strong>{{ answeredCount() }} de {{ questions().length }}</strong> respondidas
+            </p>
 
-            <details class="more">
-              <summary>Contar más (opcional)</summary>
-              <p class="q">¿Cómo llegaste hoy?</p>
-              <p class="hint">Recuperación: 1 = muy cansado/a o adolorido/a · 5 = totalmente recuperado/a.</p>
+            @for (id of ratedIds(); track id) {
+              <app-question-card
+                [key]="'rating:' + id"
+                [number]="num('rating:' + id)"
+                [title]="exerciseLabel(id)"
+                hint="Califícalo de 1 a 10."
+                [answered]="isAnswered('rating:' + id)"
+                [invalid]="isInvalid('rating:' + id)"
+              >
+                <app-scale-picker
+                  [label]="'¿Qué tal te pareció ' + exerciseLabel(id) + '?'"
+                  low="No me gustó"
+                  high="Excelente"
+                  [values]="srpeScale"
+                  [value]="ratingFor(id)"
+                  (picked)="$event !== null && rate(id, $event)"
+                ></app-scale-picker>
+              </app-question-card>
+            }
+
+            @if (incomplete()) {
+              <app-question-card
+                key="end_reasons"
+                [number]="num('end_reasons')"
+                title="¿Por qué terminaste antes?"
+                hint="Puedes elegir varios. Así ajustamos tu rutina."
+                [answered]="isAnswered('end_reasons')"
+                [invalid]="isInvalid('end_reasons')"
+              >
+                <div class="reasons">
+                  @for (r of endReasonOptions; track r.value) {
+                    <button
+                      type="button"
+                      class="reason"
+                      [class.on]="endReasons().includes(r.value)"
+                      [attr.aria-pressed]="endReasons().includes(r.value)"
+                      (click)="toggleEndReason(r.value)"
+                    >
+                      {{ r.label }}
+                    </button>
+                  }
+                </div>
+                @if (endReasons().length > 0) {
+                  <ion-textarea
+                    label="Cuéntanos más (opcional)"
+                    labelPlacement="floating"
+                    fill="outline"
+                    [maxlength]="300"
+                    [autoGrow]="true"
+                    [value]="endNote()"
+                    (ionInput)="endNote.set($event.detail.value ?? '')"
+                  ></ion-textarea>
+                }
+                <ion-button expand="block" fill="clear" (click)="keepTraining()"
+                  >Me equivoqué, seguir entrenando</ion-button
+                >
+              </app-question-card>
+            }
+
+            <app-question-card
+              key="session_rpe"
+              [number]="num('session_rpe')"
+              title="¿Qué tan duro fue hoy?"
+              hint="1 es muy suave, como caminar; 10 es lo más duro que puedes."
+              [answered]="isAnswered('session_rpe')"
+              [invalid]="isInvalid('session_rpe')"
+            >
+              <app-scale-picker
+                label="¿Qué tan duro fue el entrenamiento de hoy?"
+                low="Muy fácil"
+                high="Al límite"
+                [values]="srpeScale"
+                [value]="sessionRpe()"
+                (picked)="sessionRpe.set($event)"
+              ></app-scale-picker>
+              <p class="hint center-text effort">{{ sessionRpe() ? srpeLabel(sessionRpe()!) : '' }}</p>
+            </app-question-card>
+
+            <app-question-card
+              key="readiness"
+              [number]="num('readiness')"
+              title="¿Cómo llegaste hoy?"
+              hint="1 = muy cansado/a, 5 = recuperado/a."
+              [answered]="isAnswered('readiness')"
+              [invalid]="isInvalid('readiness')"
+            >
               <app-scale-picker
                 label="¿Cómo llegaste hoy? (recuperación)"
                 low="Muy cansado/a"
@@ -539,7 +595,15 @@ const GUIDE_OPTIONS = [
                 [value]="readiness()"
                 (picked)="readiness.set($event)"
               ></app-scale-picker>
-              <p class="q">¿Qué tan fatigado/a quedaste?</p>
+            </app-question-card>
+
+            <app-question-card
+              key="fatigue"
+              [number]="num('fatigue')"
+              title="¿Qué tan fatigado/a quedaste?"
+              [answered]="isAnswered('fatigue')"
+              [invalid]="isInvalid('fatigue')"
+            >
               <app-scale-picker
                 label="¿Qué tan fatigado/a quedaste?"
                 low="Nada"
@@ -549,15 +613,35 @@ const GUIDE_OPTIONS = [
                 [value]="fatigue()"
                 (picked)="fatigue.set($event)"
               ></app-scale-picker>
-              <p class="q">¿Sentiste dolor o molestia en alguna zona?</p>
-              <p class="hint">
-                Si no marcas nada, no se asume nada. Con molestias no se recomiendan aumentos de carga.
-              </p>
+            </app-question-card>
+
+            <app-question-card
+              key="discomfort"
+              [number]="num('discomfort')"
+              title="¿Sentiste dolor o molestia?"
+              hint="Con molestias no se recomiendan aumentos de carga."
+              [answered]="isAnswered('discomfort')"
+              [invalid]="isInvalid('discomfort')"
+            >
+              <div class="reasons">
+                <button
+                  type="button"
+                  class="reason"
+                  [class.on]="noDiscomfort()"
+                  [attr.aria-pressed]="noDiscomfort()"
+                  (click)="setNoDiscomfort()"
+                >
+                  Sin molestias
+                </button>
+              </div>
+              <p class="hint">O marca la zona:</p>
               <div class="reasons">
                 @for (a of bodyAreas; track a.value) {
                   <button
+                    type="button"
                     class="reason"
                     [class.on]="discomfort().includes(a.value)"
+                    [attr.aria-pressed]="discomfort().includes(a.value)"
                     (click)="toggleDiscomfort(a.value)"
                   >
                     {{ a.label }}
@@ -579,19 +663,31 @@ const GUIDE_OPTIONS = [
                   (ionInput)="discomfortNote.set($event.detail.value ?? '')"
                 ></ion-textarea>
               }
+            </app-question-card>
 
-              <p class="q">¿Te sirvió la guía de hoy?</p>
-              <p class="hint">Las indicaciones, el peso recomendado y el orden de los ejercicios.</p>
+            <app-question-card
+              key="guide_rating"
+              [number]="num('guide_rating')"
+              title="¿Te sirvió la guía de hoy?"
+              hint="Indicaciones, peso recomendado y orden de los ejercicios."
+              [answered]="isAnswered('guide_rating')"
+              [invalid]="isInvalid('guide_rating')"
+            >
               <div class="grid5">
                 @for (g of guideOptions; track g.value) {
-                  <button class="pick" [class.on]="guideRating() === g.value" (click)="guideRating.set(g.value)">
+                  <button
+                    type="button"
+                    class="pick"
+                    [class.on]="guideRating() === g.value"
+                    [attr.aria-pressed]="guideRating() === g.value"
+                    (click)="guideRating.set(g.value)"
+                  >
                     <ion-icon class="pick-main" [name]="g.icon" aria-hidden="true"></ion-icon>
                     <span class="pick-sub">{{ g.label }}</span>
                   </button>
                 }
               </div>
               <ion-textarea
-                class="ion-margin-top"
                 label="¿Algo que mejorar? (opcional)"
                 labelPlacement="floating"
                 fill="outline"
@@ -600,16 +696,14 @@ const GUIDE_OPTIONS = [
                 [value]="feedback()"
                 (ionInput)="feedback.set($event.detail.value ?? '')"
               ></ion-textarea>
-            </details>
+            </app-question-card>
             <p class="hint center-text save-hint">Toca <strong>Guardar</strong>: así mejoramos tu próxima rutina.</p>
           }
 
           <!-- 6. Resumen: cada número con su explicación -->
           @case ('done') {
             <h1 class="celebrate">¡Buen trabajo!</h1>
-            <p class="center-text motive">
-              Cada sesión suma. Descansa, come bien y vuelve fuerte para el próximo entrenamiento.
-            </p>
+            <p class="center-text motive">Cada sesión suma. Descansa y vuelve fuerte.</p>
             @if (incomplete()) {
               <p class="done-note">Hiciste {{ exercisesDone() }} de {{ items().length }} ejercicios. ¡Igual suma!</p>
             }
@@ -684,6 +778,8 @@ const GUIDE_OPTIONS = [
     <!-- Cambiar ejercicio: alternativas seguras del mismo músculo -->
     <ion-modal
       aria-label="Cambiar ejercicio"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
       [isOpen]="swapOpen()"
       (didDismiss)="swapOpen.set(false)"
       [initialBreakpoint]="0.9"
@@ -692,7 +788,7 @@ const GUIDE_OPTIONS = [
       <ng-template>
         <ion-content class="ion-padding">
           <h2 class="sheet-title">Cambiar {{ current()?.name }}</h2>
-          <p class="hint">¿Por qué? (así no te lo volvemos a proponer)</p>
+          <p class="hint">¿Por qué lo cambias? Así no te lo volvemos a proponer.</p>
           <div class="reasons">
             @for (r of swapReasons; track r.value) {
               <button class="reason" [class.on]="swapReason() === r.value" (click)="swapReason.set(r.value)">
@@ -703,13 +799,13 @@ const GUIDE_OPTIONS = [
           @if (alternativesLoading()) {
             <div class="center"><ion-spinner></ion-spinner></div>
           } @else if (alternatives().length === 0) {
-            <p>
-              No hay en el catálogo otro ejercicio equivalente (mismo músculo principal y mismo patrón de movimiento)
-              que puedas hacer con tu equipamiento y limitaciones. No te ofrecemos uno "parecido": pide ayuda al
-              profesor de sala.
-            </p>
+            <p>No hay otro ejercicio parecido para tu equipo.</p>
+            <app-explain label="¿Por qué?"
+              >Solo ofrecemos ejercicios con el mismo músculo principal y el mismo movimiento que puedas hacer con tu
+              equipo y tus limitaciones. No proponemos uno "parecido": pide ayuda al profesor de sala.</app-explain
+            >
           } @else {
-            <p class="block-title">Elige uno equivalente (mismo músculo y mismo movimiento):</p>
+            <p class="block-title">Elige uno equivalente:</p>
             @for (a of alternatives(); track a.exercise.id) {
               <button class="alt" [disabled]="swapping()" (click)="chooseAlternative(a)">
                 @if (catalogImage(a); as img) {
@@ -745,6 +841,8 @@ const GUIDE_OPTIONS = [
           <app-action-bar
             [action]="primaryAction()"
             [showNav]="showNav()"
+            [nextDisabled]="rirPending()"
+            [notice]="phase() === 'finish' ? missingNotice() : null"
             [atStart]="index() === 0"
             [locked]="countdown() !== null"
             [idleText]="phase() === 'rest' ? 'Descansando…' : 'Elige una opción'"
@@ -810,10 +908,11 @@ const GUIDE_OPTIONS = [
       max-height: 35vh;
       margin: var(--pz-space-3) 0;
       padding: 0;
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
-      color: var(--pz-text);
+      box-shadow: var(--pz-shadow);
+      background: var(--pz-paper);
+      color: var(--pz-ink);
       overflow: hidden;
     }
     .media img {
@@ -827,8 +926,8 @@ const GUIDE_OPTIONS = [
       bottom: var(--pz-space-2);
       padding: 2px var(--pz-space-2);
       border-radius: 4px;
-      background: var(--pz-board);
-      color: var(--pz-chalk);
+      background: var(--pz-night);
+      color: var(--pz-night-text);
       font-size: var(--pz-text-xs);
     }
     .no-img {
@@ -851,30 +950,13 @@ const GUIDE_OPTIONS = [
       margin: var(--pz-space-2) 0;
       font-size: var(--pz-text-sm);
     }
-    .why summary,
-    .more summary {
+    .why summary {
       color: var(--pz-accent-text);
       min-height: var(--pz-target);
       display: flex;
       align-items: center;
       cursor: pointer;
       font-weight: 700;
-    }
-    .more {
-      margin: var(--pz-space-5) 0 var(--pz-space-2);
-      padding: 0 var(--pz-space-4);
-      border: 1px solid var(--pz-line);
-      border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
-    }
-    .more summary {
-      font-family: var(--pz-font-display);
-      font-size: var(--pz-text-lg);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-    .more[open] {
-      padding-bottom: var(--pz-space-4);
     }
     .why p {
       margin: 0 0 var(--pz-space-2);
@@ -905,8 +987,14 @@ const GUIDE_OPTIONS = [
       gap: var(--pz-space-2);
       margin: var(--pz-space-4) 0;
     }
+    @media (max-width: 260px) {
+      .grid5 {
+        grid-template-columns: repeat(auto-fill, minmax(var(--pz-target), 1fr));
+      }
+    }
     .pick {
-      border: 2px solid var(--pz-line-strong);
+      min-width: 0;
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       background: var(--pz-surface);
       color: var(--pz-text);
       border-radius: var(--pz-radius-control);
@@ -918,9 +1006,10 @@ const GUIDE_OPTIONS = [
       gap: 2px;
     }
     .pick.on {
-      border-color: var(--pz-accent);
-      background: var(--pz-accent);
-      color: var(--pz-on-accent);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-pick, var(--pz-accent));
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
     }
     .pick-main {
       font-size: 1.5rem;
@@ -952,14 +1041,23 @@ const GUIDE_OPTIONS = [
       gap: var(--pz-space-2);
       margin: var(--pz-space-3) 0 var(--pz-space-4);
     }
+    .celebrate-card {
+      padding: var(--pz-space-3) var(--pz-space-4) var(--pz-space-4);
+      margin-bottom: var(--pz-space-3);
+    }
     .big-stats div {
       display: flex;
       flex-direction: column;
       align-items: center;
       padding: var(--pz-space-3) var(--pz-space-2);
-      border: 2px solid var(--pz-text);
-      border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-paper);
+    }
+    .counter {
+      margin: 0;
+      text-align: center;
+      font-size: var(--pz-text-md);
     }
     .big-stats strong {
       font-family: var(--pz-font-display);
@@ -972,9 +1070,6 @@ const GUIDE_OPTIONS = [
       text-align: center;
     }
     .goal {
-      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
-      border: 2px solid var(--pz-accent);
-      border-radius: var(--pz-radius-card);
       padding: var(--pz-space-3) var(--pz-space-4);
       margin: var(--pz-space-3) 0;
     }
@@ -1000,7 +1095,8 @@ const GUIDE_OPTIONS = [
       padding: var(--pz-space-3);
       border-radius: var(--pz-radius-control);
       background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      box-shadow: var(--pz-shadow-btn);
       text-align: center;
     }
     .swap-btn {
@@ -1019,7 +1115,7 @@ const GUIDE_OPTIONS = [
       justify-content: center;
       gap: var(--pz-space-4);
       padding: var(--pz-space-4);
-      background: var(--pz-board);
+      background: var(--pz-night);
     }
     .zoomed img {
       width: 100%;
@@ -1032,10 +1128,10 @@ const GUIDE_OPTIONS = [
     .zoom-close {
       min-height: 56px;
       min-width: 160px;
-      border: 2px solid var(--pz-chalk);
+      border: 2px solid var(--pz-night-text);
       border-radius: var(--pz-radius-control);
       background: transparent;
-      color: var(--pz-chalk);
+      color: var(--pz-night-text);
       font-family: var(--pz-font-display);
       font-size: var(--pz-text-lg);
       font-weight: 700;
@@ -1073,12 +1169,12 @@ const GUIDE_OPTIONS = [
       gap: var(--pz-space-2);
       padding: var(--pz-space-5);
       text-align: center;
-      background: var(--pz-board);
-      color: var(--pz-chalk);
+      background: var(--pz-night);
+      color: var(--pz-night-text);
     }
     .paused h2,
     .paused p {
-      color: var(--pz-chalk);
+      color: var(--pz-night-text);
     }
     .paused-icon {
       font-size: 4rem;
@@ -1100,7 +1196,7 @@ const GUIDE_OPTIONS = [
       margin-bottom: var(--pz-space-2);
     }
     .reason {
-      border: 2px solid var(--pz-line-strong);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       background: var(--pz-surface);
       color: var(--pz-text);
       border-radius: 999px;
@@ -1108,9 +1204,10 @@ const GUIDE_OPTIONS = [
       min-height: var(--pz-target);
     }
     .reason.on {
-      border-color: var(--pz-accent);
-      background: var(--pz-accent);
-      color: var(--pz-on-accent);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-pick, var(--pz-accent));
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
     }
     .alt {
       display: flex;
@@ -1245,6 +1342,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly ratings = signal<Record<string, number>>({});
   /** Cambio de ejercicio. */
   readonly swapOpen = signal(false);
+  /** Color de sección del modal (un ion-modal se mueve a ion-app y pierde el de la pantalla). */
+  protected readonly sec = signal<SectionVars>(TU_SECTION);
   /** Imagen del ejercicio ampliada. */
   readonly zoom = signal(false);
   private readonly zoomClose = viewChild<ElementRef<HTMLElement>>('zoomClose');
@@ -1323,6 +1422,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly shortfallPending = signal(false);
   /** Intensidad de la molestia (0-10); sin valor por defecto. */
   readonly discomfortScore = signal<number | null>(null);
+  /** "Sin molestias" elegido: es una respuesta, distinta de no haber contestado. */
+  readonly noDiscomfort = signal(false);
+  /** Ya se intentó guardar: las preguntas pendientes se marcan. */
+  readonly tried = signal(false);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private clientId: string = crypto.randomUUID();
   private ticker: ReturnType<typeof setInterval> | null = null;
   private wakeLock: { release: () => Promise<void> } | null = null;
@@ -1330,6 +1434,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor() {
+    effect(() => {
+      if (this.swapOpen()) this.sec.set(sectionOf(this.host.nativeElement));
+    });
     addIcons({
       alertCircleOutline,
       flagOutline,
@@ -1550,6 +1657,58 @@ export class WorkoutPage implements OnInit, OnDestroy {
     };
   });
 
+  /** La serie recién hecha espera su RIR (o el motivo de serie corta): no se avanza sin responder. */
+  readonly rirPending = computed(
+    () => this.phase() === 'rir' && (this.shortfallPending() || (this.rirChosen() === null && !this.current()?.timed)),
+  );
+
+  /** Pantalla de calificación del ejercicio sin calificar: "Siguiente ejercicio" queda bloqueado. */
+  readonly ratingPending = computed(() => {
+    const c = this.current();
+    return this.phase() === 'rir' && !this.rirPending() && !!c && this.ratingFor(c.item.exercise_id) === null;
+  });
+
+  /** Ejercicios con al menos una serie de trabajo: cada uno se califica (en el flujo o al cierre). */
+  readonly ratedIds = computed(() => {
+    const withWork = new Set(
+      this.sets()
+        .filter((s) => s.set_kind !== 'aproximacion')
+        .map((s) => s.exercise_id),
+    );
+    const ordered = this.items()
+      .map((i) => i.exercise_id)
+      .filter((id) => withWork.has(id));
+    return [...ordered, ...[...withWork].filter((id) => !ordered.includes(id))];
+  });
+
+  /** Preguntas obligatorias del cierre, en el orden en que se muestran. */
+  readonly questions = computed<{ key: string; answered: boolean }[]>(() => {
+    const list: { key: string; answered: boolean }[] = this.ratedIds().map((id) => ({
+      key: `rating:${id}`,
+      answered: this.ratingFor(id) !== null,
+    }));
+    if (this.incomplete()) list.push({ key: 'end_reasons', answered: this.endReasons().length > 0 });
+    list.push(
+      { key: 'session_rpe', answered: this.sessionRpe() !== null },
+      { key: 'readiness', answered: this.readiness() !== null },
+      { key: 'fatigue', answered: this.fatigue() !== null },
+      {
+        key: 'discomfort',
+        answered: this.noDiscomfort() || (this.discomfort().length > 0 && this.discomfortScore() !== null),
+      },
+      { key: 'guide_rating', answered: this.guideRating() !== null },
+    );
+    return list;
+  });
+  readonly missing = computed(() => this.questions().filter((q) => !q.answered));
+  readonly answeredCount = computed(() => this.questions().length - this.missing().length);
+  /** Aviso bajo el botón Guardar, solo tras intentar guardar y mientras falte algo. */
+  readonly missingNotice = computed(() => {
+    const n = this.missing().length;
+    if (!this.tried() || n === 0) return null;
+    return n === 1 ? 'Te falta 1 respuesta' : `Te faltan ${n} respuestas`;
+  });
+
   /** Botón principal según la fase. */
   readonly primaryAction = computed<{ label: string; run: () => void; disabled?: boolean } | null>(() => {
     switch (this.phase()) {
@@ -1563,10 +1722,15 @@ export class WorkoutPage implements OnInit, OnDestroy {
         return { label: `${this.step()?.short ?? 'Serie ' + this.setNumber()} lista`, run: () => this.finishSet() };
       case 'timed':
         return { label: 'Listo', run: () => this.finishTimed() };
-      case 'rir':
-        return this.rirChosen() === null
-          ? null
-          : { label: this.nextItem() ? 'Siguiente ejercicio' : 'Terminar el día', run: () => this.nextExercise() };
+      case 'rir': {
+        const id = this.current()?.item.exercise_id;
+        if (this.rirPending() || !id) return null;
+        return {
+          label: this.nextItem() ? 'Siguiente ejercicio' : 'Terminar el día',
+          run: () => this.nextExercise(),
+          disabled: this.ratingFor(id) === null,
+        };
+      }
       case 'rest':
         return null;
       case 'finish':
@@ -1736,16 +1900,14 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.phase.set('rir');
   }
 
-  /** Responde (o se omite) la pregunta de serie corta; no bloquea el flujo. */
-  answerShortfall(reason: IncompleteReason | null) {
-    if (reason) {
-      this.sets.update((list) => {
-        const copy = [...list];
-        const last = copy[copy.length - 1];
-        if (last) copy[copy.length - 1] = { ...last, shortfall_reason: reason };
-        return copy;
-      });
-    }
+  /** Motivo de la serie corta: obligatorio para seguir. */
+  answerShortfall(reason: IncompleteReason) {
+    this.sets.update((list) => {
+      const copy = [...list];
+      const last = copy[copy.length - 1];
+      if (last) copy[copy.length - 1] = { ...last, shortfall_reason: reason };
+      return copy;
+    });
     this.shortfallPending.set(false);
   }
 
@@ -1858,10 +2020,18 @@ export class WorkoutPage implements OnInit, OnDestroy {
       this.startRest(c.item.rest_seconds);
       return;
     }
-    this.nextExercise();
+    // Tras la última serie se califica el ejercicio (sin pregunta de RIR: no aplica al tiempo).
+    if (this.ratingFor(c.item.exercise_id) !== null) {
+      this.nextExercise();
+      return;
+    }
+    this.rirChosen.set(null);
+    this.shortfallPending.set(false);
+    this.phase.set('rir');
   }
 
   nextExercise() {
+    if (this.rirPending() || this.ratingPending()) return;
     this.exerciseStartedAt.set(null);
     this.setStartedAt.set(null);
     this.pendingRest = 0;
@@ -1893,6 +2063,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
   /** Ir a otro ejercicio del día. La serie en curso que no se marcó como lista se descarta. */
   goTo(i: number) {
     if (i < 0 || i >= this.items().length || this.countdown() !== null) return;
+    if (this.rirPending()) {
+      // Con la serie sin RIR solo se puede volver atrás, y esa serie se descarta: hay que registrarla de nuevo.
+      if (i >= this.index()) return;
+      this.discardPendingSet();
+    }
     this.resetExerciseState();
     this.index.set(i);
     this.prepareExercise('exercise');
@@ -1900,6 +2075,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   /** Siguiente ejercicio; en el último, cierra el día (y pregunta el motivo si falta algo). */
   goNext() {
+    if (this.rirPending()) return;
     if (this.index() + 1 < this.items().length) {
       this.goTo(this.index() + 1);
       return;
@@ -1923,6 +2099,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const { role } = await alert.onDidDismiss();
     if (role !== 'confirm') return;
     if (this.paused()) this.resumeWorkout();
+    this.discardPendingSet();
     this.resetExerciseState();
     this.endedEarly.set(true);
     this.finishedAt.set(new Date().toISOString());
@@ -1932,6 +2109,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
   /** Se arrepintió de terminar: vuelve al primer ejercicio sin hacer. */
   keepTraining() {
     this.endedEarly.set(false);
+    this.tried.set(false);
     this.endReasons.set([]);
     this.finishedAt.set(null);
     const done = new Set(this.sets().map((s) => s.exercise_id));
@@ -1941,6 +2119,15 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   toggleEndReason(r: EndReason) {
     this.endReasons.update((list) => (list.includes(r) ? list.filter((x) => x !== r) : [...list, r]));
+  }
+
+  /** Descarta la serie registrada que aún no tiene RIR (nunca se guardan series de trabajo con rir null). */
+  private discardPendingSet() {
+    if (!this.rirPending()) return;
+    const list = this.sets();
+    const last = list[list.length - 1];
+    if (last && last.rir === null && last.reps !== null) this.sets.set(list.slice(0, -1));
+    this.shortfallPending.set(false);
   }
 
   private resetExerciseState() {
@@ -1956,6 +2143,33 @@ export class WorkoutPage implements OnInit, OnDestroy {
   toggleDiscomfort(area: string) {
     this.discomfort.update((list) => (list.includes(area) ? list.filter((x) => x !== area) : [...list, area]));
     if (this.discomfort().length === 0) this.discomfortScore.set(null);
+    else this.noDiscomfort.set(false);
+  }
+
+  /** "Sin molestias": borra zonas e intensidad. Elegir una zona lo desmarca. */
+  setNoDiscomfort() {
+    this.discomfort.set([]);
+    this.discomfortScore.set(null);
+    this.discomfortNote.set('');
+    this.noDiscomfort.set(true);
+  }
+
+  exerciseLabel(id: string): string {
+    const ex = this.catalog.byId().get(id);
+    return ex ? exerciseName(ex) : 'Ejercicio';
+  }
+
+  /** Número (1…) de la pregunta en el cierre. */
+  num(key: string): number {
+    return this.questions().findIndex((q) => q.key === key) + 1;
+  }
+
+  isAnswered(key: string): boolean {
+    return this.questions().find((q) => q.key === key)?.answered ?? false;
+  }
+
+  isInvalid(key: string): boolean {
+    return this.tried() && !this.isAnswered(key);
   }
 
   /** Guarda la configuración de carga de este ejercicio para la persona con sesión. */
@@ -2129,6 +2343,14 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   async save() {
     if (this.saving()) return;
+    const missing = this.missing();
+    if (missing.length > 0) {
+      // Sin respuestas completas no se guarda: se marca lo pendiente y el foco va a la primera.
+      this.tried.set(true);
+      const key = missing[0].key;
+      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-question="${key}"]`)?.focus(), 0);
+      return;
+    }
     this.saving.set(true);
     this.saveError.set(null);
     try {
@@ -2172,12 +2394,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
       this.saveError.set(
         error instanceof WorkoutRejectedError
           ? {
-              title: 'No se pudo guardar el entrenamiento en tu cuenta.',
-              body: 'Sigue guardado en este teléfono: no has perdido nada. Revisa tus respuestas y toca Guardar otra vez. Si vuelve a fallar, sal con la X de arriba y elige «Salir y seguir después»; podrás intentarlo más tarde.',
+              title: 'No se pudo guardar en tu cuenta.',
+              body: 'Sigue en este teléfono, no perdiste nada. Revisa tus respuestas y toca Guardar otra vez.',
             }
           : {
-              title: 'No se pudo guardar el entrenamiento.',
-              body: 'Sigue guardado en este teléfono: no has perdido nada. Comprueba que sigues con tu sesión iniciada y toca Guardar otra vez.',
+              title: 'No se pudo guardar.',
+              body: 'Sigue en este teléfono, no perdiste nada. Revisa que tu sesión esté iniciada y toca Guardar otra vez.',
             },
       );
     } finally {

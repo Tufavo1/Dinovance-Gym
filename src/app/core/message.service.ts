@@ -97,7 +97,7 @@ export class MessageService {
           icon: 'trophy-outline',
           tone: 'success',
           title: '¡Semana cumplida!',
-          body: `Completaste ${goalDays} ${plural(goalDays, 'entrenamiento', 'entrenamientos')} esta semana. La constancia es lo que más pesa en los resultados.`,
+          body: `Hiciste ${goalDays} ${plural(goalDays, 'entrenamiento', 'entrenamientos')} esta semana. La constancia es lo que más rinde.`,
           link: '/progreso',
         });
       }
@@ -124,7 +124,7 @@ export class MessageService {
           icon: 'time-outline',
           tone: 'warning',
           title: `Llevas ${stats.daysSinceLast} ${plural(stats.daysSinceLast, 'día', 'días')} sin entrenar`,
-          body: 'Retomar pronto evita perder el ritmo. Si te sientes cansado, haz una sesión más corta: es mejor que saltarla.',
+          body: 'Retoma pronto. Si estás cansado, haz una sesión corta: es mejor que saltarla.',
           link: '/home',
         });
       } else if (stats.total === 0) {
@@ -133,7 +133,7 @@ export class MessageService {
           icon: 'rocket-outline',
           tone: 'info',
           title: 'Haz tu primer entrenamiento',
-          body: 'Toca "Empezar" en Inicio. La app te guía serie por serie y calcula el peso para ti.',
+          body: 'Toca "Empezar" en Inicio. La app te guía serie por serie y calcula tu carga.',
           link: '/home',
         });
       }
@@ -146,10 +146,10 @@ export class MessageService {
           id: `deload-${week}`,
           icon: 'battery-half-outline',
           tone: 'warning',
-          title: 'Considera una semana más suave (descarga)',
+          title: 'Toca una semana más suave',
           body: fatigued
-            ? 'Tus últimas sesiones fueron al límite (casi al fallo, sin repeticiones de sobra, y esfuerzo 9 o más). Una semana con la mitad de series te ayuda a recuperarte y volver más fuerte.'
-            : `Llevas ${stats.streakWeeks} ${plural(stats.streakWeeks, 'semana seguida', 'semanas seguidas')} entrenando. Cada ${meso} ${plural(meso, 'semana', 'semanas')} conviene una semana más suave (descarga): la mitad de series, mismo peso.`,
+            ? 'Tus últimas sesiones fueron al límite. Una semana con la mitad de series te ayuda a recuperarte.'
+            : `Llevas ${stats.streakWeeks} ${plural(stats.streakWeeks, 'semana seguida', 'semanas seguidas')}. Cada ${meso} ${plural(meso, 'semana', 'semanas')} haz una más suave: la mitad de series, mismo peso.`,
           link: '/ciencia',
         });
       }
@@ -164,7 +164,7 @@ export class MessageService {
               icon: 'warning-outline',
               tone: 'warning',
               title: `Muchas series en ${MUSCLE_ES[m] ?? m}`,
-              body: `Hiciste ${formatDecimal(n, 1)} ${plural(n, 'serie', 'series')} en 7 días y tu rango es ${r[0]} a ${r[1]}. Más no siempre es mejor: si notas dolor o cansancio, baja una serie por ejercicio.`,
+              body: `Hiciste ${formatDecimal(n, 1)} ${plural(n, 'serie', 'series')} en 7 días; tu rango es ${r[0]} a ${r[1]}. Si notas dolor o cansancio, baja una serie por ejercicio.`,
               link: '/progreso',
             });
             break;
@@ -182,7 +182,7 @@ export class MessageService {
             icon: 'scale-outline',
             tone: 'info',
             title: 'Registra tu peso',
-            body: 'Pesarte una vez por semana, a la misma hora, permite ver si tu avance va en la dirección que buscas.',
+            body: 'Pésate una vez por semana, a la misma hora, para ver tu avance.',
             link: '/progreso',
           });
         }
@@ -199,7 +199,7 @@ export class MessageService {
           icon: 'refresh-outline',
           tone: 'info',
           title: 'Tu rutina cumple ' + weeks + ' semanas',
-          body: 'Cambiar algunos ejercicios cada 2 o 3 meses mantiene el estímulo y reduce el aburrimiento. Puedes editar tus días o generar una rutina nueva.',
+          body: 'Cambiar ejercicios cada 2 o 3 meses mantiene el estímulo. Edita tus días o genera una rutina nueva.',
           link: '/rutina',
         });
       }
@@ -213,7 +213,7 @@ export class MessageService {
         icon: 'nutrition-outline',
         tone: 'info',
         title: `Proteína: ${prot[0]} a ${prot[1]} g al día`,
-        body: 'Es el rango donde la evidencia muestra más ganancia de músculo. Repártela en 3 a 5 comidas.',
+        body: 'Con esto ganas más músculo. Repártela en 3 a 5 comidas.',
         link: '/ciencia',
       });
     }
@@ -223,7 +223,7 @@ export class MessageService {
       icon: 'sparkles-outline',
       tone: 'info',
       title: 'Bienvenido a Dinovance',
-      body: 'Tus rutinas se arman con evidencia científica (Schoenfeld, Helms, Israetel y más). Puedes editar cualquier día y ver los estudios en "La ciencia".',
+      body: 'Tus rutinas se arman con evidencia científica. Edita cualquier día y revisa los estudios en "La ciencia".',
       link: '/ciencia',
     });
     return out;

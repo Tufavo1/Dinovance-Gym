@@ -18,47 +18,49 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
         <h1>Bienvenido/a</h1>
         <p class="hint">Inicia sesión para ver tu rutina.</p>
 
-        <div class="pz-field">
-          <label class="pz-label" for="login-email">Correo</label>
-          <input
-            id="login-email"
-            class="pz-input"
-            type="email"
-            inputmode="email"
-            autocomplete="email"
-            formControlName="email"
-            [attr.aria-invalid]="errors().email ? 'true' : null"
-            [attr.aria-describedby]="errors().email ? 'login-email-error' : null"
-          />
-          @if (errors().email) {
-            <p class="field-error" id="login-email-error" role="alert">{{ errors().email }}</p>
-          }
-        </div>
-
-        <div class="pz-field">
-          <label class="pz-label" for="login-password">Contraseña</label>
-          <div class="pz-pass">
+        <div class="grp pz-sticker">
+          <div class="pz-field">
+            <label class="pz-label" for="login-email">Correo</label>
             <input
-              id="login-password"
+              id="login-email"
               class="pz-input"
-              [type]="showPassword() ? 'text' : 'password'"
-              autocomplete="current-password"
-              formControlName="password"
-              [attr.aria-invalid]="errors().password ? 'true' : null"
-              [attr.aria-describedby]="errors().password ? 'login-password-error' : null"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              formControlName="email"
+              [attr.aria-invalid]="errors().email ? 'true' : null"
+              [attr.aria-describedby]="errors().email ? 'login-email-error' : null"
             />
-            <button
-              type="button"
-              aria-label="Mostrar contraseña"
-              [attr.aria-pressed]="showPassword()"
-              (click)="showPassword.set(!showPassword())"
-            >
-              <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
-            </button>
+            @if (errors().email) {
+              <p class="field-error" id="login-email-error" role="alert">{{ errors().email }}</p>
+            }
           </div>
-          @if (errors().password) {
-            <p class="field-error" id="login-password-error" role="alert">{{ errors().password }}</p>
-          }
+
+          <div class="pz-field">
+            <label class="pz-label" for="login-password">Contraseña</label>
+            <div class="pz-pass">
+              <input
+                id="login-password"
+                class="pz-input"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="current-password"
+                formControlName="password"
+                [attr.aria-invalid]="errors().password ? 'true' : null"
+                [attr.aria-describedby]="errors().password ? 'login-password-error' : null"
+              />
+              <button
+                type="button"
+                aria-label="Mostrar contraseña"
+                [attr.aria-pressed]="showPassword()"
+                (click)="showPassword.set(!showPassword())"
+              >
+                <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
+              </button>
+            </div>
+            @if (errors().password) {
+              <p class="field-error" id="login-password-error" role="alert">{{ errors().password }}</p>
+            }
+          </div>
         </div>
 
         <ion-button type="submit" expand="block" size="large" [disabled]="busy()" [attr.aria-busy]="busy()">
@@ -68,6 +70,13 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
         <ion-button fill="clear" expand="block" routerLink="/registro"> ¿No tienes cuenta? Regístrate </ion-button>
       </form>
     </ion-content>
+  `,
+  styles: `
+    .grp {
+      margin: var(--pz-space-4) 0 var(--pz-space-2);
+      padding: var(--pz-space-4) var(--pz-space-4) var(--pz-space-1);
+      background: var(--pz-surface);
+    }
   `,
 })
 export class LoginPage implements OnDestroy {

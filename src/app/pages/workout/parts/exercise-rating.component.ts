@@ -11,7 +11,7 @@ import { ScalePickerComponent } from './scale-picker.component';
     <h2 class="big">¡Listo!</h2>
     <p class="center-text">{{ feedback() }}</p>
     <p class="q" id="rating-q">¿Qué tal te pareció este ejercicio?</p>
-    <p class="hint">Nos ayuda a elegir mejor tus ejercicios. Es tu opinión, no una prueba.</p>
+    <p class="hint">Es tu opinión: nos ayuda a elegir tus ejercicios.</p>
     <app-scale-picker
       label="¿Qué tal te pareció este ejercicio?"
       low="No me gustó"
@@ -20,6 +20,9 @@ import { ScalePickerComponent } from './scale-picker.component';
       [value]="rating()"
       (picked)="onPick($event)"
     ></app-scale-picker>
+    @if (rating() === null) {
+      <p class="hint center-text required" role="status">Califica para poder seguir.</p>
+    }
     @if ((rating() ?? 10) <= 4) {
       <ion-button expand="block" fill="outline" (click)="swap.emit()">
         <ion-icon slot="start" name="swap-horizontal"></ion-icon> Cambiarlo por otro la próxima vez
@@ -41,6 +44,11 @@ import { ScalePickerComponent } from './scale-picker.component';
     }
     .next {
       margin-top: var(--pz-space-4);
+    }
+    .required {
+      margin-top: var(--pz-space-3);
+      font-weight: 700;
+      color: var(--pz-text);
     }
   `,
 })

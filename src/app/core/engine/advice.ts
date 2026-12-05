@@ -16,7 +16,7 @@ import {
   type IncompleteReason,
   type SessionContext,
 } from '../adaptation/analyze';
-import { formatLoad, incrementFor, type LoadSettings, type LoadUnit } from '../progression/load-units';
+import { formatLoad, incrementFor, massUnitLabel, type LoadSettings, type LoadUnit } from '../progression/load-units';
 import {
   isStalled,
   summarize,
@@ -142,9 +142,9 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
       suggestedLoad: start,
       reason:
         start !== null
-          ? `Aún no hay registros tuyos de este ejercicio. Parte de la carga inicial que configuraste (${formatLoad(start, settings.unit, settings.unitLabel)}).`
-          : 'Aún no hay registros tuyos de este ejercicio, así que no hay base para recomendar una carga.',
-      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin} o ${target.rirMax} repeticiones en reserva y regístrala: con eso se calculará la siguiente.`,
+          ? `Sin registros aún. Parte de tu carga inicial (${formatLoad(start, settings.unit, settings.unitLabel)}).`
+          : 'Sin registros aún: no hay base para sugerir una carga.',
+      nextGoal: `Elige una carga para hacer ${target.repsMin}-${target.repsMax} repeticiones y que te queden ${target.rirMin} o ${target.rirMax} en reserva. Regístrala.`,
       flags: [],
       evidence: { rule: 'sin_registros', target, sessions: [] },
     };
@@ -167,6 +167,7 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
       level: input.level,
       exercise_areas: [...(input.exerciseAreas ?? [])],
       load_direction: cfg.kind === 'asistido' ? 'asistido' : 'normal',
+      unit_label: massUnitLabel(unit),
     });
 
   // Carga propuesta por el motor y ajustes de unidad.
@@ -197,10 +198,10 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
 
   const nextGoal =
     action === 'subir'
-      ? `Con ${show(suggested)} parte desde ${target.repsMin} repeticiones y vuelve a subir hasta ${target.repsMax}.`
+      ? `Con ${show(suggested)} empieza en ${target.repsMin} repeticiones y sube hasta ${target.repsMax}.`
       : action === 'bajar'
         ? `Con ${show(suggested)} busca ${target.sets} × ${target.repsMin}-${target.repsMax} con buena técnica.`
-        : `Mantén ${show(current)}: ${target.sets} × ${target.repsMin}-${target.repsMax} cuando te queden ${target.rirMin} o ${target.rirMax} repeticiones en reserva; suma repeticiones antes de subir.`;
+        : `Mantén ${show(current)}: ${target.sets} × ${target.repsMin}-${target.repsMax}, con ${target.rirMin} o ${target.rirMax} repeticiones en reserva. Sube repeticiones antes que carga.`;
 
   return {
     action,

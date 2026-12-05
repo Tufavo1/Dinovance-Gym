@@ -1,4 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { addIcons } from 'ionicons';
+import { shieldCheckmarkOutline } from 'ionicons/icons';
 import {
   IonBackButton,
   IonButton,
@@ -9,6 +11,7 @@ import {
   IonCardTitle,
   IonContent,
   IonHeader,
+  IonIcon,
   IonTitle,
   IonToolbar,
   AlertController,
@@ -29,6 +32,7 @@ import {
   type LoadSettings,
 } from '../../core/progression/load-units';
 import { exerciseName } from '../../core/routine/exercise-names';
+import { ExplainComponent } from '../workout/parts/explain.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { formatDay } from '../../shared/format';
@@ -68,6 +72,8 @@ const FIELD_LABEL: Record<string, string> = {
     IonCardTitle,
     IonCardContent,
     IonButton,
+    IonIcon,
+    ExplainComponent,
     SkeletonComponent,
     StateMessageComponent,
     LoadSettingsModalComponent,
@@ -94,13 +100,14 @@ const FIELD_LABEL: Record<string, string> = {
             (action)="load()"
           ></app-state-message>
         } @else {
-          <ion-card>
+          <ion-card class="pz-fill-section">
             <ion-card-header><ion-card-title>Datos personales</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p class="hint">
+              <p class="hint">Tu edad, peso y estatura ajustan tus precauciones y tu proteína.</p>
+              <app-explain label="Más detalles">
                 La edad ajusta las precauciones de tu rutina; el peso y la estatura, tu IMC (índice de masa corporal) y
-                proteína.
-              </p>
+                tu proteína diaria.
+              </app-explain>
               <div class="pz-field">
                 <label class="pz-label" for="d-birth">Fecha de nacimiento</label>
                 <input
@@ -140,12 +147,12 @@ const FIELD_LABEL: Record<string, string> = {
           <ion-card>
             <ion-card-header><ion-card-title>Mis máquinas y cargas</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p class="hint">
-                Unidad, salto mínimo y rango de cada ejercicio que configuraste. También puedes hacerlo durante el
-                entrenamiento con "Ajustar kg / lb".
-              </p>
+              <p class="hint">Unidad, salto y rango de cada ejercicio que configuraste.</p>
+              <app-explain label="Más detalles">
+                También puedes hacerlo durante el entrenamiento con "Ajustar kg / lb".
+              </app-explain>
               @if (machines().length === 0) {
-                <p>Aún no configuras ninguna. Sin configuración se usan kilogramos y escritura libre.</p>
+                <p class="soft">Sin configurar: se usan kilos y escritura libre.</p>
               }
               @for (m of machines(); track m.id) {
                 <div class="item">
@@ -165,8 +172,9 @@ const FIELD_LABEL: Record<string, string> = {
           <ion-card>
             <ion-card-header><ion-card-title>Exportar</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p>
-                Descarga una copia de tus datos. Contiene información personal y de salud: guárdala en un lugar seguro.
+              <p class="notice pz-fill-yellow">
+                <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+                <span>Tu copia incluye datos de salud: guárdala en un lugar seguro.</span>
               </p>
               <ion-button expand="block" [disabled]="busy()" (click)="exportJson()"
                 >Descargar todo mi respaldo</ion-button
@@ -180,17 +188,16 @@ const FIELD_LABEL: Record<string, string> = {
           <ion-card>
             <ion-card-header><ion-card-title>Importar entrenamientos</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p>
-                Desde un respaldo de esta app (archivo .json) o una planilla con el mismo formato que la que descargas
-                (archivo .csv). Los entrenamientos que ya existen no se duplican y los que traen datos inválidos se
-                rechazan completos.
-              </p>
+              <p class="hint">Un respaldo .json de esta app o una planilla .csv como la que descargas.</p>
+              <app-explain label="Más detalles">
+                Los entrenamientos que ya existen no se duplican y los que traen datos inválidos se rechazan completos.
+              </app-explain>
               <label class="file">
                 <span>Elegir archivo</span>
                 <input type="file" accept=".json,.csv,application/json,text/csv" (change)="importFile($event)" />
               </label>
               @if (importResult(); as r) {
-                <p role="status">
+                <p role="status" class="result pz-fill-mint">
                   <strong>{{ r.imported }}</strong> importados · {{ r.skipped_existing }} ya existían ·
                   {{ r.rejected.length }} rechazados.
                 </p>
@@ -214,12 +221,12 @@ const FIELD_LABEL: Record<string, string> = {
           <ion-card>
             <ion-card-header><ion-card-title>Historial de modificaciones</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p class="hint">
-                Cada vez que se corrige o borra un registro ya guardado queda aquí el valor anterior. El historial de
-                entrenamiento no se puede reescribir sin dejar rastro.
-              </p>
+              <p class="hint">Aquí queda el valor anterior de cada registro corregido o borrado.</p>
+              <app-explain label="Más detalles">
+                El historial de entrenamiento no se puede reescribir sin dejar rastro.
+              </app-explain>
               @if (audit().length === 0) {
-                <p>Sin modificaciones registradas.</p>
+                <p class="soft">Sin modificaciones registradas.</p>
               }
               @for (a of audit(); track a.id) {
                 <p class="small audit">
@@ -245,13 +252,8 @@ const FIELD_LABEL: Record<string, string> = {
     <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
-    .center {
-      display: flex;
-      justify-content: center;
-      padding: 48px 0;
-    }
     ion-card {
-      margin: 12px 0;
+      margin: var(--pz-space-3) 0 var(--pz-space-4);
     }
     ion-button {
       margin-top: 10px;
@@ -259,35 +261,93 @@ const FIELD_LABEL: Record<string, string> = {
     .pair {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      gap: var(--pz-space-3);
+    }
+    @media (max-width: 260px) {
+      .pair {
+        grid-template-columns: 1fr;
+      }
+    }
+    .soft {
+      margin: var(--pz-space-2) 0 0;
+      color: var(--pz-text-2);
     }
     .item {
-      padding: 10px 0;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      margin-top: var(--pz-space-3);
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
     }
     .item p {
       margin: 2px 0;
     }
+    .item strong {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
     .row {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: var(--pz-space-2);
     }
     .small {
       font-size: var(--pz-text-sm);
     }
+    /* Aviso suave (amarillo) con ícono y texto: la copia lleva datos de salud. */
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--pz-space-2);
+      margin: 0 0 var(--pz-space-2);
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+    }
+    .notice ion-icon {
+      flex: none;
+      margin-top: 2px;
+      font-size: 1.4rem;
+    }
+    .result {
+      margin: var(--pz-space-3) 0 var(--pz-space-2);
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+    }
     .file {
       display: block;
-      margin-top: 10px;
+      margin-top: var(--pz-space-2);
     }
     .file span {
       display: block;
-      font-weight: 600;
-      margin-bottom: 6px;
+      font-weight: 700;
+      margin-bottom: var(--pz-space-2);
     }
     .file input {
       width: 100%;
       min-height: var(--pz-target);
+      color: var(--pz-text);
+      font: inherit;
+      font-size: var(--pz-text-sm);
+    }
+    .file input::file-selector-button {
+      min-height: var(--pz-target);
+      margin-right: var(--pz-space-3);
+      padding: 0 var(--pz-space-4);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-section);
+      box-shadow: var(--pz-shadow-btn);
+      color: var(--pz-ink);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
     }
     ul {
       padding-left: 18px;
@@ -297,9 +357,9 @@ const FIELD_LABEL: Record<string, string> = {
       display: grid;
       grid-template-columns: 1fr auto;
       gap: 2px 8px;
-      margin: 0 0 8px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      margin: 0 0 var(--pz-space-2);
+      padding-bottom: var(--pz-space-2);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
     }
     .audit .wide {
       grid-column: 1 / -1;
@@ -325,6 +385,10 @@ export class DataPage implements ViewDidEnter {
   readonly editing = signal<string | null>(null);
   readonly importResult = signal<ImportResult | null>(null);
   readonly audit = signal<AuditEntry[]>([]);
+
+  constructor() {
+    addIcons({ shieldCheckmarkOutline });
+  }
 
   readonly machines = computed(() =>
     [...this.settings()].map(([id, s]) => ({
@@ -422,7 +486,7 @@ export class DataPage implements ViewDidEnter {
     if (
       !(await this.confirm(
         'Quitar la configuración',
-        'Esta máquina volverá a usar kilogramos y escritura libre, sin salto mínimo ni rango. Tu historial de entrenamientos no cambia.',
+        'Volverá a usar kilos y escritura libre, sin salto ni rango. Tu historial no cambia.',
         'Quitar',
       ))
     )
@@ -474,7 +538,7 @@ export class DataPage implements ViewDidEnter {
     if (
       !(await this.confirm(
         'Importar entrenamientos',
-        `Se van a agregar a tu historial los entrenamientos de «${file.name}». Los que ya tienes no se duplican y los que traen datos inválidos se rechazan. No se puede deshacer en bloque.`,
+        `Se agregarán a tu historial los entrenamientos de «${file.name}». No se puede deshacer en bloque.`,
         'Importar',
       ))
     )

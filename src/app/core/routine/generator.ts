@@ -54,7 +54,7 @@ import {
   pregnancyBlocks,
   pregnancyUnsafe,
 } from '../safety/contraindications';
-import { muscleName, patternName, volumeKeyName } from '../anatomy/muscles';
+import { patternName, volumeKeyName } from '../anatomy/muscles';
 import { plural } from '../format-number';
 
 /**
@@ -313,28 +313,21 @@ export function rationaleFor(
   ctx: { slot?: string[]; p: AthleteProfile; history?: TrainingHistory; extra?: string },
 ): string {
   const parts: string[] = [];
-  const main = (ex.muscles ?? []).filter((x) => x.role === 'principal').map((x) => muscleName(x.code));
-  const secondary = (ex.muscles ?? []).filter((x) => x.role === 'secundario').map((x) => muscleName(x.code));
   const target = ctx.slot?.find((k) => ex.primary_muscles.includes(k)) ?? ex.primary_muscles[0];
   if (ctx.extra) parts.push(ctx.extra);
   if (target) parts.push(`Trabajo directo de ${volumeKeyName(target).toLowerCase()}`);
-  if (ex.movement_pattern) parts.push(`patrón: ${patternName(ex.movement_pattern).toLowerCase()}`);
-  let text = parts.join('; ') + '.';
-  if (main.length) text += ` Músculos principales: ${main.join(', ')}.`;
-  if (secondary.length) text += ` Secundarios: ${secondary.slice(0, 4).join(', ')}.`;
+  let text = parts.join('. ') + '.';
   const why: string[] = [];
   why.push(
-    ex.mechanic === 'compound' ? 'compuesto' : ex.mechanic === 'isolation' ? 'aislamiento' : 'tipo no informado',
+    ex.mechanic === 'compound' ? 'Compuesto' : ex.mechanic === 'isolation' ? 'Aislamiento' : 'Tipo no informado',
   );
   const eq = EQUIPMENT_ES[ex.equipment ?? 'body only'];
-  if (eq) why.push(`con ${eq}, que marcaste como disponible`);
-  if (ctx.p.beginner && (ex.equipment === 'machine' || ex.equipment === 'cable'))
-    why.push('guiado, adecuado a tu nivel');
-  if (LENGTHENED_BIAS.test(ex.name)) why.push('carga el músculo en posición alargada');
-  if (ctx.history?.performed.includes(ex.id)) why.push('ya lo tienes registrado: continúa tu progresión');
-  text += ` Elegido por: ${why.join('; ')}.`;
-  text +=
-    ex.review_status === 'verificado' ? ' Ficha verificada.' : ' Ficha pendiente de revisión (datos del dataset).';
+  if (eq) why.push(`con ${eq}`);
+  if (ctx.p.beginner && (ex.equipment === 'machine' || ex.equipment === 'cable')) why.push('guiado para tu nivel');
+  if (LENGTHENED_BIAS.test(ex.name)) why.push('estira el músculo');
+  if (ctx.history?.performed.includes(ex.id)) why.push('ya lo registraste');
+  text += ` ${why.join(', ')}.`;
+  text += ex.review_status === 'verificado' ? ' Ficha verificada.' : ' Ficha por revisar.';
   return text.slice(0, 600);
 }
 
@@ -992,7 +985,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
             slot: [cand.primary_muscles[0]],
             p,
             history: input.history,
-            extra: `Regla de cobertura: ${volumeKeyName(cand.primary_muscles[0]).toLowerCase()} con al menos 2 series fraccionales por semana`,
+            extra: `Cobertura mínima: ${volumeKeyName(cand.primary_muscles[0]).toLowerCase()}`,
           });
           if (tryAdd(day, item, force)) {
             added = true;
@@ -1064,7 +1057,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
             slot: [cand.primary_muscles[0]],
             p,
             history: input.history,
-            extra: 'Series semanales del grupo por debajo del rango recomendado',
+            extra: 'Grupo bajo lo recomendado',
           });
           if (tryAdd(day, item, false, muscles)) {
             used.add(cand.id);
@@ -1179,9 +1172,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
   // ---- Recuperación entre sesiones consecutivas ----
   const allFullBody = week.split.every((k) => k.startsWith('FULL'));
   if (allFullBody && week.split.length > 1) {
-    notes.add(
-      'Cuerpo completo: cada sesión repite grupos musculares, deja al menos un día de descanso entre sesiones.',
-    );
+    notes.add('Cuerpo completo: deja al menos un día de descanso entre sesiones.');
   }
   for (let d = 0; !allFullBody && d + 1 < week.split.length; d++) {
     const a = new Set(directKeysOf(week.split[d]));
@@ -1251,7 +1242,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
         : `Termina cada serie con ${r0}-${r1} repeticiones en reserva; la técnica va primero.`,
     );
     notes.add('Calienta: 5 min de cardio suave y 1 serie liviana.');
-    notes.add('Cuando completes todas las reps, sube un poco el peso.');
+    notes.add('Cuando completes todas las repeticiones, sube un poco el peso.');
     const weeks = p.programme.mesocycleWeeks;
     notes.add(`Semana ${weeks + 1}: semana más suave (descarga) con la mitad de series.`);
   }
@@ -1310,10 +1301,10 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
   const volumeWarnings: VolumeWarning[] = [];
   const [minSets] = bigGroupRange(p);
   const REASON_TEXT: Record<VolumeWarning['reason'], string> = {
-    tiempo: `tus sesiones de ${p.minutes} min no dan para más sin quitar ejercicios principales`,
-    dias: 'con 2 días por semana no caben más series sin alargar las sesiones',
-    lesion: 'tu lesión activa limita los ejercicios de ese grupo',
-    objetivo: 'tu objetivo y el cardio ocupan parte de la sesión',
+    tiempo: `Con sesiones de ${p.minutes} min no caben más.`,
+    dias: 'Con 2 días por semana no caben más.',
+    lesion: 'Tu lesión activa limita ese grupo.',
+    objetivo: 'El cardio ocupa parte de la sesión.',
   };
   const GROUP_ES: Record<string, string> = {
     pecho: 'Pecho',
@@ -1341,7 +1332,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
       const group = BIG_GROUP_LABEL[key];
       volumeWarnings.push({ group, sets, min: minSets, reason });
       notes.add(
-        `${GROUP_ES[group]} queda en ${sets} ${plural(sets, 'serie semanal', 'series semanales')} (recomendado ≥${minSets}) porque ${REASON_TEXT[reason]}.`,
+        `${GROUP_ES[group]}: ${String(sets).replace('.', ',')} ${plural(sets, 'serie semanal', 'series semanales')} (ideal ≥${minSets}). ${REASON_TEXT[reason]}`,
       );
     }
   }

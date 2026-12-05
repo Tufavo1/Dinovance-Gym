@@ -285,7 +285,7 @@ describe('planSessionExercise', () => {
     const r = plan({ workouts: [], sets: [], last_session_date: null });
     expect(r.decisions).toEqual([]);
     expect(r.explanation.length).toBe(1);
-    expect(r.explanation[0]).toMatch(/calibraci|primera sesi/i);
+    expect(r.explanation[0]).toMatch(/primera vez/i);
   });
 
   it('dolor en el área del ejercicio: bloquea la progresión, sugiere cambio y no sube la carga', () => {

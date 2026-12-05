@@ -33,6 +33,7 @@ import { RoutineService, type RoutineSummary } from '../../core/routine.service'
 import { StatsService, type Stats } from '../../core/stats.service';
 import { isoDate } from '../../core/analysis/weekly-report';
 import { formatDay } from '../../shared/format';
+import { ExplainComponent } from '../workout/parts/explain.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
@@ -51,6 +52,7 @@ interface CompareRow {
 @Component({
   selector: 'app-partner',
   imports: [
+    ExplainComponent,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -72,7 +74,7 @@ interface CompareRow {
     <ion-header>
       <ion-toolbar>
         <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Volver"></ion-back-button></ion-buttons>
-        <ion-title>Mi pareja de entrenamiento</ion-title>
+        <ion-title>Mi pareja</ion-title>
       </ion-toolbar>
     </ion-header>
 
@@ -89,19 +91,20 @@ interface CompareRow {
             (action)="load()"
           ></app-state-message>
         } @else {
-          <p class="hint">
-            Cada quien tiene su perfil, sus rutinas, sus cargas y sus informes. El vínculo es opcional y nunca usa los
-            registros de una persona para recomendarle algo a la otra.
-          </p>
+          <p class="hint">Tus registros son solo tuyos. El vínculo es opcional.</p>
+          <app-explain label="Más detalles">
+            Cada quien tiene su perfil, sus rutinas, sus cargas y sus informes. Los registros de una persona nunca se
+            usan para recomendarle algo a la otra.
+          </app-explain>
 
           @if (!link()) {
-            <ion-card>
+            <ion-card class="pz-fill-section">
               <ion-card-header><ion-card-title>Vincular cuentas</ion-card-title></ion-card-header>
               <ion-card-content>
-                <p>
-                  Escribe el correo con el que tu pareja se registró. Si tiene cuenta y aún no está vinculada, verá la
-                  invitación dentro de la app.
-                </p>
+                <p class="hint">Escribe el correo con el que se registró tu pareja.</p>
+                <app-explain label="Más detalles">
+                  Si ya tiene cuenta y no está vinculada, verá la invitación dentro de la app.
+                </app-explain>
                 <div class="pz-field">
                   <label class="pz-label" for="partner-email">Correo de tu pareja</label>
                   <input
@@ -121,13 +124,13 @@ interface CompareRow {
               </ion-card-content>
             </ion-card>
           } @else if (link(); as l) {
-            <ion-card>
+            <ion-card [class]="l.status === 'aceptada' ? 'pz-fill-section' : 'pz-fill-yellow'">
               <ion-card-header
                 ><ion-card-title>{{ linkTitle(l) }}</ion-card-title></ion-card-header
               >
               <ion-card-content>
                 @if (l.status === 'pendiente' && l.i_invited) {
-                  <p>Invitación enviada. Cuando la otra persona la acepte desde su cuenta, verás aquí su nombre.</p>
+                  <p>Invitación enviada. Verás su nombre cuando la acepte.</p>
                   <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="unlink()"
                     >Cancelar invitación</ion-button
                   >
@@ -142,11 +145,12 @@ interface CompareRow {
                   <ion-toggle [checked]="l.i_share" [disabled]="busy()" (ionChange)="setSharing($event.detail.checked)">
                     Compartir mi resumen semanal
                   </ion-toggle>
-                  <p class="hint">
+                  <p class="hint">Compartes sesiones, minutos y series. Nunca tus cargas, medidas ni salud.</p>
+                  <app-explain label="Más detalles">
                     Solo se comparte cuántas veces entrenaste, los minutos y las series por grupo muscular. Nunca tus
                     pesos, repeticiones, medidas ni datos de salud.
-                  </p>
-                  <ion-button expand="block" fill="clear" color="danger" [disabled]="busy()" (click)="unlink()"
+                  </app-explain>
+                  <ion-button expand="block" color="danger" [disabled]="busy()" (click)="unlink()"
                     >Desvincular</ion-button
                   >
                 }
@@ -167,7 +171,7 @@ interface CompareRow {
                 </ion-card>
               }
               @if (accepted(); as a) {
-                <ion-card>
+                <ion-card class="pz-fill-mint">
                   <ion-card-header><ion-card-title>Rutina agregada</ion-card-title></ion-card-header>
                   <ion-card-content>
                     <div #acceptedBox class="result" role="status" tabindex="-1">
@@ -175,8 +179,7 @@ interface CompareRow {
                       @if (a.skipped.length > 0) {
                         <p>
                           No se copiaron {{ a.skipped.length }}
-                          {{ a.skipped.length === 1 ? 'ejercicio' : 'ejercicios' }} porque no son compatibles con lo que
-                          declaraste:
+                          {{ a.skipped.length === 1 ? 'ejercicio' : 'ejercicios' }} (no son compatibles contigo):
                         </p>
                         <ul>
                           @for (n of a.skipped; track n) {
@@ -245,11 +248,11 @@ interface CompareRow {
                       >Enviar una copia a {{ l.partner_name }}</ion-button
                     >
                   }
-                  <p class="hint">
-                    Se envía como oferta: {{ l.partner_name }} debe aceptarla. Si la acepta, recibe una copia inactiva
-                    con los mismos ejercicios, series y repeticiones, sin ninguna carga. Los ejercicios que no sean
-                    compatibles con lo que declaró no se copian.
-                  </p>
+                  <p class="hint">Se envía como oferta: {{ l.partner_name }} decide si la acepta. Va sin cargas.</p>
+                  <app-explain label="Más detalles">
+                    Si la acepta, recibe una copia inactiva con los mismos ejercicios, series y repeticiones, sin
+                    ninguna carga. Los ejercicios que no sean compatibles con lo que declaró no se copian.
+                  </app-explain>
                   @if (pendingSent().length > 0) {
                     <h3 class="sub">Ofertas enviadas</h3>
                     <ul class="sent" aria-label="Ofertas enviadas pendientes">
@@ -322,9 +325,7 @@ interface CompareRow {
                             }
                           </tbody>
                         </table>
-                        <p class="hint">
-                          Es solo constancia y volumen. No se comparan cargas: cada cuerpo y cada máquina son distintos.
-                        </p>
+                        <p class="hint">Solo constancia y cantidad de series. No se comparan cargas.</p>
                       }
                     }
                   }
@@ -339,16 +340,8 @@ interface CompareRow {
     <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
-    .center {
-      display: flex;
-      justify-content: center;
-      padding: 48px 0;
-    }
-    .center.small {
-      padding: 16px 0;
-    }
     ion-card {
-      margin: 12px 0;
+      margin: var(--pz-space-3) 0 var(--pz-space-4);
     }
     ion-button {
       margin-top: 10px;
@@ -358,28 +351,41 @@ interface CompareRow {
       min-height: var(--pz-target);
     }
     .offer {
-      padding: 8px 0;
-      border-bottom: 1px solid var(--pz-line);
+      margin-top: var(--pz-space-3);
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
     }
     .offer-name {
-      font-weight: 700;
       margin: 0;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      overflow-wrap: anywhere;
+    }
+    .offer .hint {
+      margin: var(--pz-space-1) 0 0;
     }
     .offer-actions {
       display: flex;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: var(--pz-space-2);
     }
     .offer-actions ion-button {
-      flex: 1;
+      flex: 1 1 120px;
       min-height: var(--pz-target);
     }
     .result:focus {
-      outline: 3px solid var(--pz-accent);
+      outline: 3px solid var(--pz-ink);
       outline-offset: 2px;
     }
     .sub {
-      font-size: 1rem;
-      margin: 16px 0 4px;
+      font-size: 1.4rem;
+      margin: var(--pz-space-4) 0 var(--pz-space-1);
     }
     .sent {
       margin: 0;
@@ -387,20 +393,41 @@ interface CompareRow {
     }
     table {
       width: 100%;
-      border-collapse: collapse;
+      border-collapse: separate;
+      border-spacing: 0;
+      overflow: hidden;
       font-size: var(--pz-text-md);
-      margin-top: 12px;
+      margin-top: var(--pz-space-4);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
     }
     caption {
       text-align: left;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
       font-weight: 700;
-      padding-bottom: 4px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding-bottom: var(--pz-space-2);
+    }
+    thead th {
+      background: var(--pz-section);
+      color: var(--pz-ink);
     }
     th,
     td {
       text-align: left;
-      padding: 6px 4px;
+      padding: var(--pz-space-2) var(--pz-space-2);
       border-bottom: 1px solid var(--pz-line);
+      overflow-wrap: anywhere;
+    }
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+    td:not(:first-child) {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
     }
   `,
 })

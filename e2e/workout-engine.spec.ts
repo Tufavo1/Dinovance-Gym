@@ -441,7 +441,7 @@ const loadValue = async (page: Page) =>
   (await page.getByLabel('Carga', { exact: true }).inputValue()).replace(',', '.');
 
 async function pickRir(page: Page, text: string | RegExp) {
-  await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible(WAIT);
+  await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
   await page.getByRole('button', { name: text }).click();
 }
 
@@ -486,6 +486,28 @@ async function playWholeDay(page: Page, opts: { stopBefore?: 'top-rir' | 'backof
   await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
 }
 
+/**
+ * Responde todo lo obligatorio del cierre (calificaciones pendientes, esfuerzo, cómo llegó, fatiga,
+ * "Sin molestias" y guía). Contrato de selectores: cada pregunta es un `[data-question="<clave>"]`.
+ * `except` deja sin responder las claves indicadas.
+ */
+async function answerClosing(page: Page, except: string[] = []) {
+  const q = (key: string) => page.locator(`[data-question="${key}"]`);
+  const pendingRatings = await page.locator('[data-question^="rating:"]').all();
+  for (const r of pendingRatings) {
+    const key = (await r.getAttribute('data-question')) ?? '';
+    if (!except.includes(key)) await r.getByRole('radio', { name: '8', exact: true }).click();
+  }
+  if (!except.includes('end_reasons') && (await q('end_reasons').count())) {
+    await q('end_reasons').getByRole('button', { name: 'Me cansé / sin energía' }).click();
+  }
+  if (!except.includes('session_rpe')) await q('session_rpe').getByRole('radio', { name: '7', exact: true }).click();
+  if (!except.includes('readiness')) await q('readiness').getByRole('radio', { name: '3', exact: true }).click();
+  if (!except.includes('fatigue')) await q('fatigue').getByRole('radio', { name: '2', exact: true }).click();
+  if (!except.includes('discomfort')) await q('discomfort').getByRole('button', { name: 'Sin molestias' }).click();
+  if (!except.includes('guide_rating')) await q('guide_rating').getByRole('button').nth(3).click(); // "Buena"
+}
+
 test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)', () => {
   test('sesión completa: aproximaciones, serie corta, descanso con explicación, drop, molestia y guardado', async ({
     page,
@@ -515,7 +537,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await main(page).click();
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
     // Descanso previo a la serie top: aquí SÍ se explica la carga.
-    await expect(page.getByTestId('rest-reason')).toContainText('sube de 60 a 62,5');
+    await expect(page.getByTestId('rest-reason')).toContainText('Sube de 60 a 62,5 kg');
     await skipRest(page);
 
     // --- Top set corto: pregunta "¿Qué pasó?"
@@ -567,8 +589,12 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
 
     // --- Cierre: esfuerzo, molestia con intensidad y guardado
     await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
-    await page.getByRole('radio', { name: '8', exact: true }).click(); // sRPE
-    await page.getByText('Contar más (opcional)').click(); // las preguntas opcionales van plegadas
+    // Todo lo obligatorio está a la vista (ya no hay desplegable): esfuerzo, llegada, fatiga, molestias y guía.
+    await expect(page.getByText('Contar más (opcional)')).toHaveCount(0);
+    await page.locator('[data-question="session_rpe"]').getByRole('radio', { name: '8', exact: true }).click();
+    await page.locator('[data-question="readiness"]').getByRole('radio', { name: '4', exact: true }).click();
+    await page.locator('[data-question="fatigue"]').getByRole('radio', { name: '2', exact: true }).click();
+    await page.locator('[data-question="guide_rating"]').getByRole('button').nth(4).click();
     await page.getByRole('button', { name: 'Hombro' }).click();
     await expect(page.getByText('Intensidad de la molestia')).toBeVisible();
     await page
@@ -599,6 +625,9 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     expect(w['discomfort_areas']).toEqual(['hombro']);
     expect(w['discomfort_score']).toBe(6);
     expect(w['session_rpe']).toBe(8);
+    expect(w['readiness']).toBe(4);
+    expect(w['fatigue']).toBe(2);
+    expect(w['guide_rating']).toBe(5);
     expect(w['client_id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(w['ended_early']).toBe(false);
     expect(await lsGet(page, draftKey)).toBeNull(); // el borrador se borra al guardar
@@ -611,11 +640,80 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
+    await answerClosing(page);
     await main(page).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     expect(backend.logCalls).toHaveLength(1);
     expect(backend.logCalls[0]['discomfort_areas']).toEqual([]);
     expect('discomfort_score' in backend.logCalls[0]).toBe(false);
+  });
+
+  test('guardar con respuestas pendientes: no guarda, avisa, marca lo que falta y lleva el foco; al completar guarda', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await playWholeDay(page);
+    const counter = page.getByTestId('answer-counter');
+    const alert = page.getByTestId('missing-answers');
+    await expect(counter).toContainText('2 de 7 respondidas'); // las dos calificaciones ya se dieron en el flujo
+    await expect(main(page)).toBeEnabled();
+
+    await main(page).click(); // Guardar sin responder nada más
+    await expect(alert).toBeVisible();
+    await expect(alert).toHaveAttribute('role', 'alert');
+    await expect(alert).toContainText('Te faltan 5 respuestas');
+    await expect(page.getByText('Falta responder').first()).toBeVisible();
+    await expect(page.locator('[data-question="session_rpe"]'))
+      .toBeFocused({ timeout: 2000 })
+      .catch(async () => {
+        // el foco puede quedar en el primer control dentro de la pregunta
+        const inside = await page.evaluate(
+          () => document.activeElement?.closest('[data-question]')?.getAttribute('data-question') ?? null,
+        );
+        expect(inside).toBe('session_rpe');
+      });
+    expect(backend.logCalls).toHaveLength(0);
+    expect(await lsGet(page, draftKey)).not.toBeNull(); // el borrador se conserva
+
+    // Responde de a una: el contador sube y el aviso se recalcula al intentar de nuevo.
+    await page.locator('[data-question="session_rpe"]').getByRole('radio', { name: '7', exact: true }).click();
+    await expect(counter).toContainText('3 de 7 respondidas');
+    await main(page).click();
+    await expect(alert).toContainText('Te faltan 4 respuestas');
+    expect(backend.logCalls).toHaveLength(0);
+
+    await answerClosing(page, ['session_rpe']);
+    await expect(counter).toContainText('7 de 7 respondidas');
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls).toHaveLength(1);
+    const w = backend.logCalls[0];
+    for (const k of ['session_rpe', 'readiness', 'fatigue', 'guide_rating']) expect(w[k], k).not.toBeNull();
+    expect(w['discomfort_areas']).toEqual([]);
+  });
+
+  test('la serie corta exige elegir un motivo: no hay "Omitir" y no se sigue sin responder', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Calentamiento 1 de 2');
+    await main(page).click();
+    await skipRest(page);
+    await main(page).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
+    await setReps(page, 4);
+    await main(page).click();
+    await expect(page.getByText('¿Qué pasó?')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Omitir' })).toHaveCount(0);
+    await expect(page.locator('ion-footer ion-button.main')).toHaveCount(0); // sin motivo no hay acción principal
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cansancio' }).click();
+    await pickRir(page, /Me quedaba 1/);
   });
 
   test('DEFECTO D1: con historial "mantener", la serie top no debe arrancar con la carga del back-off', async ({
@@ -626,7 +724,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await boot(page, backend);
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('section.load')).toContainText('se mantiene la carga 62,5');
+    await expect(page.locator('section.load')).toContainText('Mantén la carga 62,5');
     expect(await loadValue(page)).toBe('62.5');
   });
 
@@ -660,6 +758,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.reload(); // la app se cierra y se reabre en pleno descanso: se retoma en la serie que falta
     await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible({ timeout: 20_000 });
     await autoplay(page);
+    await answerClosing(page);
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
 
@@ -680,10 +779,11 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page, { stopBefore: 'top-rir' });
-    await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible();
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible();
     await page.reload();
     await expect(heading(page, /Serie principal|Serie más liviana/)).toBeVisible({ timeout: 20_000 });
     await autoplay(page);
+    await answerClosing(page);
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     const sets = backend.logCalls[0]['sets'] as Record<string, unknown>[];
@@ -724,6 +824,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
+    await answerClosing(page);
     await main(page).click(); // Guardar (sin red)
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     await expect(page.getByText(/Sin conexión: lo guardamos en tu teléfono/)).toBeVisible();
@@ -755,6 +856,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
+    await answerClosing(page);
     await main(page).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     expect(await lsGet(page, pendingKey)).toHaveLength(1);
@@ -771,6 +873,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
+    await answerClosing(page);
     await main(page).dblclick();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     await page.waitForTimeout(500);
@@ -938,8 +1041,8 @@ async function autoplay(page: Page) {
     if (await heading(page, 'Descansa').isVisible()) {
       await page.getByRole('button', { name: 'Saltar descanso' }).click();
     } else if (await page.getByText('¿Qué pasó?').isVisible()) {
-      await page.getByRole('button', { name: 'Omitir' }).click();
-    } else if (await heading(page, '¿Cuántas repeticiones más podías hacer?').isVisible()) {
+      await page.getByRole('button', { name: 'Cansancio' }).click(); // el motivo es obligatorio
+    } else if (await heading(page, '¿Cuántas más podías hacer?').isVisible()) {
       await page.getByRole('button', { name: /Me quedaban 2/ }).click();
     } else if (await heading(page, '¡Listo!').isVisible()) {
       await page.getByRole('radio', { name: '8', exact: true }).click();
@@ -1021,7 +1124,7 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     await expect(page.getByText('¿Qué pasó?')).toBeVisible();
     await scan('serie corta (¿qué pasó?)');
     await page.getByRole('button', { name: 'Cansancio' }).click();
-    await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible(WAIT);
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
     await scan('pregunta de RIR');
     await page.getByRole('button', { name: /No podía ni una más/ }).click();
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
@@ -1049,6 +1152,9 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     await main(page).click();
     await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
     await scan('fin del día');
+    await main(page).click(); // Guardar sin responder: el aviso también debe cumplir accesibilidad
+    await expect(page.getByTestId('missing-answers')).toBeVisible(WAIT);
+    await scan('fin del día con aviso de respuestas pendientes');
     expect(failures, failures.join('\n')).toEqual([]);
   });
 

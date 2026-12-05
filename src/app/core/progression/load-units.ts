@@ -71,6 +71,11 @@ export function unitSuffix(unit: LoadUnit, label?: string | null): string {
   return label?.trim() || 'unidad';
 }
 
+/** Unidad que se escribe tras un peso en un texto: "kg" o "lb"; vacío si la unidad no es de masa. */
+export function massUnitLabel(unit: LoadUnit): string {
+  return unit === 'kg' || unit === 'lb' ? unit : '';
+}
+
 const fmtNumber = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 
 /** "12,5 kg", "Nivel 5", "Placa 7", "3 muescas". */

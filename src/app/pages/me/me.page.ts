@@ -47,7 +47,7 @@ interface MeGroup {
 
     <ion-content>
       <div class="page">
-        <section class="who" aria-labelledby="me-name">
+        <section class="who pz-fill-section pz-sticker" aria-labelledby="me-name">
           <h1 id="me-name">{{ firstName() || 'Tu cuenta' }}</h1>
           @if (goal()) {
             <p class="goal">
@@ -60,7 +60,7 @@ interface MeGroup {
           <h2 id="g-perfil">Tu perfil y objetivo</h2>
           <div class="rows">
             <a class="row" routerLink="/perfil">
-              <ion-icon name="person-outline" aria-hidden="true"></ion-icon>
+              <span class="ico" aria-hidden="true"><ion-icon name="person-outline"></ion-icon></span>
               <span class="txt"
                 ><span class="t">Mi perfil</span><span class="d">Tus respuestas, objetivo y salud</span></span
               >
@@ -73,7 +73,7 @@ interface MeGroup {
           <h2 id="g-equipo">Tu equipo</h2>
           <div class="rows">
             <button type="button" class="row" (click)="openGear()">
-              <ion-icon name="barbell-outline" aria-hidden="true"></ion-icon>
+              <span class="ico" aria-hidden="true"><ion-icon name="barbell-outline"></ion-icon></span>
               <span class="txt"
                 ><span class="t">Equipo de entrenamiento</span><span class="d">{{ gearDetail() }}</span></span
               >
@@ -88,7 +88,7 @@ interface MeGroup {
             <div class="rows">
               @for (l of g.links; track l.url) {
                 <a class="row" [routerLink]="l.url">
-                  <ion-icon [name]="l.icon" aria-hidden="true"></ion-icon>
+                  <span class="ico" aria-hidden="true"><ion-icon [name]="l.icon"></ion-icon></span>
                   <span class="txt">
                     <span class="t">{{ l.title }}</span>
                     <span class="d">{{
@@ -110,9 +110,9 @@ interface MeGroup {
         <section class="grp out" aria-label="Sesión">
           <div class="rows">
             <button type="button" class="row" (click)="logout()">
-              <ion-icon name="log-out-outline" aria-hidden="true"></ion-icon>
+              <span class="ico" aria-hidden="true"><ion-icon name="log-out-outline"></ion-icon></span>
               <span class="txt"
-                ><span class="t">Cerrar sesión</span><span class="d">Salir de tu cuenta en este dispositivo</span></span
+                ><span class="t">Cerrar sesión</span><span class="d">Salir de tu cuenta aquí</span></span
               >
             </button>
           </div>
@@ -123,12 +123,19 @@ interface MeGroup {
     <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
+    /* Tarjeta protagonista: nombre grande sobre lavanda y el objetivo en una etiqueta. */
+    .who {
+      margin: var(--pz-space-2) 0 var(--pz-space-4);
+      padding: var(--pz-space-4);
+    }
     .who h1 {
       margin: var(--pz-space-2) 0 var(--pz-space-1);
-      font-size: var(--pz-display-1);
+      font-size: var(--pz-display-3);
+      line-height: 1;
+      overflow-wrap: anywhere;
     }
     .goal {
-      margin: 0 0 var(--pz-space-4);
+      margin: var(--pz-space-2) 0 0;
       font-size: var(--pz-text-md);
       color: var(--pz-text-2);
     }
@@ -136,19 +143,20 @@ interface MeGroup {
       color: var(--pz-text);
     }
     .grp {
-      margin-top: var(--pz-space-5);
+      margin-top: var(--pz-space-4);
     }
     .grp h2 {
       margin: 0 0 var(--pz-space-2);
-      font-size: var(--pz-text-lg);
+      font-size: 1.4rem;
     }
     .grp.out {
-      margin-top: var(--pz-space-7);
+      margin-top: var(--pz-space-5);
     }
     .rows {
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
       overflow: hidden;
     }
     .row {
@@ -160,7 +168,7 @@ interface MeGroup {
       box-sizing: border-box;
       padding: var(--pz-space-2) var(--pz-space-4);
       border: 0;
-      border-top: 1px solid var(--pz-line);
+      border-top: var(--pz-border-control) dashed var(--pz-line);
       background: transparent;
       color: var(--pz-text);
       font: inherit;
@@ -171,10 +179,26 @@ interface MeGroup {
     .row:first-child {
       border-top: 0;
     }
-    .row ion-icon:first-child {
+    .row:active {
+      background: var(--pz-section);
+      color: var(--pz-ink);
+    }
+    /* Icono en una mancha del color de la sección, con borde de tinta. */
+    .ico {
       flex: none;
-      font-size: 1.7rem;
-      color: var(--pz-accent-text);
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      box-sizing: border-box;
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-section);
+      color: var(--pz-ink);
+      font-size: 1.5rem;
+    }
+    .out .ico {
+      background: var(--pz-danger-fill);
     }
     .txt {
       display: flex;
@@ -199,12 +223,25 @@ interface MeGroup {
       flex: none;
       min-width: 28px;
       padding: 2px 8px;
-      border-radius: 14px;
-      background: var(--pz-danger);
-      color: var(--pz-on-accent);
-      font-size: var(--pz-text-sm);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-danger-fill);
+      color: var(--pz-ink);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
       font-weight: 700;
       text-align: center;
+    }
+    @media (max-width: 260px) {
+      .row {
+        padding-inline: var(--pz-space-2);
+        gap: var(--pz-space-2);
+      }
+      .ico {
+        width: 36px;
+        height: 36px;
+        font-size: 1.2rem;
+      }
     }
   `,
 })
@@ -240,7 +277,7 @@ export class MePage implements OnInit {
           url: '/mis-datos',
           icon: 'folder-open-outline',
           title: 'Mis datos',
-          detail: 'Descargar una copia, importar o borrar',
+          detail: 'Descargar, importar o borrar',
         },
       ],
     },
@@ -254,7 +291,7 @@ export class MePage implements OnInit {
   readonly places = computed(() => this.profiles.health()?.places ?? []);
   readonly gearDetail = computed(() => {
     const p = this.places();
-    if (p.length === 0) return 'Lo que tienes a mano para entrenar';
+    if (p.length === 0) return 'Lo que tienes para entrenar';
     return p
       .map((v) => {
         const l = labelOf(PLACE_OPTIONS, v);

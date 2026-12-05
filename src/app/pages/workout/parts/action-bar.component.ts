@@ -20,6 +20,9 @@ export interface PrimaryAction {
         </p>
       </div>
     }
+    @if (notice(); as n) {
+      <p class="notice pz-fill-yellow" role="alert" data-testid="missing-answers">{{ n }}</p>
+    }
     <div class="actions">
       @if (showNav()) {
         <ion-button
@@ -34,9 +37,15 @@ export interface PrimaryAction {
         </ion-button>
       }
       @if (action(); as a) {
-        <ion-button color="primary" class="main" size="large" [disabled]="a.disabled" (click)="a.run()">{{
-          a.label
-        }}</ion-button>
+        <ion-button
+          color="primary"
+          class="main"
+          size="large"
+          [disabled]="a.disabled"
+          [attr.disabled]="a.disabled ? '' : null"
+          (click)="a.run()"
+          >{{ a.label }}</ion-button
+        >
       } @else {
         <span class="main hint center-text">{{ idleText() }}</span>
       }
@@ -45,7 +54,7 @@ export interface PrimaryAction {
           color="primary"
           class="nav"
           fill="outline"
-          [disabled]="locked()"
+          [disabled]="locked() || nextDisabled()"
           (click)="next.emit()"
           aria-label="Ejercicio siguiente"
         >
@@ -76,6 +85,15 @@ export interface PrimaryAction {
       display: flex;
       align-items: center;
       justify-content: center;
+    }
+    .notice {
+      max-width: 480px;
+      margin: var(--pz-space-2) auto 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      font-weight: 700;
+      text-align: center;
     }
     .save-error {
       display: flex;
@@ -131,6 +149,10 @@ export class ActionBarComponent {
   /** Cuenta regresiva en curso: la navegación se bloquea. */
   readonly locked = input(false);
   readonly idleText = input('Elige una opción');
+  /** Aviso (alert) de respuestas pendientes tras intentar guardar. */
+  readonly notice = input<string | null>(null);
+  /** Hay una pregunta sin responder: no se puede pasar al siguiente ejercicio. */
+  readonly nextDisabled = input(false);
   readonly saveError = input<{ title: string; body: string } | null>(null);
   readonly previous = output();
   readonly next = output();

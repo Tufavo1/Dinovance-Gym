@@ -19,11 +19,8 @@ export interface RirOption {
     @if (context()) {
       <h3 class="ctx">{{ context() }}</h3>
     }
-    <h2 class="big">¿Cuántas repeticiones más podías hacer?</h2>
-    <p class="hint center-text">
-      Piensa: si hubieras seguido con buena técnica, ¿cuántas más te salían? Lo ideal hoy: {{ target()[0] }} o
-      {{ target()[1] }}.
-    </p>
+    <h2 class="big">¿Cuántas más podías hacer?</h2>
+    <p class="hint center-text">Lo ideal hoy: {{ target()[0] }} o {{ target()[1] }} más.</p>
     <div class="rir-list">
       @for (o of options(); track o.rir) {
         <button class="rir" [class.ideal]="o.rir >= target()[0] && o.rir <= target()[1]" (click)="chosen.emit(o.rir)">
@@ -37,9 +34,9 @@ export interface RirOption {
         </button>
       }
     </div>
-    <app-explain>
-      Contar cuántas repeticiones más habrías podido hacer nos dice qué tan cerca del límite trabajaste. Con eso
-      ajustamos tu peso: si te sobraba mucho, sube; si no podías más, baja o se mantiene.
+    <app-explain label="¿Por qué?">
+      Piensa en cuántas repeticiones más te salían con buena técnica. Eso nos dice qué tan cerca del límite trabajaste y
+      con eso ajustamos tu peso: si te sobraba mucho, sube; si no podías más, baja o se mantiene.
     </app-explain>
   `,
   styles: `
@@ -66,14 +63,24 @@ export interface RirOption {
       gap: 2px;
       min-height: 64px;
       padding: var(--pz-space-2) var(--pz-space-4);
-      border: 2px solid var(--pz-line-strong);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
       color: var(--pz-text);
       text-align: left;
+      box-shadow: var(--pz-shadow-btn);
     }
+    /* El objetivo de hoy va en relleno pastel con tinta y borde de 2,5 px. */
     .rir.ideal {
-      border-color: var(--pz-accent);
+      --pz-text: var(--pz-ink);
+      --pz-text-2: var(--pz-ink-2);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-accent);
+      color: var(--pz-ink);
+    }
+    .rir:active {
+      transform: translate(var(--pz-press), var(--pz-press));
+      box-shadow: none;
     }
     .rir-text {
       font-family: var(--pz-font-display);

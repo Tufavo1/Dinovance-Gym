@@ -4,7 +4,7 @@
  * Una descarga planificada cae en la semana W cuando W - (last_deload_week ?? 0) >= mesocycle_weeks.
  * Prioridad: M1 (calibración) > M3 (descarga planificada) > M4 (fatiga) > M2 (acumulación).
  */
-import { formatDecimal, plural } from '../format-number';
+import { plural } from '../format-number';
 
 export type WeekPhase = 'calibracion' | 'acumulacion' | 'descarga';
 
@@ -60,22 +60,22 @@ const PRE_DELOAD_RIR_OFFSET = -1;
 export const PLANNING_RULES: Record<string, { description: string; evidence: string[] }> = {
   M1: {
     description:
-      'Calibración: las 2 primeras semanas sin historial no cambian la cantidad de series ni las repeticiones en reserva.',
+      'Calibración: las 2 primeras semanas sin historial no cambian las series ni las repeticiones en reserva.',
     evidence: ['R-04'],
   },
   M2: {
     description:
-      'Acumulación: +1 serie por grupo grande desde la segunda semana del bloque de entrenamiento si no hay fatiga; una repetición menos en reserva en la última semana antes de la semana más suave (descarga) (salvo cautela).',
+      '+1 serie por grupo grande desde la segunda semana si no hay fatiga; 1 repetición menos en reserva antes de la semana más suave (salvo cautela).',
     evidence: ['R-01'],
   },
   M3: {
     description:
-      'Semana más suave (descarga) planificada al cumplirse el bloque de entrenamiento: la mitad de series (x0,55) y 2 repeticiones más en reserva durante 1 semana.',
+      'Semana más suave planificada al cumplirse el bloque: 55 % de las series y 2 repeticiones más en reserva por 1 semana.',
     evidence: ['R-10'],
   },
   M4: {
     description:
-      'Semana más suave (descarga) reactiva con fatiga alta 2 semanas seguidas; si ya hubo una hace 2 semanas o menos, se baja 1 serie.',
+      'Semana más suave por fatiga alta 2 semanas seguidas; si hubo una hace 2 semanas o menos, se baja 1 serie.',
     evidence: ['R-10', 'R-01'],
   },
   M5: { description: 'Misma entrada, misma salida; todo plan trae regla, justificación y evidencia.', evidence: [] },
@@ -112,7 +112,7 @@ export function planWeek(input: WeekInput): WeekPlan {
       volume_delta_sets: 0,
       rir_offset: 0,
       volume_factor: 1,
-      justification: `Semana ${week}: calibración sin historial; se mantienen la cantidad de series y las repeticiones en reserva mientras se conocen tus cargas.`,
+      justification: `Semana ${week}: calibración. Las series se mantienen mientras se conocen tus cargas.`,
     });
   }
 
@@ -123,7 +123,7 @@ export function planWeek(input: WeekInput): WeekPlan {
     return deload(
       input,
       'M3',
-      `Semana ${week}: semana más suave (descarga) planificada tras ${meso} ${plural(meso, 'semana', 'semanas')} de acumulación; series x${formatDecimal(DELOAD_VOLUME_FACTOR)} y ${DELOAD_RIR_OFFSET} repeticiones más en reserva.`,
+      `Semana ${week}: más suave tras ${meso} ${plural(meso, 'semana', 'semanas')}. ${Math.round(DELOAD_VOLUME_FACTOR * 100)} % de las series, +${DELOAD_RIR_OFFSET} repeticiones en reserva.`,
     );
   }
 
@@ -134,7 +134,7 @@ export function planWeek(input: WeekInput): WeekPlan {
       return deload(
         input,
         'M4',
-        `Semana ${week}: semana más suave (descarga) reactiva por fatiga alta durante ${input.fatigue_weeks} semanas seguidas; series x${formatDecimal(DELOAD_VOLUME_FACTOR)} y ${DELOAD_RIR_OFFSET} repeticiones más en reserva.`,
+        `Semana ${week}: semana más suave por fatiga alta ${input.fatigue_weeks} semanas seguidas. ${Math.round(DELOAD_VOLUME_FACTOR * 100)} % de las series.`,
       );
     }
     return plan(
@@ -145,7 +145,7 @@ export function planWeek(input: WeekInput): WeekPlan {
         volume_delta_sets: -WEEKLY_SET_STEP,
         rir_offset: 0,
         volume_factor: 1,
-        justification: `Semana ${week}: fatiga alta ${input.fatigue_weeks} semanas, pero hubo una semana más suave (descarga) en la semana ${input.last_deload_week}; en vez de otra se baja 1 serie por grupo grande.`,
+        justification: `Semana ${week}: fatiga alta ${input.fatigue_weeks} semanas; la ${input.last_deload_week} fue más suave. Baja 1 serie por grupo grande.`,
       },
       evidenceOf('M4'),
     );
@@ -161,15 +161,15 @@ export function planWeek(input: WeekInput): WeekPlan {
   const preDeload = pos === meso - 1 && pos >= FIRST_INCREASE_POS && !input.cautious;
   const rir = preDeload ? PRE_DELOAD_RIR_OFFSET : 0;
 
-  const parts = [`Semana ${week} de acumulación`];
-  if (wantsIncrease && fatigued) parts.push('con fatiga de 1 semana la cantidad de series no sube');
+  const parts = [`Semana ${week}`];
+  if (wantsIncrease && fatigued) parts.push('con fatiga de 1 semana las series no suben');
   else if (delta > 0) parts.push(`+${delta} serie por grupo grande`);
   else parts.push('sin aumento de series todavía');
-  if (preDeload) parts.push('última semana antes de la semana más suave (descarga): una repetición menos en reserva');
+  if (preDeload) parts.push('1 repetición menos en reserva');
   return plan(input, 'acumulacion', 'M2', {
     volume_delta_sets: delta,
     rir_offset: rir,
     volume_factor: 1,
-    justification: `${parts.join('; ')}.`,
+    justification: `${parts[0]}: ${parts.slice(1).join('; ')}.`,
   });
 }

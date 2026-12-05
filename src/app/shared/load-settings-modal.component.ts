@@ -1,5 +1,15 @@
-import { Component, effect, input, output, signal } from '@angular/core';
-import { IonButton, IonContent, IonInput, IonModal, IonSelect, IonSelectOption } from '@ionic/angular';
+import { Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
+import {
+  IonButton,
+  IonContent,
+  IonHeader,
+  IonInput,
+  IonModal,
+  IonSelect,
+  IonSelectOption,
+  IonTitle,
+  IonToolbar,
+} from '@ionic/angular';
 
 import {
   DEFAULT_LOAD_SETTINGS,
@@ -10,6 +20,7 @@ import {
   type LoadSettings,
   type LoadUnit,
 } from '../core/progression/load-units';
+import { TU_SECTION, sectionOf, type SectionVars } from './section-vars';
 
 /**
  * Configuración de la carga de un ejercicio para ESTA persona: unidad (kg, lb, niveles, placas u
@@ -18,21 +29,26 @@ import {
  */
 @Component({
   selector: 'app-load-settings-modal',
-  imports: [IonModal, IonContent, IonButton, IonInput, IonSelect, IonSelectOption],
+  imports: [IonModal, IonHeader, IonToolbar, IonTitle, IonContent, IonButton, IonInput, IonSelect, IonSelectOption],
   template: `
     <ion-modal
       aria-label="Ajustes de carga"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
       [isOpen]="open()"
       (didDismiss)="closed.emit()"
       [initialBreakpoint]="0.95"
       [breakpoints]="[0, 0.95]"
     >
       <ng-template>
+        <ion-header>
+          <ion-toolbar>
+            <ion-title>Ajustar carga</ion-title>
+          </ion-toolbar>
+        </ion-header>
         <ion-content class="ion-padding">
-          <h2>Carga de {{ exerciseName() }}</h2>
-          <p class="hint">
-            Solo para ti: cada persona configura sus máquinas. Deja en blanco lo que no sepas; no se rellena solo.
-          </p>
+          <h2 class="name">{{ exerciseName() }}</h2>
+          <p class="hint">Solo para ti. Deja en blanco lo que no sepas.</p>
 
           <ion-select
             label="Unidad"
@@ -141,13 +157,23 @@ import {
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+    .name {
+      margin: 0 0 var(--pz-space-2);
+      overflow-wrap: anywhere;
+    }
     .hint {
-      font-size: 0.85rem;
-      color: var(--ion-color-medium-shade);
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
       margin: 6px 0 0;
     }
     .error {
-      color: var(--ion-color-danger);
+      margin: var(--pz-space-3) 0 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-danger-fill);
+      color: var(--pz-ink);
+      font-weight: 700;
     }
     ion-button {
       margin-top: 14px;
@@ -160,6 +186,10 @@ export class LoadSettingsModalComponent {
   readonly settings = input<LoadSettings>(DEFAULT_LOAD_SETTINGS);
   readonly saved = output<LoadSettings>();
   readonly closed = output<void>();
+
+  /** Color de la pantalla que abre los ajustes. */
+  readonly sec = signal<SectionVars>(TU_SECTION);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly unitOptions = LOAD_UNIT_OPTIONS;
   readonly kindOptions = LOAD_KIND_OPTIONS;
@@ -178,6 +208,7 @@ export class LoadSettingsModalComponent {
     // Cada vez que se abre, parte de la configuración vigente.
     effect(() => {
       if (!this.open()) return;
+      this.sec.set(sectionOf(this.host.nativeElement));
       const s = this.settings();
       const txt = (n: number | null) => (n === null ? '' : String(n).replace('.', ','));
       this.unit.set(s.unit);

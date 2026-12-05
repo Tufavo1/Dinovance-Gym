@@ -7,7 +7,7 @@ import { ExplainComponent } from './explain.component';
 
 const KIND_HELP: Record<string, string> = {
   aproximacion: 'Series ligeras para entrar en calor. No cuentan como trabajo del día.',
-  top: 'Es la serie más pesada del ejercicio: con la que más trabajas. Las siguientes serán más livianas.',
+  top: 'Tu serie más pesada. Las siguientes serán más livianas.',
   backoff: 'Bajas un poco el peso para sumar más repeticiones con buena técnica.',
   drop: 'Bajas el peso y sigues sin descansar para terminar de cansar el músculo.',
 };
@@ -26,7 +26,7 @@ const KIND_HELP: Record<string, string> = {
         <h2 class="big">{{ title() }}</h2>
       </div>
     </div>
-    <section class="goal">
+    <section class="goal pz-fill-pink pz-sticker">
       <p class="goal-line strong">Haz {{ repsText() }} repeticiones{{ withLoad() }}.</p>
       @if (showRir()) {
         <p class="goal-line">Para cuando sientas que te quedan {{ target()[0] }} o {{ target()[1] }} más.</p>
@@ -96,9 +96,10 @@ const KIND_HELP: Record<string, string> = {
       width: 84px;
       height: 63px;
       object-fit: contain;
-      background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      background: var(--pz-paper);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
+      box-shadow: var(--pz-shadow-btn);
     }
     .set-name {
       font-weight: 700;
@@ -114,11 +115,8 @@ const KIND_HELP: Record<string, string> = {
       margin-left: 0;
     }
     .goal {
-      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
-      border: 2px solid var(--pz-accent);
-      border-radius: var(--pz-radius-card);
       padding: var(--pz-space-3) var(--pz-space-4);
-      margin: var(--pz-space-3) 0;
+      margin: var(--pz-space-4) 0;
     }
     .goal-line {
       font-size: var(--pz-text-md);
@@ -130,7 +128,7 @@ const KIND_HELP: Record<string, string> = {
       font-weight: 700;
     }
     .goal-line.last {
-      color: var(--pz-text-2);
+      color: var(--pz-ink-2);
       font-size: var(--pz-text-sm);
     }
     .load-label {

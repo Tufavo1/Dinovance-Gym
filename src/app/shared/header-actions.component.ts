@@ -27,14 +27,14 @@ import { MessageService } from '../core/message.service';
     }
     .dot {
       position: absolute;
-      top: 4px;
-      right: 2px;
-      min-width: 16px;
-      height: 16px;
+      top: 2px;
+      right: 0;
+      min-width: 22px;
+      height: 22px;
       font-size: var(--pz-text-xs);
-      line-height: 16px;
+      line-height: 18px;
       padding: 0 4px;
-      border-radius: 8px;
+      text-align: center;
     }
   `,
 })

@@ -21,14 +21,19 @@ import { Component, input, output } from '@angular/core';
   `,
   styles: `
     .label {
-      font-weight: 600;
-      margin: 12px 0 6px;
+      font-weight: 700;
+      margin: var(--pz-space-3) 0 var(--pz-space-2);
     }
     .intensity {
       display: grid;
       grid-template-columns: repeat(6, 1fr);
       gap: var(--pz-space-2);
-      margin-bottom: 8px;
+      margin-bottom: var(--pz-space-2);
+    }
+    @media (max-width: 260px) {
+      .intensity {
+        grid-template-columns: repeat(auto-fill, minmax(var(--pz-target), 1fr));
+      }
     }
     .int {
       border: 2px solid var(--pz-line-strong);
@@ -36,14 +41,16 @@ import { Component, input, output } from '@angular/core';
       color: var(--pz-text);
       border-radius: var(--pz-radius-control);
       min-height: 56px;
+      min-width: var(--pz-target);
       font-family: var(--pz-font-display);
       font-size: var(--pz-text-lg);
       font-weight: 700;
     }
     .int.on {
-      border-color: var(--pz-accent);
-      background: var(--pz-accent);
-      color: var(--pz-on-accent);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-pick, var(--pz-accent));
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
     }
   `,
 })

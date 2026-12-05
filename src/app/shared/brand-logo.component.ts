@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 
-/** Cabecera de marca para acceso y registro: ícono sobre tarjeta clara + nombre. */
+/** Cabecera de marca para acceso y registro: banda del color de la sección con el sticker de la marca + nombre. */
 @Component({
   selector: 'app-brand-logo',
   template: `
@@ -10,8 +10,12 @@ import { Component, input } from '@angular/core';
       </span>
       <img class="word" src="assets/wordmark.png" alt="Dinovance" [width]="small() ? 140 : 180" />
       @if (tagline()) {
-        <p>{{ tagline() }}</p>
+        <p class="pz-tag">{{ tagline() }}</p>
       }
+      <!-- Confeti de la marca: los cinco pasteles, solo decoración. -->
+      <span class="dots" aria-hidden="true">
+        <i class="pink"></i><i class="sky"></i><i class="yellow"></i><i class="mint"></i><i class="lav"></i>
+      </span>
     </div>
   `,
   styles: `
@@ -20,38 +24,52 @@ import { Component, input } from '@angular/core';
       flex-direction: column;
       align-items: center;
       gap: 12px;
-      padding: max(env(safe-area-inset-top), 24px) 16px 56px;
+      padding: max(env(safe-area-inset-top), 24px) 16px 40px;
     }
-    /* Recuadro de papel con línea en claro y de pizarra en oscuro (colores de la paleta). */
+    /* La marca ya es un sticker (recuadro crema con borde y sombra de tinta): se ve igual en claro y oscuro,
+       sin invertir colores. */
     .tile {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-sizing: border-box;
-      padding: 10px;
-      border-radius: 24px;
-      background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      display: block;
     }
     .tile img {
+      display: block;
       width: 100%;
       height: 100%;
       object-fit: contain;
-    }
-    /* La marca es de trazo oscuro: sobre pizarra se aclara conservando el tono. */
-    @media (prefers-color-scheme: dark) {
-      .tile img {
-        filter: invert(1) hue-rotate(180deg);
-      }
     }
     .word {
       height: auto;
     }
     p {
       margin: 0;
-      font-size: var(--pz-text-sm);
-      color: var(--pz-chalk-2);
+      max-width: 100%;
       text-align: center;
+    }
+    .dots {
+      display: flex;
+      gap: var(--pz-space-2);
+    }
+    .dots i {
+      width: 16px;
+      height: 16px;
+      box-sizing: border-box;
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: 50%;
+    }
+    .dots .pink {
+      background: var(--pz-pink);
+    }
+    .dots .sky {
+      background: var(--pz-sky);
+    }
+    .dots .yellow {
+      background: var(--pz-yellow);
+    }
+    .dots .mint {
+      background: var(--pz-mint);
+    }
+    .dots .lav {
+      background: var(--pz-lav);
     }
   `,
 })

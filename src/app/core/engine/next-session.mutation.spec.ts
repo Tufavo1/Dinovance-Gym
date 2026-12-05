@@ -145,10 +145,10 @@ describe('applyDecisions', () => {
     expect(e1.rule).toBe('E1');
     expect(e1.data_used).toMatchObject({ days_since_last_session: 20, threshold_days: 14 });
     expect(e1.change).toEqual({ load: 40 });
-    expect(e1.justification).toContain('pausa de 20 días');
-    expect(e1.justification).toContain('se retoma con 40');
+    expect(e1.justification).toContain('Pausa de 20 días');
+    expect(e1.justification).toContain('retoma con 40');
     expect(apply([], {}, { days_since_last_session: 20 }, { load: null }).applied.at(-1)!.justification).toContain(
-      'se retoma con la carga anterior',
+      'retoma con la carga anterior',
     );
     expect(apply([], {}, { days_since_last_session: 13 }).applied).toHaveLength(0);
   });

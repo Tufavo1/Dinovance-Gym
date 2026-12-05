@@ -74,11 +74,11 @@ let nextId = 0;
     }
     .cards {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--pz-space-2);
     }
     .cards.two {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     @media (max-width: 260px) {
       .cards.two {
@@ -98,12 +98,18 @@ let nextId = 0;
       color: var(--pz-text);
       cursor: pointer;
     }
+    /* Elegida: relleno pastel con tinta encima y borde de tinta de 2,5 px (el padding cede 0,5 px: no salta). */
     .card.on {
-      border-color: var(--pz-accent);
-      background: color-mix(in srgb, var(--pz-accent) 12%, var(--pz-surface));
+      --pz-text: var(--pz-ink);
+      --pz-text-2: var(--pz-ink-2);
+      padding: calc(var(--pz-space-2) - 0.5px) calc(var(--pz-space-3) - 0.5px);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-accent);
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
     }
     .card:has(input:focus-visible) {
-      outline: 3px solid var(--pz-accent);
+      outline: 3px solid var(--pz-accent-text);
       outline-offset: 2px;
     }
     input {
@@ -130,16 +136,16 @@ let nextId = 0;
       border-radius: 50%;
     }
     .on .mark {
-      border-color: var(--pz-accent);
-      background: var(--pz-accent);
+      border-color: var(--pz-ink);
+      background: var(--pz-paper);
     }
     .on .mark::after {
       content: '';
       width: 10px;
       height: 6px;
       margin-top: -2px;
-      border-left: 3px solid var(--pz-on-accent);
-      border-bottom: 3px solid var(--pz-on-accent);
+      border-left: 3px solid var(--pz-ink);
+      border-bottom: 3px solid var(--pz-ink);
       transform: rotate(-45deg);
     }
     .on .mark.round::after {
@@ -148,7 +154,7 @@ let nextId = 0;
       margin: 0;
       border: 0;
       border-radius: 50%;
-      background: var(--pz-on-accent);
+      background: var(--pz-ink);
       transform: none;
     }
     .txt {
@@ -157,10 +163,12 @@ let nextId = 0;
       min-width: 0;
     }
     .t {
+      overflow-wrap: anywhere;
       font-size: var(--pz-text-md);
       line-height: 1.25;
     }
     .h {
+      overflow-wrap: anywhere;
       margin-top: 2px;
       color: var(--pz-text-2);
       font-size: var(--pz-text-sm);

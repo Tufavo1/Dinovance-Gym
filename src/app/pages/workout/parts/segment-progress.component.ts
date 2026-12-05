@@ -19,15 +19,17 @@ import { Component, computed, input } from '@angular/core';
     }
     .seg {
       flex: 1;
-      height: 8px;
-      border-radius: 4px;
-      background: var(--pz-line);
+      height: 12px;
+      box-sizing: border-box;
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-paper);
     }
     .seg.done {
       background: var(--pz-accent);
     }
     .seg.now {
-      background: var(--pz-text);
+      background: var(--pz-yellow);
     }
   `,
 })

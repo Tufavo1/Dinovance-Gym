@@ -15,16 +15,16 @@ export interface DoneTime {
   selector: 'app-done-stats',
   template: `
     <div class="stats">
-      <div>
+      <div class="pz-fill-sky pz-sticker">
         <strong>{{ minutes() }} min</strong>
         <span>de entrenamiento</span>
       </div>
-      <div>
+      <div class="pz-fill-mint pz-sticker">
         <strong>{{ effectiveSets() }}</strong>
         <span>{{ effectiveSets() === 1 ? 'serie efectiva' : 'series efectivas' }}</span>
         <small>Hechas cerca de tu límite (te quedaban 3 o menos). Son las que más te hacen progresar.</small>
       </div>
-      <div>
+      <div class="pz-fill-yellow pz-sticker">
         <strong>{{ tonnage() }} kg</strong>
         <span>movidos</span>
         <small
@@ -35,7 +35,7 @@ export interface DoneTime {
         </small>
       </div>
       @if (effort(); as r) {
-        <div>
+        <div class="pz-fill-lav pz-sticker">
           <strong>{{ r }}/10</strong>
           <span>esfuerzo: {{ effortText().toLowerCase() }}</span>
           <small>Cómo sentiste el día completo.</small>
@@ -68,9 +68,6 @@ export interface DoneTime {
       margin: var(--pz-space-4) 0;
     }
     .stats div {
-      background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
-      border-radius: var(--pz-radius-card);
       padding: var(--pz-space-3);
       text-align: center;
       display: flex;
@@ -84,7 +81,7 @@ export interface DoneTime {
       display: block;
       margin-top: var(--pz-space-2);
       font-size: var(--pz-text-xs);
-      color: var(--pz-text-2);
+      color: var(--pz-ink-2);
       line-height: 1.3;
     }
     .block-title {
@@ -104,7 +101,8 @@ export interface DoneTime {
       padding: var(--pz-space-3);
       border-radius: var(--pz-radius-control);
       background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      box-shadow: var(--pz-shadow-btn);
     }
     .time-row small {
       display: block;

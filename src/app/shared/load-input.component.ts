@@ -122,12 +122,17 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
       box-sizing: border-box;
       align-items: center;
       padding: var(--pz-space-1) var(--pz-space-3);
-      border: 2px solid var(--pz-line-strong);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
       background: var(--pz-surface);
+      box-shadow: var(--pz-shadow-btn);
     }
+    /* En edición: relleno amarillo con tinta y borde de tinta de 2,5 px (más el anillo de foco). */
     .field:focus-within {
-      border-color: var(--pz-accent);
+      --pz-text: var(--pz-ink);
+      --pz-text-2: var(--pz-ink-2);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-yellow);
       outline: 3px solid var(--pz-accent-text);
       outline-offset: 2px;
     }

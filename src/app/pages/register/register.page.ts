@@ -83,178 +83,182 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
     <ion-content>
       <app-brand-logo [small]="true"></app-brand-logo>
       <form class="page sheet" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <h2>Tus datos</h2>
+        <section class="grp pz-sticker" aria-labelledby="reg-h-a">
+          <h2 class="a" id="reg-h-a">Tus datos</h2>
 
-        <div class="pz-field">
-          <label class="pz-label" for="reg-fullName">Nombre completo</label>
-          <input
-            id="reg-fullName"
-            class="pz-input"
-            type="text"
-            autocomplete="name"
-            formControlName="fullName"
-            [attr.aria-invalid]="bad('fullName') ? 'true' : null"
-            [attr.aria-describedby]="bad('fullName') ? 'reg-fullName-error' : null"
-          />
-          @if (bad('fullName')) {
-            <p class="field-error" id="reg-fullName-error" role="alert">{{ msg('fullName') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-phone">Teléfono <small>(ej: +56912345678)</small></label>
-          <input
-            id="reg-phone"
-            class="pz-input"
-            type="tel"
-            inputmode="tel"
-            autocomplete="tel"
-            formControlName="phone"
-            [attr.aria-invalid]="bad('phone') ? 'true' : null"
-            [attr.aria-describedby]="bad('phone') ? 'reg-phone-error' : null"
-          />
-          @if (bad('phone')) {
-            <p class="field-error" id="reg-phone-error" role="alert">{{ msg('phone') }}</p>
-          }
-        </div>
-        <app-choice-cards
-          legend="Género"
-          [options]="genders"
-          [value]="form.controls.gender.value ?? ''"
-          [columns]="2"
-          [error]="bad('gender') ? msg('gender') : ''"
-          errorId="reg-gender-error"
-          (choose)="pickGender($event.value)"
-        />
-
-        <div class="pz-field">
-          <label class="pz-label" for="reg-birthDate">Fecha de nacimiento</label>
-          <input
-            id="reg-birthDate"
-            class="pz-input"
-            type="date"
-            [max]="today"
-            formControlName="birthDate"
-            [attr.aria-invalid]="bad('birthDate') ? 'true' : null"
-            [attr.aria-describedby]="bad('birthDate') ? 'reg-birthDate-error' : null"
-          />
-          @if (bad('birthDate')) {
-            <p class="field-error" id="reg-birthDate-error" role="alert">{{ msg('birthDate') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-weightKg">Peso (kg)</label>
-          <input
-            id="reg-weightKg"
-            class="pz-input"
-            type="number"
-            inputmode="decimal"
-            formControlName="weightKg"
-            [attr.aria-invalid]="bad('weightKg') ? 'true' : null"
-            [attr.aria-describedby]="bad('weightKg') ? 'reg-weightKg-error' : null"
-          />
-          @if (bad('weightKg')) {
-            <p class="field-error" id="reg-weightKg-error" role="alert">{{ msg('weightKg') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-heightCm">Altura (cm)</label>
-          <input
-            id="reg-heightCm"
-            class="pz-input"
-            type="number"
-            inputmode="decimal"
-            formControlName="heightCm"
-            [attr.aria-invalid]="bad('heightCm') ? 'true' : null"
-            [attr.aria-describedby]="bad('heightCm') ? 'reg-heightCm-error' : null"
-          />
-          @if (bad('heightCm')) {
-            <p class="field-error" id="reg-heightCm-error" role="alert">{{ msg('heightCm') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-country">País</label>
-          <select
-            id="reg-country"
-            class="pz-input"
-            formControlName="country"
-            [attr.aria-invalid]="bad('country') ? 'true' : null"
-            [attr.aria-describedby]="bad('country') ? 'reg-country-error' : null"
-          >
-            @for (c of countries; track c) {
-              <option [value]="c">{{ c }}</option>
-            }
-          </select>
-          @if (bad('country')) {
-            <p class="field-error" id="reg-country-error" role="alert">{{ msg('country') }}</p>
-          }
-        </div>
-
-        <h2>Tu cuenta</h2>
-
-        <div class="pz-field">
-          <label class="pz-label" for="reg-email">Correo</label>
-          <input
-            id="reg-email"
-            class="pz-input"
-            type="email"
-            inputmode="email"
-            autocomplete="email"
-            formControlName="email"
-            [attr.aria-invalid]="bad('email') ? 'true' : null"
-            [attr.aria-describedby]="bad('email') ? 'reg-email-error' : null"
-          />
-          @if (bad('email')) {
-            <p class="field-error" id="reg-email-error" role="alert">{{ msg('email') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-password"
-            >Contraseña <small>(mínimo 8 caracteres, con letras y números)</small></label
-          >
-          <div class="pz-pass">
+          <div class="pz-field">
+            <label class="pz-label" for="reg-fullName">Nombre completo</label>
             <input
-              id="reg-password"
+              id="reg-fullName"
               class="pz-input"
-              [type]="showPassword() ? 'text' : 'password'"
-              autocomplete="new-password"
-              formControlName="password"
-              [attr.aria-invalid]="bad('password') ? 'true' : null"
-              [attr.aria-describedby]="bad('password') ? 'reg-password-error' : null"
+              type="text"
+              autocomplete="name"
+              formControlName="fullName"
+              [attr.aria-invalid]="bad('fullName') ? 'true' : null"
+              [attr.aria-describedby]="bad('fullName') ? 'reg-fullName-error' : null"
             />
-            @if (true) {
-              <button
-                type="button"
-                aria-label="Mostrar contraseñas"
-                [attr.aria-pressed]="showPassword()"
-                (click)="showPassword.set(!showPassword())"
-              >
-                <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
-              </button>
+            @if (bad('fullName')) {
+              <p class="field-error" id="reg-fullName-error" role="alert">{{ msg('fullName') }}</p>
             }
           </div>
-          @if (bad('password')) {
-            <p class="field-error" id="reg-password-error" role="alert">{{ msg('password') }}</p>
-          }
-        </div>
-        <div class="pz-field">
-          <label class="pz-label" for="reg-password2">Repite la contraseña</label>
-          <div class="pz-pass">
+          <div class="pz-field">
+            <label class="pz-label" for="reg-phone">Teléfono <small>(ej: +56912345678)</small></label>
             <input
-              id="reg-password2"
+              id="reg-phone"
               class="pz-input"
-              [type]="showPassword() ? 'text' : 'password'"
-              autocomplete="new-password"
-              formControlName="password2"
-              [attr.aria-invalid]="bad('password2') || mismatch() ? 'true' : null"
-              [attr.aria-describedby]="bad('password2') || mismatch() ? 'reg-password2-error' : null"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              formControlName="phone"
+              [attr.aria-invalid]="bad('phone') ? 'true' : null"
+              [attr.aria-describedby]="bad('phone') ? 'reg-phone-error' : null"
             />
+            @if (bad('phone')) {
+              <p class="field-error" id="reg-phone-error" role="alert">{{ msg('phone') }}</p>
+            }
           </div>
-          @if (bad('password2') || mismatch()) {
-            <p class="field-error" id="reg-password2-error" role="alert">
-              {{ mismatch() ? 'Las contraseñas no coinciden' : msg('password2') }}
-            </p>
-          }
-        </div>
+          <app-choice-cards
+            legend="Género"
+            [options]="genders"
+            [value]="form.controls.gender.value ?? ''"
+            [columns]="2"
+            [error]="bad('gender') ? msg('gender') : ''"
+            errorId="reg-gender-error"
+            (choose)="pickGender($event.value)"
+          />
+
+          <div class="pz-field">
+            <label class="pz-label" for="reg-birthDate">Fecha de nacimiento</label>
+            <input
+              id="reg-birthDate"
+              class="pz-input"
+              type="date"
+              [max]="today"
+              formControlName="birthDate"
+              [attr.aria-invalid]="bad('birthDate') ? 'true' : null"
+              [attr.aria-describedby]="bad('birthDate') ? 'reg-birthDate-error' : null"
+            />
+            @if (bad('birthDate')) {
+              <p class="field-error" id="reg-birthDate-error" role="alert">{{ msg('birthDate') }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="reg-weightKg">Peso (kg)</label>
+            <input
+              id="reg-weightKg"
+              class="pz-input"
+              type="number"
+              inputmode="decimal"
+              formControlName="weightKg"
+              [attr.aria-invalid]="bad('weightKg') ? 'true' : null"
+              [attr.aria-describedby]="bad('weightKg') ? 'reg-weightKg-error' : null"
+            />
+            @if (bad('weightKg')) {
+              <p class="field-error" id="reg-weightKg-error" role="alert">{{ msg('weightKg') }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="reg-heightCm">Altura (cm)</label>
+            <input
+              id="reg-heightCm"
+              class="pz-input"
+              type="number"
+              inputmode="decimal"
+              formControlName="heightCm"
+              [attr.aria-invalid]="bad('heightCm') ? 'true' : null"
+              [attr.aria-describedby]="bad('heightCm') ? 'reg-heightCm-error' : null"
+            />
+            @if (bad('heightCm')) {
+              <p class="field-error" id="reg-heightCm-error" role="alert">{{ msg('heightCm') }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="reg-country">País</label>
+            <select
+              id="reg-country"
+              class="pz-input"
+              formControlName="country"
+              [attr.aria-invalid]="bad('country') ? 'true' : null"
+              [attr.aria-describedby]="bad('country') ? 'reg-country-error' : null"
+            >
+              @for (c of countries; track c) {
+                <option [value]="c">{{ c }}</option>
+              }
+            </select>
+            @if (bad('country')) {
+              <p class="field-error" id="reg-country-error" role="alert">{{ msg('country') }}</p>
+            }
+          </div>
+        </section>
+
+        <section class="grp pz-sticker" aria-labelledby="reg-h-b">
+          <h2 class="b" id="reg-h-b">Tu cuenta</h2>
+
+          <div class="pz-field">
+            <label class="pz-label" for="reg-email">Correo</label>
+            <input
+              id="reg-email"
+              class="pz-input"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              formControlName="email"
+              [attr.aria-invalid]="bad('email') ? 'true' : null"
+              [attr.aria-describedby]="bad('email') ? 'reg-email-error' : null"
+            />
+            @if (bad('email')) {
+              <p class="field-error" id="reg-email-error" role="alert">{{ msg('email') }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="reg-password"
+              >Contraseña <small>(mínimo 8 caracteres, con letras y números)</small></label
+            >
+            <div class="pz-pass">
+              <input
+                id="reg-password"
+                class="pz-input"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="new-password"
+                formControlName="password"
+                [attr.aria-invalid]="bad('password') ? 'true' : null"
+                [attr.aria-describedby]="bad('password') ? 'reg-password-error' : null"
+              />
+              @if (true) {
+                <button
+                  type="button"
+                  aria-label="Mostrar contraseñas"
+                  [attr.aria-pressed]="showPassword()"
+                  (click)="showPassword.set(!showPassword())"
+                >
+                  <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
+                </button>
+              }
+            </div>
+            @if (bad('password')) {
+              <p class="field-error" id="reg-password-error" role="alert">{{ msg('password') }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="reg-password2">Repite la contraseña</label>
+            <div class="pz-pass">
+              <input
+                id="reg-password2"
+                class="pz-input"
+                [type]="showPassword() ? 'text' : 'password'"
+                autocomplete="new-password"
+                formControlName="password2"
+                [attr.aria-invalid]="bad('password2') || mismatch() ? 'true' : null"
+                [attr.aria-describedby]="bad('password2') || mismatch() ? 'reg-password2-error' : null"
+              />
+            </div>
+            @if (bad('password2') || mismatch()) {
+              <p class="field-error" id="reg-password2-error" role="alert">
+                {{ mismatch() ? 'Las contraseñas no coinciden' : msg('password2') }}
+              </p>
+            }
+          </div>
+        </section>
         <ion-button type="submit" expand="block" size="large" [disabled]="busy()" [attr.aria-busy]="busy()">
           {{ busy() ? 'Creando cuenta...' : 'Crear cuenta' }}
         </ion-button>
@@ -265,6 +269,23 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
         <ion-button fill="clear" expand="block" routerLink="/login"> ¿Ya tienes cuenta? Inicia sesión </ion-button>
       </form>
     </ion-content>
+  `,
+  styles: `
+    .grp {
+      margin: 0 0 var(--pz-space-5);
+      padding: var(--pz-space-2) var(--pz-space-4) var(--pz-space-2);
+      background: var(--pz-surface);
+    }
+    .grp h2:first-child {
+      margin-top: var(--pz-space-3);
+    }
+    /* Cada bloque del formulario lleva su pastel en la pastilla del título. */
+    h2.a::after {
+      background: var(--pz-sky);
+    }
+    h2.b::after {
+      background: var(--pz-mint);
+    }
   `,
 })
 export class RegisterPage implements OnDestroy {

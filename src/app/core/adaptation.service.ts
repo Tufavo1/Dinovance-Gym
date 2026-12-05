@@ -19,7 +19,7 @@ import { DEFAULT_MESOCYCLE_WEEKS, weekIndexOf, weekState } from './planning/week
 import { planWeek } from './planning/mesocycle';
 import { ProfileService } from './profile.service';
 import { ProgressionService } from './progression.service';
-import { DEFAULT_LOAD_SETTINGS, incrementFor, type LoadUnit } from './progression/load-units';
+import { DEFAULT_LOAD_SETTINGS, incrementFor, massUnitLabel, type LoadUnit } from './progression/load-units';
 import { buildAthleteProfile } from './routine/athlete-profile';
 import { RoutineService, ageFrom, type StoredExercise } from './routine.service';
 import { SupabaseService } from './supabase.service';
@@ -141,6 +141,7 @@ export class AdaptationService {
           increment: inc?.step ?? 0,
           exercise_areas: areas,
           load_direction: settings.get(e.exercise_id)?.kind === 'asistido' ? 'asistido' : 'normal',
+          unit_label: massUnitLabel((settings.get(e.exercise_id) ?? DEFAULT_LOAD_SETTINGS).unit),
         },
         today: now,
         last_session_date: history.length ? history[history.length - 1]!.date : null,
@@ -229,6 +230,7 @@ export class AdaptationService {
           level: profile.level,
           exercise_areas: areas,
           load_direction: settings.get(e.exercise_id)?.kind === 'asistido' ? 'asistido' : 'normal',
+          unit_label: massUnitLabel((settings.get(e.exercise_id) ?? DEFAULT_LOAD_SETTINGS).unit),
         })) {
           decisions.push({ ...d, exercise_id: e.exercise_id });
         }

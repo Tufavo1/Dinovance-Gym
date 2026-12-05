@@ -31,6 +31,8 @@ export interface ApplyCtx {
   /** Nivel declarado: 0 principiante, 1 intermedio, 2 avanzado. */
   level: 0 | 1 | 2;
   days_since_last_session?: number;
+  /** Unidad que se escribe tras un peso ("kg", "lb"); "" si no es de masa. Por defecto "kg". */
+  unit_label?: string;
 }
 
 export interface ApplyResult {
@@ -61,20 +63,21 @@ export const ENGINE_RULES: Record<string, { description: string; evidence: strin
     evidence: ['R-06'],
   },
   E2: {
-    description:
-      'Semana más suave (descarga): series = máx(1, base x factor), más repeticiones en reserva y sin subir la carga. Si se bajan las repeticiones en reserva, el piso es 2 con cautela, 1 en principiantes y 0 en el resto.',
+    description: 'Semana más suave: menos series, más repeticiones en reserva y la carga no sube.',
     evidence: ['R-10', 'R-04'],
   },
   E3: {
     description:
-      'Cantidad de series por semana: +delta serie al primer compuesto de cada grupo grande; -1 al último compuesto (mínimo 2). Los aislamientos no reciben el incremento.',
+      'Cantidad de series: +1 al primer ejercicio compuesto de cada grupo grande y -1 al último (mínimo 2). Los aislamientos no suben.',
     evidence: ['R-01'],
   },
 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-function returnDecision(state: ExerciseState, days: number): Decision {
+function returnDecision(state: ExerciseState, days: number, unitLabel = 'kg'): Decision {
+  const load =
+    state.load === null ? 'la carga anterior' : unitLabel ? `${state.load} ${unitLabel}` : String(state.load);
   return {
     kind: 'mantener',
     rule: 'E1',
@@ -87,7 +90,7 @@ function returnDecision(state: ExerciseState, days: number): Decision {
     },
     previous: { load: state.load },
     change: { load: state.load },
-    justification: `Regreso tras una pausa de ${days} ${plural(days, 'día', 'días')} sin este ejercicio: no se sube la carga; se retoma con ${state.load ?? 'la carga anterior'} y se reevalúa.`,
+    justification: `Pausa de ${days} ${plural(days, 'día', 'días')}: no subas la carga; retoma con ${load}.`,
   };
 }
 
@@ -166,7 +169,7 @@ export function applyDecisions(
     }
     applied.push(d);
   }
-  if (returning) applied.push(returnDecision(state, ctx.days_since_last_session as number));
+  if (returning) applied.push(returnDecision(state, ctx.days_since_last_session as number, ctx.unit_label));
 
   const sets = deload ? Math.max(MIN_DELOAD_SETS, Math.round(baseSets * week.volume_factor)) : baseSets;
   return {

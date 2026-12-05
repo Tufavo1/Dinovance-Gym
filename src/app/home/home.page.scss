@@ -1,120 +1,26 @@
+/* Hoy: un solo hero sticker rosa con EMPEZAR muy visible, y debajo las métricas, cada una en su pastel. */
 ion-card {
   margin-left: 0;
-  margin-right: 0;
+  margin-right: var(--pz-space-1);
 }
 
+/* La marca ya es un sticker (recuadro crema con borde y sombra): se ve igual en claro y oscuro. */
 .mark {
   margin-left: var(--pz-space-3);
 }
 
-/* Marca de trazo oscuro: sobre pizarra se aclara conservando el tono. */
-@media (prefers-color-scheme: dark) {
-  .mark {
-    filter: invert(1) hue-rotate(180deg);
-  }
+.greet .hint {
+  margin: var(--pz-space-1) 0 0;
 }
 
-/* Compacta para que EMPEZAR quede a la vista sin desplazarse. */
-.hero {
-  padding-top: var(--pz-space-3);
-  padding-bottom: var(--pz-space-4);
+.greet h1 {
+  margin: 0 0 var(--pz-space-2);
+  font-size: var(--pz-display-4);
+  line-height: 0.95;
+  overflow-wrap: anywhere;
 }
 
-/* Tira de la semana: siete días en pizarra, el de hoy resaltado en tiza. */
-.hero .week {
-  margin-top: var(--pz-space-2);
-}
-
-.days {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: var(--pz-space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--pz-space-1);
-  padding: var(--pz-space-1) 0;
-  border-radius: var(--pz-radius-control);
-  border: 2px solid transparent;
-  color: var(--pz-chalk-2);
-}
-
-.day.today {
-  border-color: var(--pz-board-accent);
-  color: var(--pz-chalk);
-}
-
-.day .letter {
-  font-family: var(--pz-font-display);
-  font-size: var(--pz-display-1);
-  font-weight: 700;
-  line-height: 1;
-}
-
-.mark-slot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  font-size: 1.1rem;
-  color: var(--pz-board-accent);
-}
-
-.dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.hero .count {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--pz-space-3);
-  margin: var(--pz-space-2) 0 0;
-  font-size: var(--pz-text-md);
-}
-
-.hero .count strong {
-  font-family: var(--pz-font-display);
-  font-size: var(--pz-display-1);
-  line-height: 1;
-}
-
-.ticks {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pz-space-2);
-  color: var(--pz-board-accent);
-}
-
-.ticks .tick {
-  font-size: 1.4rem;
-}
-
-.hero .hint {
-  margin: var(--pz-space-2) 0 0;
-}
-
-.hero h1 {
-  font-size: var(--pz-display-1);
-  margin: 0;
-}
-
-/* Acción principal del día: tarjeta con borde de tinta y cinta "Hoy". */
-.cta {
-  border: 2px solid var(--pz-text);
-  box-shadow: none;
-}
-
+/* Hero: tarjeta rosa con tinta encima */
 .cta ion-card-header {
   display: flex;
   flex-direction: column;
@@ -124,16 +30,31 @@ ion-card {
 
 .cta ion-card-title {
   font-size: var(--pz-display-2);
-  line-height: 1.05;
+  line-height: 1;
+  overflow-wrap: anywhere;
 }
 
 .cta .detail {
   margin: 0;
   color: var(--pz-text-2);
+  font-weight: 700;
 }
 
 .cta ion-card-content {
   padding-bottom: var(--pz-space-2);
+}
+
+/* EMPEZAR: amarillo sobre el rosa, grande y con borde y sombra de tinta. */
+.go {
+  --background: var(--pz-yellow);
+  --color: var(--pz-ink);
+  min-height: 64px;
+  font-size: 1.6rem;
+  letter-spacing: 0.08em;
+}
+
+.go::part(native) {
+  min-height: 64px;
 }
 
 .preview {
@@ -147,7 +68,7 @@ ion-card {
   justify-content: space-between;
   gap: var(--pz-space-3);
   padding: var(--pz-space-2) 0;
-  border-bottom: 1px solid var(--pz-line);
+  border-bottom: var(--pz-border-control) dashed var(--pz-line);
 }
 
 .preview .sets {
@@ -162,9 +83,16 @@ ion-card {
 
 .cta ion-button.full {
   margin-bottom: 0;
+  --color: var(--pz-ink);
 }
 
-/* Sin rutina: estado vacío con ilustración de pizarra. */
+.cta ion-button.full::part(native) {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+/* Sin rutina: estado vacío con ilustración de sticker. */
 .empty ion-card-content {
   display: flex;
   flex-direction: column;
@@ -183,26 +111,28 @@ ion-card {
 }
 
 .art .board {
-  fill: var(--pz-board);
+  fill: var(--pz-yellow);
+  stroke: var(--pz-ink);
+  stroke-width: 3;
 }
 
 .art .ledge {
-  fill: var(--pz-line-strong);
+  fill: var(--pz-ink);
 }
 
 .art .chalk {
   fill: none;
-  stroke: var(--pz-chalk-2);
+  stroke: var(--pz-ink);
   stroke-width: 3;
   stroke-linecap: round;
 }
 
 .art .plate {
-  fill: var(--pz-board-accent);
+  fill: var(--pz-ink);
 }
 
 .art .bar {
-  fill: var(--pz-chalk);
+  fill: var(--pz-ink);
 }
 
 .empty-title {
@@ -220,51 +150,188 @@ ion-card {
   margin: var(--pz-space-4) 0;
 }
 
-.plan {
-  margin: var(--pz-space-4) 0 var(--pz-space-1);
-  text-align: center;
+/* Métrica de la semana (menta): siete días y las marcas de lo hecho. */
+.week ion-card-content {
+  padding-bottom: var(--pz-space-4);
+}
+
+.week-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pz-space-2);
+  margin-bottom: var(--pz-space-3);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--pz-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pz-space-1);
+  padding: var(--pz-space-1) 0;
+  border-radius: var(--pz-radius-control);
+  border: var(--pz-border-control) solid transparent;
+  color: var(--pz-ink-2);
+}
+
+/* Hoy: sticker amarillo con borde de tinta (no depende solo del color) */
+.day.today {
+  background: var(--pz-yellow);
+  border-color: var(--pz-ink);
+  color: var(--pz-ink);
+}
+
+.day .letter {
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-1);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  font-size: 1.1rem;
+  color: var(--pz-ink);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.week .count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--pz-space-3);
+  margin: var(--pz-space-3) 0 0;
+  font-size: var(--pz-text-md);
+}
+
+.week .count strong {
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-2);
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.ticks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pz-space-2);
+  color: var(--pz-ink);
+}
+
+.ticks .tick {
+  font-size: 1.4rem;
+}
+
+.week .msg {
+  margin: var(--pz-space-3) 0 0;
+  font-size: var(--pz-text-sm);
   color: var(--pz-text-2);
 }
 
-.plan strong {
-  color: var(--pz-text);
+/* Métricas del plan: objetivo (celeste) y frecuencia (lavanda). */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  column-gap: var(--pz-space-3);
 }
 
-/* Avisos de envío: discretos, con el mismo lenguaje de tarjeta y texto del sistema. */
+.metric {
+  margin-right: var(--pz-space-1);
+}
+
+.metric ion-card-content {
+  padding: var(--pz-space-3) var(--pz-space-4);
+}
+
+.metric .label {
+  margin: 0;
+  font-size: var(--pz-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pz-text-2);
+}
+
+.metric .value {
+  margin: var(--pz-space-1) 0 0;
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-1);
+  font-weight: 700;
+  line-height: 1.05;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+/* Avisos de envío: stickers amarillo (en espera) y rojo suave (no se pudo guardar), siempre con icono y texto. */
 .notice {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  margin: 12px 0;
+  margin: 12px var(--pz-space-1) 16px 0;
   padding: 12px 14px;
-  border-radius: var(--pz-radius-card);
-  border: 1px solid var(--pz-line);
-  background: var(--pz-surface);
-  color: var(--pz-text);
   font-size: var(--pz-text-sm);
   line-height: 1.4;
 }
 
 .notice ion-icon {
   flex: none;
-  font-size: 1.3rem;
+  font-size: 1.5rem;
   margin-top: 1px;
-  color: var(--pz-text-2);
 }
 
 .notice p {
   margin: 0;
 }
 
-.notice.warn {
-  background: color-mix(in srgb, var(--pz-warn) 14%, var(--pz-surface));
-  border-color: var(--pz-warn);
-}
-
-.notice.warn ion-icon {
-  color: var(--pz-warn);
-}
-
 .notice ion-button {
   margin: 10px 0 0;
+}
+
+/* Sobre el pastel de peligro el contorno va en tinta (el rojo "deep" no contrasta sobre un rojo suave). */
+.notice ion-button[fill='outline'][color='danger'] {
+  --color: var(--pz-ink);
+  --border-color: var(--pz-ink);
+}
+
+.notice ion-button[fill='outline'][color='danger']::part(native) {
+  color: var(--pz-ink);
+  border-color: var(--pz-ink);
+}
+
+/* Zoom al 200 % (≈196 px de ancho): EMPEZAR no se recorta y las filas de la vista previa se apilan. */
+@media (max-width: 260px) {
+  .go {
+    --padding-start: var(--pz-space-2);
+    --padding-end: var(--pz-space-2);
+    font-size: var(--pz-text-lg);
+    letter-spacing: 0.04em;
+  }
+
+  .go ion-icon {
+    display: none;
+  }
+
+  .preview li {
+    flex-direction: column;
+    gap: 0;
+  }
 }

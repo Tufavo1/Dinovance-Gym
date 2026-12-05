@@ -16,7 +16,7 @@ import {
   type ViewWillEnter,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { alertCircleOutline, checkmark, cloudUploadOutline } from 'ionicons/icons';
+import { alertCircleOutline, checkmark, cloudUploadOutline, play } from 'ionicons/icons';
 
 import { ExerciseService } from '../core/exercise.service';
 import { ProfileService } from '../core/profile.service';
@@ -78,7 +78,7 @@ export class HomePage implements ViewWillEnter {
   readonly discarding = signal(false);
 
   constructor() {
-    addIcons({ cloudUploadOutline, alertCircleOutline, checkmark });
+    addIcons({ cloudUploadOutline, alertCircleOutline, checkmark, play });
   }
 
   readonly pendingText = computed(() => {
