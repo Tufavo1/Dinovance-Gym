@@ -16,10 +16,13 @@ import {
   IonContent,
   IonFooter,
   IonHeader,
+  IonIcon,
   IonTitle,
   IonToolbar,
   ToastController,
 } from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import { alertCircleOutline, shieldCheckmarkOutline } from 'ionicons/icons';
 
 import { GEAR_GROUPS, PLACE_PRESETS } from '../../core/equipment';
 import { sanitizeFrequency, sanitizeMarks } from '../../core/training/benchmarks';
@@ -63,27 +66,39 @@ type StepErrors = Partial<
 
 const TOTAL_STEPS = 8;
 
+/** Un color por paso del cuestionario (el de cada pantalla pinta su cabecera, su progreso y lo elegido). */
+const STEP_COLORS: readonly ('pink' | 'sky' | 'mint' | 'yellow' | 'lav')[] = [
+  'pink',
+  'sky',
+  'mint',
+  'yellow',
+  'lav',
+  'sky',
+  'pink',
+  'mint',
+];
+
 /** Pantallas del cuestionario: título y, en llano, para qué se pregunta. */
 const STEPS: readonly { title: string; why: string }[] = [
   {
     title: 'Sobre ti',
-    why: 'Tu actividad diaria, tu sueño y tu estrés cambian cuánto puedes entrenar y cuánto necesitas descansar. Con eso ajustamos el esfuerzo de tu rutina.',
+    why: 'Tu actividad, sueño y estrés cambian cuánto puedes entrenar. Con eso ajustamos el esfuerzo.',
   },
   {
     title: 'Tu objetivo',
-    why: 'El objetivo decide cuántas series y repeticiones haces, cuánto descansas y qué ejercicios van primero.',
+    why: 'Tu objetivo decide series, repeticiones, descansos y qué ejercicios van primero.',
   },
   {
     title: 'Tu experiencia',
-    why: 'Si partes con demasiado peso te puedes lesionar y, con muy poco, no avanzas. Tu experiencia y tus marcas nos dicen con qué carga empezar.',
+    why: 'Con demasiado peso te lesionas y con muy poco no avanzas. Así elegimos con qué carga empezar.',
   },
   {
     title: 'Cómo te gusta entrenar',
-    why: 'Entrenas más tiempo lo que disfrutas. Con tus gustos armamos una rutina que sí vas a querer hacer.',
+    why: 'Entrenas más tiempo lo que disfrutas. Armamos una rutina que sí vas a querer hacer.',
   },
   {
     title: 'Días y tiempo',
-    why: 'Repartimos tu rutina en los días y el tiempo que de verdad tienes, para que puedas cumplirla.',
+    why: 'Repartimos tu rutina en los días y el tiempo que de verdad tienes.',
   },
   {
     title: 'Lugar y equipo',
@@ -91,7 +106,7 @@ const STEPS: readonly { title: string; why: string }[] = [
   },
   {
     title: 'Lesiones y salud',
-    why: 'Así evitamos ejercicios que puedan afectar una lesión, una cirugía o una condición médica. Es lo más importante de la rutina: cuéntalo aunque parezca menor.',
+    why: 'Así evitamos ejercicios que afecten una lesión, cirugía o condición médica. Cuéntalo aunque parezca menor.',
   },
   {
     title: 'Revisa tus respuestas',
@@ -101,6 +116,12 @@ const STEPS: readonly { title: string; why: string }[] = [
 
 @Component({
   selector: 'app-onboarding',
+  host: {
+    '[style.--pz-section]': 'stepFill()',
+    '[style.--pz-section-deep]': 'stepDeep()',
+    '[style.--pz-accent]': 'stepFill()',
+    '[style.--pz-accent-text]': 'stepDeep()',
+  },
   imports: [
     IonBackButton,
     IonButtons,
@@ -109,6 +130,7 @@ const STEPS: readonly { title: string; why: string }[] = [
     IonTitle,
     IonContent,
     IonFooter,
+    IonIcon,
     IonButton,
     ChoiceCardsComponent,
     ExplainComponent,
@@ -129,7 +151,9 @@ const STEPS: readonly { title: string; why: string }[] = [
 
     <ion-content>
       <div class="page">
-        <p class="hint step-count">Paso {{ step() + 1 }} de {{ total }}</p>
+        <p class="step-count">
+          <span class="pz-tag sec">Paso {{ step() + 1 }} de {{ total }}</span>
+        </p>
         <h1 #heading tabindex="-1" class="step-title">{{ stepTitle() }}</h1>
 
         @switch (step()) {
@@ -227,10 +251,11 @@ const STEPS: readonly { title: string; why: string }[] = [
 
             <details class="pz-fold">
               <summary>Tus marcas de fuerza (opcional)</summary>
-              <p class="hint">
-                Tu mejor serie reciente en cada ejercicio: peso y repeticiones. Con eso calculamos con qué peso partir.
-                Si no lo sabes, déjalo vacío. Con más de 12 repeticiones la estimación pierde precisión y no se usa.
-              </p>
+              <p class="hint">Tu mejor serie reciente en cada ejercicio. Si no la sabes, déjala vacía.</p>
+              <app-explain label="¿Para qué sirve?">
+                Con el peso y las repeticiones calculamos con qué peso partir. Con más de 12 repeticiones la estimación
+                pierde precisión y no se usa.
+              </app-explain>
               @for (l of strengthLifts; track l.value) {
                 <div class="mark">
                   <p class="mark-name">{{ l.label }}</p>
@@ -365,18 +390,15 @@ const STEPS: readonly { title: string; why: string }[] = [
             />
 
             @if (places().length > 0) {
-              <p class="hint">
-                Armamos tu rutina solo con el equipo que marques. Si no marcas nada, usaremos ejercicios con tu peso
-                corporal.
-              </p>
+              <p class="hint">Solo usamos el equipo que marques. Sin marcas: peso corporal.</p>
             }
             @for (p of places(); track p) {
               <h2>{{ placeLabel(p) }}</h2>
               @if (p === 'smartfit' && !adjustSmartfit()) {
-                <p class="hint">
-                  Ya conocemos el equipamiento de Smart Fit (pesas libres, Smith, semi jaula, poleas, máquinas guiadas,
-                  hip thrust, prensas y cardio), así que no necesitas marcar nada.
-                </p>
+                <p class="hint">Ya conocemos el equipo de Smart Fit: no necesitas marcar nada.</p>
+                <app-explain label="¿Qué incluye?">
+                  Pesas libres, Smith, semi jaula, poleas, máquinas guiadas, hip thrust, prensas y cardio.
+                </app-explain>
                 <ion-button fill="outline" (click)="adjustSmartfit.set(true)"
                   >Mi sede es distinta, ajustar equipo</ion-button
                 >
@@ -403,9 +425,9 @@ const STEPS: readonly { title: string; why: string }[] = [
           }
 
           @case (6) {
-            <p class="privacy">
-              <strong>Tu privacidad:</strong> solo tú ves esta información y se usa únicamente para no recomendarte
-              ejercicios que puedan afectarte.
+            <p class="privacy pz-fill-yellow">
+              <ion-icon name="shield-checkmark-outline" aria-hidden="true"></ion-icon>
+              <span><strong>Tu privacidad:</strong> solo tú ves esto y se usa para evitarte ejercicios riesgosos.</span>
             </p>
 
             <app-choice-cards
@@ -422,7 +444,7 @@ const STEPS: readonly { title: string; why: string }[] = [
               @if (injuries().length > 0) {
                 <ul class="injuries" aria-label="Tus lesiones y cirugías">
                   @for (i of injuries(); track $index) {
-                    <li>
+                    <li class="pz-sticker">
                       <span>
                         <strong>{{ areaLabel(i.body_area) }} · {{ kindLabel(i.kind) }}</strong>
                         <span class="sub"
@@ -540,7 +562,7 @@ const STEPS: readonly { title: string; why: string }[] = [
           @case (7) {
             <p class="hint">Toca «Cambiar» para corregir una respuesta.</p>
             @for (r of reviewRows(); track r.step) {
-              <div class="review-row">
+              <div class="review-row pz-sticker" [class]="'pz-fill-' + colorOf(r.step)">
                 <div class="review-text">
                   <h2 class="review-h">{{ r.title }}</h2>
                   <p>{{ r.text }}</p>
@@ -552,15 +574,12 @@ const STEPS: readonly { title: string; why: string }[] = [
             }
 
             @if (hasMedical() || hasInjuries()) {
-              <p class="notice" role="note">
-                Como indicaste una lesión o condición médica, consulta a tu médico o kinesiólogo antes de comenzar a
-                entrenar.
+              <p class="notice pz-fill-danger" role="note">
+                <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
+                <span>Con una lesión o condición médica, consulta a tu médico o kinesiólogo antes de entrenar.</span>
               </p>
             }
-            <p class="hint">
-              Esta app no reemplaza el consejo de un profesional de la salud. Las rutinas son orientativas y debes
-              entrenar según tus capacidades.
-            </p>
+            <p class="hint">Esta app no reemplaza a un profesional de la salud. Entrena según tus capacidades.</p>
             <app-choice-cards
               legend="Tus datos de salud"
               [options]="consentOptions"
@@ -594,8 +613,7 @@ const STEPS: readonly { title: string; why: string }[] = [
   `,
   styles: `
     .step-count {
-      margin: 0;
-      font-weight: 700;
+      margin: var(--pz-space-1) 0 0;
     }
     .step-title {
       margin: var(--pz-space-1) 0 var(--pz-space-4);
@@ -631,20 +649,25 @@ const STEPS: readonly { title: string; why: string }[] = [
         width: 100%;
       }
     }
-    .privacy {
+    .privacy,
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--pz-space-3);
       margin: 0 0 var(--pz-space-4);
       padding: var(--pz-space-3) var(--pz-space-4);
-      border: 1px solid var(--pz-line-strong);
-      border-radius: var(--pz-radius-control);
-      background: var(--pz-surface);
-      font-size: var(--pz-text-sm);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      border-radius: var(--pz-radius-card);
+      box-shadow: var(--pz-shadow);
+    }
+    .privacy ion-icon,
+    .notice ion-icon {
+      flex: none;
+      margin-top: 2px;
+      font-size: 1.5rem;
     }
     .notice {
       margin: var(--pz-space-4) 0;
-      padding: var(--pz-space-3) var(--pz-space-4);
-      border: 2px solid var(--pz-warn);
-      border-radius: var(--pz-radius-control);
-      background: var(--pz-surface);
       font-weight: 700;
     }
     .injuries {
@@ -654,11 +677,13 @@ const STEPS: readonly { title: string; why: string }[] = [
     }
     .injuries li {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: var(--pz-space-3);
-      padding: var(--pz-space-2) 0;
-      border-bottom: 1px solid var(--pz-line);
+      margin-bottom: var(--pz-space-3);
+      padding: var(--pz-space-3);
+      background: var(--pz-surface);
     }
     .injuries .sub {
       display: block;
@@ -669,9 +694,10 @@ const STEPS: readonly { title: string; why: string }[] = [
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: var(--pz-space-3);
-      padding: var(--pz-space-3) 0;
-      border-bottom: 1px solid var(--pz-line);
+      margin-bottom: var(--pz-space-4);
+      padding: var(--pz-space-3) var(--pz-space-4);
     }
     .review-row p {
       margin: 0;
@@ -679,12 +705,13 @@ const STEPS: readonly { title: string; why: string }[] = [
     .review-row .review-h {
       margin: 0 0 var(--pz-space-1);
       padding: 0;
-      font-size: var(--pz-text-md);
+      font-size: 1.4rem;
     }
     .review-row .review-h::after {
       display: none;
     }
     .review-text {
+      flex: 1 1 140px;
       min-width: 0;
     }
   `,
@@ -700,6 +727,7 @@ export class OnboardingPage {
   readonly editMode = !!inject(ActivatedRoute).snapshot.data['edit'];
 
   constructor() {
+    addIcons({ alertCircleOutline, shieldCheckmarkOutline });
     if (this.editMode) {
       // El género decide si se pregunta por embarazo.
       this.profiles
@@ -879,6 +907,9 @@ export class OnboardingPage {
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly content = viewChild(IonContent);
 
+  readonly stepFill = computed(() => `var(--pz-${STEP_COLORS[this.step()]})`);
+  readonly stepDeep = computed(() => `var(--pz-${STEP_COLORS[this.step()]}-deep)`);
+  readonly colorOf = (step: number) => STEP_COLORS[step] ?? 'lav';
   readonly stepTitle = computed(() => STEPS[this.step()].title);
   readonly stepWhy = computed(() => STEPS[this.step()].why);
   readonly otherGoalOptions = computed(() => GOAL_OPTIONS.filter((o) => o.value !== this.goal()));

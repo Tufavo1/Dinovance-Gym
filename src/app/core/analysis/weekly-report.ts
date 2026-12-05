@@ -250,12 +250,11 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
 
   // ---------- Sin entrenamientos: no hay nada que analizar ----------
   if (weekWorkouts.length === 0) {
-    report.summary =
-      'No hay entrenamientos registrados esta semana, así que no es posible analizar cargas, cantidad de series ni progreso. Nada se da por hecho.';
+    report.summary = 'Sin entrenamientos esta semana: no hay nada que analizar.';
     dataNotes.push('Sin entrenamientos registrados en la semana.');
     report.recommendations.push(
       input.plannedSessions
-        ? `Retoma con la primera sesión de tu rutina (plan: ${input.plannedSessions} por semana). Las cargas partirán de tu último registro real.`
+        ? `Retoma con la primera sesión de tu rutina (${input.plannedSessions} por semana).`
         : 'Crea o activa una rutina y registra tu primera sesión.',
     );
     return report;
@@ -283,9 +282,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       );
   }
   if (prevWeeks.length === 0) {
-    dataNotes.push(
-      'No hay semanas anteriores con registros: no se puede comparar la cantidad de series ni detectar aumentos bruscos.',
-    );
+    dataNotes.push('No hay semanas anteriores con registros: no se compara la cantidad de series.');
   }
   const weightedOf = (v: ReturnType<typeof volumeOf>, k: string) =>
     (v.direct.get(k) ?? 0) + 0.5 * (v.indirect.get(k) ?? 0);
@@ -309,7 +306,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     // Aumento brusco: +30 % y al menos 4 series más que el promedio reciente.
     if (previousAvg !== null && previousAvg >= 4 && weighted > previousAvg * 1.3 && weighted - previousAvg >= 4) {
       report.volumeSpikes.push(
-        `${volumeKeyName(key)}: ${formatDecimal(weighted, 1)} ${plural(weighted, 'serie', 'series')} esta semana frente a ${formatDecimal(previousAvg, 1)} de promedio en ${prevWeeks.length === 1 ? 'la semana anterior' : `las ${prevWeeks.length} anteriores`} (+${Math.round((weighted / previousAvg - 1) * 100)} %).`,
+        `${volumeKeyName(key)}: ${formatDecimal(weighted, 1)} ${plural(weighted, 'serie', 'series')} esta semana frente a ${formatDecimal(previousAvg, 1)} de promedio (+${Math.round((weighted / previousAvg - 1) * 100)} %).`,
       );
     }
   }
@@ -327,7 +324,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   const hip = patternSets(HIP);
   if (push >= 6 && push > pull * 1.5) {
     report.imbalances.push(
-      `Empuje vs. tracción: ${push} ${plural(push, 'serie', 'series')} de empuje y ${pull} de tracción. Conviene acercarlas a 1:1.`,
+      `Empuje vs. tracción: ${push} ${plural(push, 'serie', 'series')} de empuje y ${pull} de tracción. Acércalas a 1:1.`,
     );
   } else if (pull >= 6 && pull > push * 1.5) {
     report.imbalances.push(
@@ -336,7 +333,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   }
   if (knee >= 6 && knee > hip * 2) {
     report.imbalances.push(
-      `Tren inferior: ${knee} ${plural(knee, 'serie dominante', 'series dominantes')} de rodilla y ${hip} de cadera/isquiotibiales. Falta trabajo posterior.`,
+      `Piernas: ${knee} ${plural(knee, 'serie', 'series')} de rodilla y ${hip} de cadera. Suma trabajo de cadera.`,
     );
   }
   const trainedLower = ['quadriceps', 'hamstrings', 'glutes'].some((k) => (now.direct.get(k) ?? 0) > 0);
@@ -433,14 +430,14 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     const show = (v: number) => formatLoad(v, unit, settings.unitLabel);
     const assisted = settings.kind === 'asistido';
     let trend: Trend = 'nuevo';
-    let detail = 'Primera semana con registros de este ejercicio en esta unidad: aún no hay con qué comparar.';
+    let detail = 'Primera semana con registros: aún no hay con qué comparar.';
     if (before) {
       const n = Math.min(before.reps.length, lastSummary.reps.length);
       const diffReps = sum(lastSummary.reps.slice(0, n)) - sum(before.reps.slice(0, n));
       const loadDiff = (lastSummary.load - before.load) * (assisted ? -1 : 1);
       if (loadDiff > 0) {
         trend = 'mejoro';
-        detail = `${assisted ? 'Menos asistencia' : 'Más carga'}: de ${show(before.load)} a ${show(lastSummary.load)} (${lastSummary.reps.join(', ')} reps).`;
+        detail = `${assisted ? 'Menos asistencia' : 'Más carga'}: de ${show(before.load)} a ${show(lastSummary.load)} (${lastSummary.reps.join(', ')} repeticiones).`;
       } else if (loadDiff < 0) {
         trend = 'empeoro';
         detail = `${assisted ? 'Más asistencia' : 'Menos carga'}: de ${show(before.load)} a ${show(lastSummary.load)}.`;
@@ -477,7 +474,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       report.stalled.push(`${name}: 3 sesiones con ${show(lastSummary.load)} sin sumar repeticiones.`);
       report.routineChanges.push({
         exercise_id: exerciseId,
-        change: `Si ${name} sigue sin avances la próxima semana, cámbialo por una variante equivalente (mismo patrón y músculo principal).`,
+        change: `Si ${name} no avanza la próxima semana, cámbialo por una variante equivalente.`,
         reason: advice.reason,
       });
     }
@@ -485,7 +482,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   report.exercises.sort((a, b) => a.name.localeCompare(b.name));
   if (withoutLoad > 0) {
     dataNotes.push(
-      `${withoutLoad} ${withoutLoad === 1 ? 'ejercicio no tiene' : 'ejercicios no tienen'} carga registrada: no se analizó su progresión.`,
+      `${withoutLoad} ${plural(withoutLoad, 'ejercicio', 'ejercicios')} sin carga registrada: no se analizó su avance.`,
     );
   }
 
@@ -507,10 +504,10 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     notes: weekWorkouts.map((w) => w.discomfort_note).filter((x): x is string => !!x),
   };
   if (readiness.length === 0 && fatigue.length === 0) {
-    dataNotes.push('No declaraste recuperación ni fatiga en ninguna sesión: no se asume que te recuperaste bien.');
+    dataNotes.push('No declaraste recuperación ni fatiga: no se asume que te recuperaste.');
   }
   if (rirs.length === 0) {
-    dataNotes.push('No hay repeticiones en reserva registradas: sin ese dato no se recomiendan aumentos de carga.');
+    dataNotes.push('No hay repeticiones en reserva registradas: no se sugiere subir cargas.');
   }
 
   // ---------- Recomendaciones (cada una con el dato que la justifica) ----------
@@ -518,38 +515,36 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   const s = report.sessions;
   if (s.adherencePct !== null && s.adherencePct < 100) {
     rec.push(
-      `Cumplimiento: ${s.done} de ${s.planned} ${plural(s.planned ?? 0, 'sesión', 'sesiones')} (${s.adherencePct} %). Antes de sumar series, completa las sesiones planificadas.`,
+      `Hiciste ${s.done} de ${s.planned} ${plural(s.planned ?? 0, 'sesión', 'sesiones')} (${s.adherencePct} %): completa el plan antes de sumar series.`,
     );
   }
   const highFatigue = (report.recovery.avgFatigue ?? 0) >= 4 || (report.recovery.avgReadiness ?? 5) <= 2;
   if (highFatigue) {
     rec.push(
-      `Fatiga alta declarada (fatiga ${report.recovery.avgFatigue ?? '–'}/5, recuperación ${report.recovery.avgReadiness ?? '–'}/5): la próxima semana no aumentes cargas ni series.`,
+      `Fatiga alta declarada (fatiga ${report.recovery.avgFatigue ?? '–'}/5, recuperación ${report.recovery.avgReadiness ?? '–'}/5): no subas cargas ni series.`,
     );
     if (report.volumeSpikes.length > 0) {
       report.routineChanges.push({
         exercise_id: null,
-        change:
-          'Quita 1 serie por ejercicio en los grupos donde subiste mucho la cantidad de series durante la próxima semana.',
-        reason: `Fatiga alta junto con: ${report.volumeSpikes.join(' ')}`,
+        change: 'La próxima semana quita 1 serie por ejercicio en los grupos donde subiste mucho.',
+        reason: `Fatiga alta y subida de series. ${report.volumeSpikes.join(' ')}`,
       });
     }
   }
   for (const d of report.recovery.discomfortAreas) {
     rec.push(
-      `Molestia declarada en ${d.area.replace('_', ' ')} (${d.times} ${d.times === 1 ? 'sesión' : 'sesiones'}): no subas cargas en los ejercicios que la involucran y, si persiste, consulta a un profesional.`,
+      `Molestia en ${d.area.replace('_', ' ')} (${d.times} ${d.times === 1 ? 'sesión' : 'sesiones'}): no subas cargas. Si sigue, consulta a un profesional.`,
     );
   }
-  for (const spike of report.volumeSpikes)
-    rec.push(`Subiste mucho la cantidad de series. ${spike} Mantén esa cantidad antes de volver a subirla.`);
+  for (const spike of report.volumeSpikes) rec.push(`${spike} No subas más.`);
   for (const mv of report.muscles) {
     if (mv.status === 'bajo' && mv.range) {
       rec.push(
-        `${mv.name}: ${formatDecimal(mv.weighted, 1)} ${plural(mv.weighted, 'serie ponderada', 'series ponderadas')}, bajo el rango orientativo (${mv.range[0]}-${mv.range[1]}).`,
+        `${mv.name}: ${formatDecimal(mv.weighted, 1)} ${plural(mv.weighted, 'serie', 'series')}, bajo lo recomendado (${mv.range[0]}-${mv.range[1]}).`,
       );
     } else if (mv.status === 'alto' && mv.range) {
       rec.push(
-        `${mv.name}: ${formatDecimal(mv.weighted, 1)} ${plural(mv.weighted, 'serie ponderada', 'series ponderadas')}, sobre el rango orientativo (${mv.range[0]}-${mv.range[1]}). Más no siempre es mejor.`,
+        `${mv.name}: ${formatDecimal(mv.weighted, 1)} ${plural(mv.weighted, 'serie', 'series')}, sobre lo recomendado (${mv.range[0]}-${mv.range[1]}). Más no es mejor.`,
       );
     }
   }
@@ -559,7 +554,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     if (e.advice.action === 'subir') {
       rec.push(
         blocked
-          ? `${e.name}: cumpliste el criterio para subir, pero con la fatiga o molestias declaradas conviene mantener ${formatLoad(e.load, e.unit)} una semana más.`
+          ? `${e.name}: podrías subir, pero con fatiga o molestias mantén ${formatLoad(e.load, e.unit)} una semana más.`
           : `${e.name}: ${e.advice.reason}`,
       );
     } else if (e.advice.action === 'bajar') {
@@ -571,10 +566,8 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   // ---------- Resumen ----------
   const directMuscles = report.muscles.filter((x) => x.directSets > 0).length;
   const parts = [
-    `${s.done} ${s.done === 1 ? 'entrenamiento registrado' : 'entrenamientos registrados'}${
-      s.planned ? ` de ${s.planned} planificados` : ''
-    } (${s.minutes} min).`,
-    `${directMuscles} ${plural(directMuscles, 'grupo muscular', 'grupos musculares')} con trabajo directo.`,
+    `${s.done}${s.planned ? ` de ${s.planned}` : ''} ${plural(s.done, 'entrenamiento', 'entrenamientos')} (${s.minutes} min).`,
+    `${directMuscles} ${plural(directMuscles, 'grupo', 'grupos')} con trabajo directo.`,
   ];
   if (report.improved.length)
     parts.push(

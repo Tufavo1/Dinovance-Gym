@@ -10,19 +10,22 @@ interface Tab {
   label: string;
   url: string;
   icon: string;
+  /** Color de la sección (--pz-sec-*): relleno de la píldora de la pestaña activa. */
+  section: 'hoy' | 'plan' | 'progreso' | 'tu';
 }
 
 const TABS: readonly Tab[] = [
-  { name: 'home', label: 'Hoy', url: '/home', icon: 'calendar-outline' },
-  { name: 'plan', label: 'Plan', url: '/plan', icon: 'barbell-outline' },
-  { name: 'progreso', label: 'Progreso', url: '/progreso', icon: 'stats-chart-outline' },
-  { name: 'tu', label: 'Tú', url: '/tu', icon: 'person-circle-outline' },
+  { name: 'home', section: 'hoy', label: 'Hoy', url: '/home', icon: 'calendar-outline' },
+  { name: 'plan', section: 'plan', label: 'Plan', url: '/plan', icon: 'barbell-outline' },
+  { name: 'progreso', section: 'progreso', label: 'Progreso', url: '/progreso', icon: 'stats-chart-outline' },
+  { name: 'tu', section: 'tu', label: 'Tú', url: '/tu', icon: 'person-circle-outline' },
 ];
 
 /**
  * Barra de navegación inferior (patrón conocido de apps móviles: Ley de Jakob) con botones
- * grandes al alcance del pulgar (Ley de Fitts). Solo 4 destinos (Ley de Hick). La pestaña activa
- * lleva un trazo coral además del color, y la etiqueta es siempre visible.
+ * grandes al alcance del pulgar (Ley de Fitts). Solo 4 destinos (Ley de Hick). La pestaña activa es una
+ * píldora con el color pastel de su sección y borde de tinta (no depende solo del color), y la etiqueta es
+ * siempre visible.
  * Es una navegación de enlaces (`nav` + `a`): así `aria-current` marca la página activa.
  */
 @Component({
@@ -36,10 +39,13 @@ const TABS: readonly Tab[] = [
           [attr.aria-label]="t.label"
           [attr.aria-current]="active() === t.name ? 'page' : null"
           [class.on]="active() === t.name"
+          [style.--tab]="'var(--pz-sec-' + t.section + ')'"
           (click)="go($event, t)"
         >
-          <ion-icon [name]="t.icon" aria-hidden="true"></ion-icon>
-          <span>{{ t.label }}</span>
+          <span class="pill">
+            <ion-icon [name]="t.icon" aria-hidden="true"></ion-icon>
+            <span>{{ t.label }}</span>
+          </span>
         </a>
       }
     </nav>
@@ -51,24 +57,23 @@ const TABS: readonly Tab[] = [
       display: block;
       order: 2;
       background: var(--pz-bg);
-      border-top: 1px solid var(--pz-line);
+      border-top: var(--pz-border-card) solid var(--pz-line-strong);
       padding-bottom: var(--ion-safe-area-bottom, 0px);
     }
     nav {
       display: flex;
       max-width: 640px;
       margin: 0 auto;
+      padding: 0 var(--pz-space-1);
     }
     a {
-      position: relative;
       flex: 1 1 0;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 2px;
-      min-height: 60px;
-      padding: var(--pz-space-2) var(--pz-space-1);
+      min-width: 0;
+      min-height: 64px;
+      padding: var(--pz-space-1);
       color: var(--pz-text-2);
       text-decoration: none;
       font-family: var(--pz-font-display);
@@ -77,35 +82,52 @@ const TABS: readonly Tab[] = [
       letter-spacing: 0.06em;
       text-transform: uppercase;
       -webkit-tap-highlight-color: transparent;
-      transition: color var(--pz-dur-1) var(--pz-ease);
     }
     a:focus-visible {
       outline-offset: -4px;
     }
+    /* La píldora ocupa casi todo el alto del botón: objetivo táctil amplio (≥48 px). */
+    .pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 52px;
+      padding: var(--pz-space-1) var(--pz-space-2);
+      border: var(--pz-border-control) solid transparent;
+      border-radius: var(--pz-radius-pill);
+      line-height: 1.1;
+      transition:
+        background-color var(--pz-dur-1) var(--pz-ease),
+        transform var(--pz-dur-1) var(--pz-ease);
+    }
     ion-icon {
       font-size: 1.6rem;
     }
-    a.on {
-      color: var(--pz-text);
+    /* Pestaña activa: píldora pastel de su sección, tinta encima, borde de sticker y sombra pequeña. */
+    a.on .pill {
+      background: var(--tab);
+      border-color: var(--pz-line-strong);
+      color: var(--pz-ink);
+      box-shadow: 2px 2px 0 var(--pz-shadow-color);
     }
-    /* Trazo de tiza coral en la pestaña activa (no depende solo del color). */
-    a.on::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 50%;
-      width: 32px;
-      height: 4px;
-      margin-left: -16px;
-      border-radius: 0 0 2px 2px;
-      background: var(--pz-accent);
+    a:active .pill {
+      transform: translate(2px, 2px);
+      box-shadow: none;
     }
     /* Ancho mínimo (zoom al 200 %): solo iconos; el nombre sigue disponible para lectores de pantalla. */
     @media (max-width: 260px) {
       a {
         min-height: var(--pz-target);
       }
-      a span {
+      a .pill {
+        min-height: var(--pz-target);
+        padding-inline: 0;
+      }
+      a .pill span {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -114,11 +136,13 @@ const TABS: readonly Tab[] = [
         white-space: nowrap;
       }
     }
-    a.on span {
-      text-decoration: underline;
-      text-decoration-thickness: 2px;
-      text-decoration-color: var(--pz-accent);
-      text-underline-offset: 3px;
+    @media (prefers-reduced-motion: reduce) {
+      .pill {
+        transition: none;
+      }
+      a:active .pill {
+        transform: none;
+      }
     }
   `,
 })

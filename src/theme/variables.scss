@@ -1,75 +1,80 @@
-// Mapeo del sistema "Pizarra de entrenador" (tokens.scss) a las variables de Ionic.
+// Mapeo del sistema "Stickers con borde" (tokens.scss) a las variables de Ionic.
 // Ionic conserva su modo por plataforma (ios / md); aquí solo se pone la identidad por encima.
+// Todos los valores salen de los tokens (y sus variantes -rgb): contrast.spec.ts lo comprueba.
+// Los colores de estado (success, warning, danger) son RELLENOS pastel con tinta encima; para texto o ícono
+// sobre un fondo neutro se usan --pz-ok, --pz-warn y --pz-danger.
 
 :root {
   --ion-font-family: var(--pz-font-text);
 
+  // Primario: rosa con tinta.
   --ion-color-primary: var(--pz-accent);
   --ion-color-primary-rgb: var(--pz-accent-rgb);
-  --ion-color-primary-contrast: var(--pz-on-accent);
-  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-contrast: var(--pz-ink);
+  --ion-color-primary-contrast-rgb: var(--pz-ink-rgb);
   --ion-color-primary-shade: color-mix(in srgb, var(--pz-accent) 88%, black);
   --ion-color-primary-tint: color-mix(in srgb, var(--pz-accent) 90%, white);
 
-  // "secondary" es la tinta (contornos y botones neutros).
+  // "secondary" es la tinta del tema (contornos y botones neutros).
   --ion-color-secondary: var(--pz-text);
-  --ion-color-secondary-rgb: 27, 26, 23;
+  --ion-color-secondary-rgb: var(--pz-text-rgb);
   --ion-color-secondary-contrast: var(--pz-bg);
-  --ion-color-secondary-contrast-rgb: 246, 241, 232;
+  --ion-color-secondary-contrast-rgb: var(--pz-bg-rgb);
   --ion-color-secondary-shade: color-mix(in srgb, var(--pz-text) 88%, black);
   --ion-color-secondary-tint: color-mix(in srgb, var(--pz-text) 90%, white);
 
-  --ion-color-tertiary: var(--pz-warn);
-  --ion-color-tertiary-rgb: var(--pz-warn-rgb);
-  --ion-color-tertiary-contrast: var(--pz-bg);
-  --ion-color-tertiary-contrast-rgb: 246, 241, 232;
-  --ion-color-tertiary-shade: color-mix(in srgb, var(--pz-warn) 88%, black);
-  --ion-color-tertiary-tint: color-mix(in srgb, var(--pz-warn) 90%, white);
+  // Terciario: amarillo (logros, rachas, récords).
+  --ion-color-tertiary: var(--pz-yellow);
+  --ion-color-tertiary-rgb: var(--pz-yellow-rgb);
+  --ion-color-tertiary-contrast: var(--pz-ink);
+  --ion-color-tertiary-contrast-rgb: var(--pz-ink-rgb);
+  --ion-color-tertiary-shade: color-mix(in srgb, var(--pz-yellow) 88%, black);
+  --ion-color-tertiary-tint: color-mix(in srgb, var(--pz-yellow) 90%, white);
 
-  --ion-color-success: var(--pz-ok);
-  --ion-color-success-rgb: var(--pz-ok-rgb);
-  --ion-color-success-contrast: #fff;
-  --ion-color-success-contrast-rgb: 255, 255, 255;
-  --ion-color-success-shade: color-mix(in srgb, var(--pz-ok) 88%, black);
-  --ion-color-success-tint: color-mix(in srgb, var(--pz-ok) 90%, white);
+  --ion-color-success: var(--pz-mint);
+  --ion-color-success-rgb: var(--pz-mint-rgb);
+  --ion-color-success-contrast: var(--pz-ink);
+  --ion-color-success-contrast-rgb: var(--pz-ink-rgb);
+  --ion-color-success-shade: color-mix(in srgb, var(--pz-mint) 88%, black);
+  --ion-color-success-tint: color-mix(in srgb, var(--pz-mint) 90%, white);
 
-  --ion-color-warning: var(--pz-warn);
-  --ion-color-warning-rgb: var(--pz-warn-rgb);
-  --ion-color-warning-contrast: #fff;
-  --ion-color-warning-contrast-rgb: 255, 255, 255;
-  --ion-color-warning-shade: color-mix(in srgb, var(--pz-warn) 88%, black);
-  --ion-color-warning-tint: color-mix(in srgb, var(--pz-warn) 90%, white);
+  --ion-color-warning: var(--pz-yellow);
+  --ion-color-warning-rgb: var(--pz-yellow-rgb);
+  --ion-color-warning-contrast: var(--pz-ink);
+  --ion-color-warning-contrast-rgb: var(--pz-ink-rgb);
+  --ion-color-warning-shade: color-mix(in srgb, var(--pz-yellow) 88%, black);
+  --ion-color-warning-tint: color-mix(in srgb, var(--pz-yellow) 90%, white);
 
-  --ion-color-danger: var(--pz-danger);
-  --ion-color-danger-rgb: var(--pz-danger-rgb);
-  --ion-color-danger-contrast: #fff;
-  --ion-color-danger-contrast-rgb: 255, 255, 255;
-  --ion-color-danger-shade: color-mix(in srgb, var(--pz-danger) 88%, black);
-  --ion-color-danger-tint: color-mix(in srgb, var(--pz-danger) 90%, white);
+  --ion-color-danger: var(--pz-danger-fill);
+  --ion-color-danger-rgb: var(--pz-danger-fill-rgb);
+  --ion-color-danger-contrast: var(--pz-ink);
+  --ion-color-danger-contrast-rgb: var(--pz-ink-rgb);
+  --ion-color-danger-shade: color-mix(in srgb, var(--pz-danger-fill) 88%, black);
+  --ion-color-danger-tint: color-mix(in srgb, var(--pz-danger-fill) 90%, white);
 
   --ion-color-dark: var(--pz-text);
-  --ion-color-dark-rgb: 27, 26, 23;
+  --ion-color-dark-rgb: var(--pz-text-rgb);
   --ion-color-dark-contrast: var(--pz-bg);
-  --ion-color-dark-contrast-rgb: 246, 241, 232;
+  --ion-color-dark-contrast-rgb: var(--pz-bg-rgb);
 
   --ion-color-medium: var(--pz-text-2);
-  --ion-color-medium-rgb: 74, 70, 63;
+  --ion-color-medium-rgb: var(--pz-text-2-rgb);
   --ion-color-medium-contrast: var(--pz-bg);
-  --ion-color-medium-contrast-rgb: 246, 241, 232;
+  --ion-color-medium-contrast-rgb: var(--pz-bg-rgb);
   --ion-color-medium-shade: color-mix(in srgb, var(--pz-text-2) 88%, black);
   --ion-color-medium-tint: color-mix(in srgb, var(--pz-text-2) 90%, white);
 
   --ion-color-light: color-mix(in srgb, var(--pz-text) 7%, var(--pz-bg));
-  --ion-color-light-rgb: 235, 229, 217;
+  --ion-color-light-rgb: var(--pz-bg-rgb);
   --ion-color-light-contrast: var(--pz-text);
-  --ion-color-light-contrast-rgb: 27, 26, 23;
+  --ion-color-light-contrast-rgb: var(--pz-text-rgb);
   --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 12%, var(--pz-bg));
   --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 4%, var(--pz-bg));
 
   --ion-background-color: var(--pz-bg);
-  --ion-background-color-rgb: 246, 241, 232;
+  --ion-background-color-rgb: var(--pz-bg-rgb);
   --ion-text-color: var(--pz-text);
-  --ion-text-color-rgb: 27, 26, 23;
+  --ion-text-color-rgb: var(--pz-text-rgb);
   --ion-item-background: var(--pz-surface);
   --ion-card-background: var(--pz-surface);
   --ion-toolbar-background: var(--pz-bg);
@@ -100,42 +105,18 @@
   --ion-color-step-850: color-mix(in srgb, var(--pz-text) 94%, var(--pz-bg));
   --ion-color-step-900: color-mix(in srgb, var(--pz-text) 96%, var(--pz-bg));
   --ion-color-step-950: color-mix(in srgb, var(--pz-text) 98%, var(--pz-bg));
-
-  // Tokens heredados de la versión anterior (los usan varias pantallas).
-  --dv-chart2: var(--pz-ok);
-  --dv-radius: var(--pz-radius-card);
-  --dv-border: var(--pz-line);
-  --dv-shadow: var(--pz-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   :root,
   :root.md,
   :root.ios {
-    --ion-color-primary-contrast-rgb: 22, 26, 23;
-    --ion-color-secondary-rgb: 237, 232, 220;
-    --ion-color-secondary-contrast-rgb: 22, 26, 23;
-    --ion-color-tertiary-contrast-rgb: 22, 26, 23;
-    --ion-color-success-contrast: var(--pz-bg);
-    --ion-color-success-contrast-rgb: 22, 26, 23;
-    --ion-color-warning-contrast: var(--pz-bg);
-    --ion-color-warning-contrast-rgb: 22, 26, 23;
-    --ion-color-danger-contrast: var(--pz-bg);
-    --ion-color-danger-contrast-rgb: 22, 26, 23;
-    --ion-color-dark-rgb: 237, 232, 220;
-    --ion-color-dark-contrast-rgb: 22, 26, 23;
-    --ion-color-medium-rgb: 185, 179, 166;
-    --ion-color-medium-contrast-rgb: 22, 26, 23;
-    --ion-color-light-rgb: 41, 46, 42;
-    --ion-color-light-contrast-rgb: 237, 232, 220;
-    --ion-background-color-rgb: 22, 26, 23;
-    --ion-text-color-rgb: 237, 232, 220;
+    // Los tokens ya cambian solos con el tema; aquí solo se repiten las variables que Ionic fija en
+    // :root.md y :root.ios (más específico que :root) y las mezclas que dependen del tema.
     --ion-color-light: color-mix(in srgb, var(--pz-text) 9%, var(--pz-bg));
     --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 14%, var(--pz-bg));
     --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 5%, var(--pz-bg));
-    --ion-tab-bar-color-selected: var(--pz-text);
 
-    // Ionic fija estas variables en :root.md y :root.ios (más específico que :root): se repiten aquí.
     --ion-background-color: var(--pz-bg);
     --ion-text-color: var(--pz-text);
     --ion-item-background: var(--pz-surface);
@@ -143,5 +124,6 @@
     --ion-toolbar-background: var(--pz-bg);
     --ion-tab-bar-background: var(--pz-bg);
     --ion-tab-bar-background-focused: var(--pz-surface);
+    --ion-tab-bar-color-selected: var(--pz-text);
   }
 }

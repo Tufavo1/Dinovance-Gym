@@ -79,7 +79,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
     text:
       pg.approach === 'alta_intensidad'
         ? '1–2 series cerca del fallo (estilo Mentzer). Ahorra tiempo, pero más series crecen más.'
-        : 'Pesados: 6–10 reps, descanso 2–3 min. Aislados: 10–15 reps, ~75 s.',
+        : 'Pesados: 6–10 repeticiones, descanso 2–3 min. Aislados: 10–15 repeticiones, ~75 s.',
     refs:
       pg.approach === 'alta_intensidad'
         ? ['krieger2010-sets', 'androulakis2020-med', 'mentzer-heavyduty']
@@ -96,7 +96,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
     refs: ['wolf2023-rom', 'nippard-programs'],
   });
   out.push({
-    title: `Semana más suave (descarga) cada ${pg.mesocycleWeeks} ${plural(pg.mesocycleWeeks, 'semana', 'semanas')}`,
+    title: `Semana más suave cada ${pg.mesocycleWeeks} ${plural(pg.mesocycleWeeks, 'semana', 'semanas')}`,
     text: 'Subes el esfuerzo y luego una semana más suave para recuperarte.',
     refs: ['israetel-sph', 'bell2022-deload', 'helms-pyramids'],
   });

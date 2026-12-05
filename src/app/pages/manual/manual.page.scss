@@ -7,7 +7,7 @@
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 8px 12px;
+  padding: 8px 12px 12px;
   scrollbar-width: none;
   // Ancho mínimo (zoom al 200 %): los días pasan a otra fila en vez de salirse de la pantalla.
   @media (max-width: 360px) {
@@ -24,21 +24,16 @@
   }
   min-height: 64px;
   padding: 8px 10px;
-  border-radius: 14px;
-  border: 2px solid var(--pz-line-strong);
-  background: var(--pz-surface);
+  border-radius: var(--pz-radius-control);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  background: var(--pz-fill, var(--pz-surface));
   color: var(--pz-text);
   text-align: left;
   display: flex;
   flex-direction: column;
   gap: 2px;
   &.on {
-    border-color: var(--pz-text);
-    background: var(--pz-text);
-    color: var(--pz-bg);
-    .d-meta {
-      color: var(--pz-bg);
-    }
+    box-shadow: var(--pz-shadow-btn);
   }
 }
 .d-num {
@@ -56,7 +51,7 @@
   color: var(--pz-text-2);
 }
 .d-alert {
-  color: var(--pz-warn);
+  color: var(--pz-text);
   font-style: normal;
   margin-left: 4px;
 }
@@ -74,9 +69,6 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--pz-line);
-  background: var(--pz-surface);
   color: inherit;
   text-align: left;
   font-size: var(--pz-text-sm);
@@ -105,7 +97,7 @@
   color: var(--pz-text-2);
   font-size: var(--pz-text-sm);
 }
-// Número de paso: círculo de tinta con la cifra en papel.
+// Número de paso: círculo amarillo con borde de tinta y la cifra en tinta.
 .n,
 .n3 {
   display: inline-grid;
@@ -113,21 +105,23 @@
   flex: none;
   width: 28px;
   height: 28px;
+  box-sizing: border-box;
   border-radius: 50%;
-  background: var(--pz-text);
-  color: var(--pz-bg);
+  border: var(--pz-border-control) solid var(--pz-ink);
+  background: var(--pz-yellow);
+  color: var(--pz-ink);
   font-family: var(--pz-font-display);
   font-size: var(--pz-text-md);
+  font-weight: 700;
   line-height: 1;
 }
+// Sobre el botón rosa: el círculo va en tinta con la cifra en papel.
 .n3 {
-  background: var(--pz-on-accent);
-  color: var(--pz-accent);
+  background: var(--pz-ink);
+  color: var(--pz-paper);
   margin-right: var(--pz-space-2);
 }
 .map-box {
-  border-radius: 16px;
-  background: var(--pz-surface);
   padding: 10px 8px 4px;
 }
 .view-seg {
@@ -167,19 +161,19 @@
       width: 28px;
       height: 28px;
       border-radius: 50%;
-      border: 2px solid var(--pz-line-strong);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       color: var(--pz-text);
       font-family: var(--pz-font-display);
       font-size: var(--pz-text-md);
     }
     &.on {
-      border-bottom-color: var(--pz-accent);
+      border-bottom-color: var(--pz-line-strong);
       color: var(--pz-text);
       font-weight: 700;
       b {
-        border-color: var(--pz-text);
-        background: var(--pz-text);
-        color: var(--pz-bg);
+        border-color: var(--pz-ink);
+        background: var(--pz-yellow);
+        color: var(--pz-ink);
       }
     }
   }
@@ -192,7 +186,8 @@
   margin: 0 4px 0 10px;
   vertical-align: baseline;
   &.sel {
-    background: var(--pz-accent);
+    background: var(--pz-yellow);
+    box-shadow: 0 0 0 2px var(--pz-line-strong);
   }
 }
 .dot {
@@ -201,11 +196,12 @@
   height: 10px;
   border-radius: 50%;
   margin: 0 3px 0 8px;
+  box-shadow: 0 0 0 2px var(--pz-line-strong);
   &.has {
-    background: var(--pz-ok);
+    background: var(--pz-mint);
   }
   &.hurt {
-    background: var(--pz-danger);
+    background: var(--pz-danger-fill);
   }
 }
 .or {
@@ -232,29 +228,41 @@
   border-radius: 999px;
   font-size: var(--pz-text-md);
   border: 2px solid var(--pz-line-strong);
-  background: transparent;
+  background: var(--pz-surface);
   color: inherit;
+  box-shadow: var(--pz-shadow-btn);
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  &:active {
+    transform: translate(var(--pz-press), var(--pz-press));
+    box-shadow: none;
+  }
   b {
-    background: var(--pz-ok);
-    color: var(--pz-surface);
+    background: var(--pz-ink);
+    color: var(--pz-paper);
     border-radius: 999px;
     padding: 0 7px;
     font-size: var(--pz-text-xs);
   }
+  // Con ejercicios: menta. Con lesión: rojo suave con aviso. Elegida: amarillo. Siempre tinta encima.
   &.has {
-    border-color: var(--pz-ok);
+    background: var(--pz-mint);
+    color: var(--pz-ink);
+    border-color: var(--pz-ink);
   }
   &.hurt {
-    border-color: var(--pz-danger);
-    color: var(--pz-danger);
+    background: var(--pz-danger-fill);
+    color: var(--pz-ink);
+    border-color: var(--pz-ink);
+    &::before {
+      content: '⚠';
+    }
   }
   &.sel {
-    background: var(--pz-accent);
-    border-color: var(--pz-accent);
-    color: var(--pz-on-accent);
+    background: var(--pz-yellow);
+    border-color: var(--pz-ink);
+    color: var(--pz-ink);
   }
 }
 
@@ -282,26 +290,24 @@
   }
 }
 .time-track {
-  height: 10px;
-  border-radius: 5px;
-  background: var(--pz-line);
-  overflow: hidden;
   margin: 6px 0 4px;
 }
-.time-fill {
-  height: 100%;
-  background: var(--pz-accent);
-  .over & {
-    background: var(--pz-danger);
-  }
+.over .time-fill {
+  background: var(--pz-danger-fill);
 }
 .empty {
   text-align: center;
   padding: 32px 0;
 }
 .custom {
-  color: var(--pz-accent-text) !important;
+  display: inline-block;
+  padding: 0 var(--pz-space-2);
+  border: var(--pz-border-control) solid var(--pz-ink);
+  border-radius: var(--pz-radius-pill);
+  background: var(--pz-lav);
+  color: var(--pz-ink) !important;
   font-size: var(--pz-text-xs) !important;
+  font-weight: 700;
 }
 ion-reorder {
   min-width: var(--pz-target);
@@ -313,32 +319,13 @@ ion-reorder {
 .warn {
   display: flex;
   gap: var(--pz-space-3);
-  border: 1px solid var(--pz-line-strong);
-  border-left: 6px solid var(--pz-text-2);
-  background: var(--pz-surface);
-  border-radius: var(--pz-radius-control);
   padding: var(--pz-space-3);
-  margin: var(--pz-space-2) 0;
+  margin: var(--pz-space-3) var(--pz-space-1) var(--pz-space-3) 0;
   p {
     margin: 0 0 var(--pz-space-1);
   }
   ion-button {
     margin: var(--pz-space-1) 0 0;
-  }
-  &.medio {
-    border-left-color: var(--pz-warn);
-    .warn-icon,
-    .warn-title {
-      color: var(--pz-warn);
-    }
-  }
-  &.alto {
-    border-color: var(--pz-danger);
-    border-left-color: var(--pz-danger);
-    .warn-icon,
-    .warn-title {
-      color: var(--pz-danger);
-    }
   }
 }
 .warn-icon {
@@ -360,8 +347,7 @@ ion-reorder {
 
 // ---------- Hojas ----------
 .part-intro {
-  background: var(--pz-surface);
-  border-radius: 12px;
+  margin-right: var(--pz-space-1);
   padding: 10px 12px;
   p {
     margin: 2px 0;
@@ -369,8 +355,8 @@ ion-reorder {
 }
 .count {
   font-weight: 600;
-  &.full {
-    color: var(--pz-danger);
+  &.full::after {
+    content: ' · completo';
   }
 }
 .sec {
@@ -396,16 +382,12 @@ ion-reorder {
   min-height: 72px;
   padding: 8px;
   margin: 8px 0;
-  border: 2px solid var(--pz-line);
-  border-radius: var(--pz-radius-card);
-  &.rec {
-    border-color: var(--pz-text);
-  }
+  margin-right: var(--pz-space-1);
   img {
     width: 64px;
     height: 48px;
     object-fit: contain;
-    background: var(--pz-surface);
+    background: var(--pz-paper);
     border-radius: 8px;
     flex: none;
   }
@@ -438,7 +420,20 @@ ion-reorder {
   }
   strong {
     text-align: center;
-    font-size: 1.4rem;
+    font-family: var(--pz-font-display);
+    font-size: var(--pz-display-1);
+    font-weight: 700;
+  }
+}
+@media (max-width: 260px) {
+  .field {
+    grid-template-columns: 1fr 1fr 1fr;
+    strong {
+      order: 2;
+    }
+    span {
+      grid-column: 1 / -1;
+    }
   }
 }
 .edit-actions {
@@ -449,13 +444,16 @@ ion-reorder {
 
 // ---------- Revisión ----------
 .gauge {
-  border-radius: 16px;
+  margin-right: var(--pz-space-1);
   padding: 14px;
-  background: var(--pz-surface);
   text-align: center;
   strong {
     display: block;
-    font-size: 1.8rem;
+    font-family: var(--pz-font-display);
+    font-size: var(--pz-display-2);
+    font-weight: 700;
+    line-height: 1.05;
+    text-transform: uppercase;
   }
   small {
     display: block;
@@ -469,19 +467,21 @@ ion-reorder {
   margin-top: 6px;
   i {
     width: 40px;
-    height: 10px;
-    border-radius: 5px;
-    background: var(--pz-line);
+    height: 14px;
+    box-sizing: border-box;
+    border: var(--pz-border-control) solid var(--pz-ink);
+    border-radius: var(--pz-radius-pill);
+    background: var(--pz-paper);
     &.on {
-      background: var(--pz-accent);
+      background: var(--pz-mint);
     }
   }
 }
 .gauge[data-level='3'] .bars i.on {
-  background: var(--pz-warn);
+  background: var(--pz-yellow);
 }
 .gauge[data-level='4'] .bars i.on {
-  background: var(--pz-danger);
+  background: var(--pz-danger-fill);
 }
 .sum-day {
   width: 100%;
@@ -489,7 +489,7 @@ ion-reorder {
   text-align: left;
   padding: 10px 4px;
   border: 0;
-  border-bottom: 1px solid var(--pz-line);
+  border-bottom: var(--pz-border-control) dashed var(--pz-line);
   background: transparent;
   color: inherit;
   small {
@@ -507,23 +507,6 @@ ion-reorder {
     text-align: right;
   }
 }
-.track {
-  height: 10px;
-  border-radius: 5px;
-  background: var(--pz-line);
-  overflow: hidden;
-}
-.fill {
-  height: 100%;
-  background: var(--pz-ok);
-  &.bajo {
-    background: var(--pz-warn);
-  }
-  &.alto {
-    background: var(--pz-danger);
-  }
-}
-
 // ---------- Barra inferior ----------
 .actions {
   display: flex;

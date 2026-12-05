@@ -6,6 +6,7 @@ import { alertCircleOutline, checkmarkCircleOutline, fitnessOutline } from 'ioni
 import { muscleName, patternName } from '../core/anatomy/muscles';
 import type { Exercise } from '../core/models';
 import { factsFor } from '../core/training/exercise-facts';
+import { ExplainComponent } from '../pages/workout/parts/explain.component';
 
 /**
  * Tres líneas (para qué sirve, lo bueno y lo que hay que cuidar) y, debajo, la ficha del catálogo:
@@ -14,26 +15,26 @@ import { factsFor } from '../core/training/exercise-facts';
  */
 @Component({
   selector: 'app-exercise-facts',
-  imports: [IonIcon],
+  imports: [IonIcon, ExplainComponent],
   template: `
     @if (f(); as x) {
       <ul class="facts">
-        <li class="para">
+        <li class="para pz-fill-section">
           <ion-icon name="fitness-outline" aria-hidden="true"></ion-icon>
           <span><b>Sirve para:</b> {{ x.para }}</span>
         </li>
-        <li class="pro">
+        <li class="pro pz-fill-mint">
           <ion-icon name="checkmark-circle-outline" aria-hidden="true"></ion-icon>
           <span>{{ x.pros.join(' · ') }}</span>
         </li>
-        <li class="con">
+        <li class="con pz-fill-yellow">
           <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
           <span>{{ x.contras.join(' · ') }}</span>
         </li>
       </ul>
     }
     @if (sheet(); as d) {
-      <details class="sheet">
+      <details class="sheet pz-fold">
         <summary>Ficha técnica {{ d.verified ? '(verificada)' : '(pendiente de revisión)' }}</summary>
         <dl>
           <dt>Patrón de movimiento</dt>
@@ -70,10 +71,11 @@ import { factsFor } from '../core/training/exercise-facts';
           }
         </dl>
         @if (!d.verified) {
-          <p class="pending">
-            Esta ficha aún no fue revisada: los músculos vienen del dataset original y el patrón, si aparece, se dedujo
-            del nombre. Errores, precauciones y variantes: sin información.
-          </p>
+          <p class="pending">Esta ficha aún no fue revisada: no la tomes como dato confirmado.</p>
+          <app-explain label="¿Por qué?">
+            Los músculos vienen del dataset original y el patrón, si aparece, se dedujo del nombre. Errores,
+            precauciones y variantes: sin información.
+          </app-explain>
         }
       </details>
     }
@@ -81,56 +83,50 @@ import { factsFor } from '../core/training/exercise-facts';
   styles: `
     .facts {
       list-style: none;
-      margin: 8px 0 4px;
+      margin: var(--pz-space-2) 0 var(--pz-space-2);
       padding: 0;
       display: grid;
-      gap: 6px;
-      font-size: 0.85rem;
+      gap: var(--pz-space-2);
+      font-size: var(--pz-text-sm);
       line-height: 1.3;
     }
+    /* Cada línea es una etiqueta pastel con ícono y texto (nunca solo color). */
     li {
       display: flex;
-      gap: 8px;
+      gap: var(--pz-space-2);
       align-items: flex-start;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      color: var(--pz-ink);
     }
     ion-icon {
       flex: none;
-      font-size: 1.15rem;
+      font-size: 1.25rem;
       margin-top: 1px;
-    }
-    .para ion-icon {
-      color: var(--ion-color-primary);
-    }
-    .pro ion-icon {
-      color: var(--ion-color-success);
-    }
-    .con ion-icon {
-      color: var(--ion-color-warning-shade);
+      color: var(--pz-ink);
     }
     .sheet {
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
       line-height: 1.35;
     }
     .sheet summary {
       min-height: var(--pz-target);
-      display: flex;
-      align-items: center;
-      color: var(--ion-color-primary);
-      cursor: pointer;
+      font-size: var(--pz-text-md);
     }
     dl {
-      margin: 0 0 8px;
+      margin: 0 0 var(--pz-space-2);
     }
     dt {
-      font-weight: 600;
-      margin-top: 6px;
+      font-weight: 700;
+      margin-top: var(--pz-space-2);
     }
     dd {
       margin: 0;
     }
     .pending {
-      margin: 0 0 8px;
-      font-style: italic;
+      margin: 0 0 var(--pz-space-1);
+      font-weight: 700;
     }
   `,
 })

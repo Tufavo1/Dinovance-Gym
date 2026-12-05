@@ -72,6 +72,8 @@ export interface PlanCtx {
   exercise_areas: string[];
   /** 'asistido' si la carga del ejercicio es de asistencia (más carga = más fácil). */
   load_direction?: 'normal' | 'asistido';
+  /** Unidad que se escribe tras un peso ("kg", "lb"); "" si no es de masa. Por defecto "kg". */
+  unit_label?: string;
 }
 
 export interface PlanInput {
@@ -108,8 +110,7 @@ export interface PlannedExercise {
 const EFFECTIVE_KINDS: readonly SetKind[] = ['efectiva', 'top', 'backoff'];
 const REASONS: readonly string[] = ['fuerza', 'fatiga', 'tecnica', 'dolor', 'descanso', 'tiempo'];
 const MS_PER_DAY = 86_400_000;
-const CALIBRATION_TEXT =
-  'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.';
+const CALIBRATION_TEXT = 'Primera vez con este ejercicio: elige una carga con la que te sobren repeticiones.';
 
 /** Decisiones que fijan la carga: subir/bajar, E1 y los mantener por A3/A8/bloqueo de progresión. */
 const LOAD_RULES: readonly string[] = ['E1', 'A3', 'A8'];
@@ -266,6 +267,7 @@ export function planSessionExercise(input: PlanInput): PlannedExercise {
     level: ctx.level,
     exercise_areas: ctx.exercise_areas,
     ...(ctx.load_direction ? { load_direction: ctx.load_direction } : {}),
+    ...(ctx.unit_label !== undefined ? { unit_label: ctx.unit_label } : {}),
   });
   const base = effectiveCount(item);
   const state: ExerciseState = {
@@ -284,6 +286,7 @@ export function planSessionExercise(input: PlanInput): PlannedExercise {
   const r = applyDecisions(state, proposed, week, {
     cautious: ctx.cautious,
     level: ctx.level,
+    ...(ctx.unit_label !== undefined ? { unit_label: ctx.unit_label } : {}),
     ...(days !== undefined ? { days_since_last_session: days } : {}),
   });
   const explanation = history.length ? [...new Set(r.applied.map((d) => d.justification))] : [CALIBRATION_TEXT];

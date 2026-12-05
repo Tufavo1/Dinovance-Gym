@@ -119,7 +119,7 @@ describe('informe semanal', () => {
     expect(r.sessions.done).toBe(0);
     expect(r.exercises).toHaveLength(0);
     expect(r.improved).toHaveLength(0);
-    expect(r.summary).toMatch(/No hay entrenamientos registrados/);
+    expect(r.summary).toMatch(/Sin entrenamientos esta semana/);
   });
 
   it('solo cuenta entrenamientos terminados y de esa semana', () => {
@@ -197,8 +197,8 @@ describe('informe semanal', () => {
     );
     const text = tired.recommendations.join(' ');
     expect(text).toMatch(/Fatiga alta declarada/);
-    expect(text).toMatch(/Molestia declarada en hombro/);
-    expect(text).toMatch(/conviene mantener 30 kg una semana más/);
+    expect(text).toMatch(/Molestia en hombro/);
+    expect(text).toMatch(/mantén 30 kg una semana más/);
   });
 
   it('detecta estancamiento y aumentos bruscos de volumen', () => {
@@ -247,10 +247,10 @@ describe('informe semanal', () => {
       ['prensa', DEFAULT_LOAD_SETTINGS],
     ]);
     const uno = buildWeeklyReport(input({ workouts: [w], sets: sets(w, 'press', 30, [10, 9, 8]), settings }));
-    expect(uno.summary).toMatch(/\b1 grupo muscular con trabajo directo/);
+    expect(uno.summary).toMatch(/\b1 grupo con trabajo directo/);
     expect(uno.summary).not.toMatch(/1 grupos/);
     const varios = buildWeeklyReport(input({ workouts: [w], sets: sets(w, 'prensa', 60, [10, 9, 8]), settings }));
-    expect(varios.summary).toMatch(/\b[2-9] grupos musculares con trabajo directo/);
+    expect(varios.summary).toMatch(/\b[2-9] grupos con trabajo directo/);
   });
 
   it('genera informes solo de semanas ya terminadas y sin informe', () => {

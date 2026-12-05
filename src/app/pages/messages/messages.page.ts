@@ -72,18 +72,21 @@ import { StateMessageComponent } from '../../shared/state-message.component';
             (action)="load()"
           ></app-state-message>
         } @else {
-          <p class="hint">
-            Avisos de tu entrenador virtual según tu progreso, tu recuperación y tu rutina. Actualizados al
-            {{ today }}.
-          </p>
+          <p class="hint">Avisos sobre tu progreso y tu rutina. Al {{ today }}.</p>
           @for (m of msgs.messages(); track m.id) {
-            <article class="msg" [class.unread]="!seen.has(m.id)" [class.warn]="m.tone === 'warning'">
+            <article
+              class="msg pz-sticker"
+              [class.unread]="!seen.has(m.id)"
+              [class.pz-fill-yellow]="m.tone === 'warning'"
+              [class.pz-fill-mint]="m.tone === 'success'"
+              [class.pz-fill-section]="m.tone === 'info' && !seen.has(m.id)"
+            >
               <ion-icon [name]="m.icon" class="ico" aria-hidden="true"></ion-icon>
               <div class="body">
                 <h2>
                   {{ m.title }}
                   @if (!seen.has(m.id)) {
-                    <span class="new">Nuevo</span>
+                    <span class="pz-tag new">Nuevo</span>
                   }
                 </h2>
                 <p>{{ m.body }}</p>
@@ -94,8 +97,8 @@ import { StateMessageComponent } from '../../shared/state-message.component';
             </article>
           } @empty {
             <app-state-message
-              title="No tienes mensajes por ahora"
-              text="Cuando haya algo que avisarte sobre tu progreso o tu rutina, aparece aquí."
+              title="Sin mensajes por ahora"
+              text="Cuando haya algo que avisarte, aparece aquí."
             ></app-state-message>
           }
         }
@@ -106,22 +109,23 @@ import { StateMessageComponent } from '../../shared/state-message.component';
     .msg {
       display: flex;
       gap: var(--pz-space-3);
-      margin: 0 0 var(--pz-space-3);
+      margin: 0 0 var(--pz-space-4);
       padding: var(--pz-space-3) var(--pz-space-4);
-      border: 1px solid var(--pz-line);
-      border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
+      color: var(--pz-text);
     }
-    .msg.unread {
-      border: 2px solid var(--pz-accent);
-    }
-    .msg.warn {
-      border-left: 6px solid var(--pz-warn);
-    }
+    /* Icono en una mancha con borde de tinta; el texto del mensaje nunca depende solo del color. */
     .ico {
       flex: none;
-      font-size: 1.7rem;
-      color: var(--pz-accent-text);
+      box-sizing: content-box;
+      width: 1.5rem;
+      height: 1.5rem;
+      padding: var(--pz-space-2);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-section);
+      color: var(--pz-ink);
+      font-size: 1.5rem;
     }
     .body {
       min-width: 0;
@@ -129,7 +133,9 @@ import { StateMessageComponent } from '../../shared/state-message.component';
     .body h2 {
       margin: 0 0 var(--pz-space-1);
       padding: 0;
-      font-size: var(--pz-text-lg);
+      font-size: 1.4rem;
+      line-height: 1.1;
+      overflow-wrap: anywhere;
     }
     .body h2::after {
       display: none;
@@ -138,16 +144,9 @@ import { StateMessageComponent } from '../../shared/state-message.component';
       margin: 0 0 var(--pz-space-2);
     }
     .new {
-      display: inline-block;
       margin-left: var(--pz-space-2);
       padding: 0 var(--pz-space-2);
-      border-radius: 4px;
-      background: var(--pz-text);
-      color: var(--pz-bg);
-      font-family: var(--pz-font-text);
-      font-size: var(--pz-text-sm);
-      letter-spacing: 0;
-      text-transform: none;
+      font-size: var(--pz-text-md);
       vertical-align: middle;
     }
     .go {
@@ -156,6 +155,12 @@ import { StateMessageComponent } from '../../shared/state-message.component';
       min-height: var(--pz-target);
       color: var(--pz-accent-text);
       font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .pz-on-pastel .go,
+    .msg[class*='pz-fill'] .go {
+      color: var(--pz-ink);
     }
   `,
 })

@@ -169,7 +169,115 @@ h3 {
   line-height: 1.15;
 }
 
-/* Foco visible en todo el sitio: anillo de 3 px en coral con separación. */
+/* Color de sección: cada pantalla fija su color en su raíz (--pz-section y --pz-section-deep).
+   Hoy y entrenamiento = rosa; Plan y rutinas = celeste; Progreso, informe y evolución = menta;
+   Tú, datos, mensajes y pareja = lavanda. Lo que no está aquí (acceso, registro, modales) usa el rosa. */
+app-home,
+app-workout,
+app-login,
+app-register,
+app-onboarding {
+  --pz-section: var(--pz-sec-hoy);
+  --pz-section-deep: var(--pz-sec-hoy-deep);
+}
+/* Color de fase del entrenamiento: descanso en celeste, cierre en menta y logrado en amarillo. */
+app-workout.ph-rest {
+  --pz-section: var(--pz-sky);
+  --pz-section-deep: var(--pz-sky-deep);
+}
+app-workout.ph-finish {
+  --pz-section: var(--pz-mint);
+  --pz-section-deep: var(--pz-mint-deep);
+}
+app-workout.ph-done {
+  --pz-section: var(--pz-yellow);
+  --pz-section-deep: var(--pz-yellow-deep);
+}
+app-routine,
+app-routines,
+app-manual {
+  --pz-section: var(--pz-sec-plan);
+  --pz-section-deep: var(--pz-sec-plan-deep);
+}
+app-progress,
+app-report,
+app-evolution {
+  --pz-section: var(--pz-sec-progreso);
+  --pz-section-deep: var(--pz-sec-progreso-deep);
+}
+app-me,
+app-data,
+app-science,
+app-messages,
+app-partner {
+  --pz-section: var(--pz-sec-tu);
+  --pz-section-deep: var(--pz-sec-tu-deep);
+}
+
+/* Sobre un pastel el texto y los bordes van SIEMPRE en tinta (también en modo oscuro). Esta clase y los rellenos
+   .pz-fill-* reajustan los tokens de texto, línea y sombra para todo lo que quede dentro. */
+.pz-on-pastel,
+.pz-fill-section,
+.pz-fill-pink,
+.pz-fill-sky,
+.pz-fill-yellow,
+.pz-fill-mint,
+.pz-fill-lav,
+.pz-fill-danger,
+.hero {
+  --pz-text: var(--pz-ink);
+  --pz-text-2: var(--pz-ink-2);
+  --pz-line: rgba(var(--pz-ink-rgb), 0.3);
+  --pz-line-strong: var(--pz-ink);
+  --pz-shadow-color: var(--pz-ink);
+  --pz-surface: var(--pz-paper);
+  --pz-accent-text: var(--pz-ink);
+  --pz-ok: var(--pz-ok-on-pastel);
+  --pz-warn: var(--pz-warn-on-pastel);
+  --pz-danger: var(--pz-danger-on-pastel);
+  color: var(--pz-ink);
+}
+.pz-fill-section {
+  --pz-fill: var(--pz-section);
+}
+.pz-fill-pink {
+  --pz-fill: var(--pz-pink);
+}
+.pz-fill-sky {
+  --pz-fill: var(--pz-sky);
+}
+.pz-fill-yellow {
+  --pz-fill: var(--pz-yellow);
+}
+.pz-fill-mint {
+  --pz-fill: var(--pz-mint);
+}
+.pz-fill-lav {
+  --pz-fill: var(--pz-lav);
+}
+.pz-fill-danger {
+  --pz-fill: var(--pz-danger-fill);
+}
+.pz-fill-section,
+.pz-fill-pink,
+.pz-fill-sky,
+.pz-fill-yellow,
+.pz-fill-mint,
+.pz-fill-lav,
+.pz-fill-danger {
+  --background: var(--pz-fill);
+  background: var(--pz-fill);
+}
+
+/* Sticker genérico (cajas propias): borde de tinta de 2,5 px, radio de 18 px y sombra sólida de 4 px. */
+.pz-sticker {
+  border: var(--pz-border-card) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-card);
+  box-shadow: var(--pz-shadow);
+}
+
+/* Foco visible en todo el sitio: anillo de 3 px con separación (rosa intenso en claro, rosa pastel en oscuro;
+   en tinta sobre un pastel). */
 :focus-visible,
 .ion-focused,
 ion-input:focus-within,
@@ -178,12 +286,21 @@ ion-select:focus-within {
   outline: 3px solid var(--pz-accent-text);
   outline-offset: 2px;
 }
+ion-header :focus-visible,
+ion-header .ion-focused {
+  outline-color: var(--pz-ink);
+}
 ion-button.ion-focused,
 ion-item.ion-focused,
 ion-segment-button.ion-focused,
 ion-back-button.ion-focused {
   --background-focused: transparent;
   --background-focused-opacity: 0;
+}
+
+/* Fondo de las pantallas: crema (o violeta oscuro) con un patrón de puntos muy sutil. */
+ion-content {
+  --background: var(--pz-dots) 0 0 / var(--pz-dots-size), var(--pz-bg);
 }
 
 /* Contenedor centrado para formularios (se ve bien en móvil y en pantallas grandes) */
@@ -213,15 +330,15 @@ ion-radio::part(label) {
   margin-top: 2px;
 }
 
-/* Título de sección: Barlow Condensed en mayúsculas con trazo de tiza en coral.
-   Es el rasgo de identidad que se repite en toda la app. */
+/* Título de sección: Barlow Condensed 700 en mayúsculas, grande, con una pastilla del color de la sección
+   (borde de tinta) debajo. Es el rasgo de identidad que se repite en toda la app. */
 .section-title,
 .page h2 {
   position: relative;
   margin: 20px 0 8px;
-  padding-bottom: 10px;
+  padding-bottom: 14px;
   font-family: var(--pz-font-display);
-  font-size: 1.3rem;
+  font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -232,10 +349,12 @@ ion-radio::part(label) {
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--pz-accent);
+  width: 44px;
+  height: 10px;
+  box-sizing: border-box;
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-pill);
+  background: var(--pz-section);
 }
 
 .hint {
@@ -257,14 +376,27 @@ ion-toggle {
 }
 ion-checkbox {
   --border-color: var(--pz-line-strong);
-  --border-radius: 6px;
+  --border-width: var(--pz-border-control);
+  --border-radius: 8px;
   --checkbox-background-checked: var(--pz-accent);
-  --border-color-checked: var(--pz-accent);
-  --checkmark-color: var(--pz-on-accent);
+  --border-color-checked: var(--pz-line-strong);
+  --checkmark-color: var(--pz-ink);
+  --checkmark-width: 4px;
 }
 ion-radio {
   --color: var(--pz-line-strong);
-  --color-checked: var(--pz-accent);
+  --color-checked: var(--pz-accent-text);
+}
+/* Conmutador: pista con borde de tinta y asa visible en ambos estados (≥3:1). */
+ion-toggle {
+  --track-background: var(--pz-surface);
+  --track-background-checked: var(--pz-accent);
+  --handle-background: var(--pz-line-strong);
+  --handle-background-checked: var(--pz-ink);
+}
+ion-toggle::part(track) {
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  box-sizing: border-box;
 }
 
 .page ion-item {
@@ -276,11 +408,12 @@ ion-item {
 
 /* Grupo de opciones: una "región común" visual para respuestas de una misma pregunta */
 ion-list.group {
-  margin: 0 0 8px;
-  border-radius: var(--pz-radius-control);
+  margin: 0 var(--pz-space-1) var(--pz-space-3) 0;
+  border-radius: var(--pz-radius-card);
   overflow: hidden;
-  background: var(--ion-item-background, var(--ion-background-color));
-  border: 1px solid var(--pz-line);
+  background: var(--pz-surface);
+  border: var(--pz-border-card) solid var(--pz-line-strong);
+  box-shadow: var(--pz-shadow);
 }
 
 /* Más espacio ENTRE preguntas, menos entre una pregunta y sus respuestas */
@@ -303,15 +436,18 @@ ion-list.group {
 }
 
 /* ---------------------------------------------------------------------------
- * Identidad "Pizarra de entrenador"
+ * Identidad "Stickers con borde"
+ * Borde de tinta (2,5 px en tarjetas, 2 px en controles), sombra sólida desplazada sin desenfoque
+ * (4 px en tarjetas, 3 px en botones) y radios de 18 / 14 px / píldora.
  * ------------------------------------------------------------------------ */
 
-/* Cabecera: papel o pizarra, título en tinta o tiza, filo inferior de línea. */
+/* Cabecera: banda del color de la sección con título en tinta y filo inferior de tinta. */
 ion-header ion-toolbar {
-  --background: var(--pz-bg);
-  --color: var(--pz-text);
-  --border-color: var(--pz-line);
-  --border-width: 0 0 1px 0;
+  --background: var(--pz-section);
+  --color: var(--pz-ink);
+  --ion-toolbar-color: var(--pz-ink);
+  --border-color: var(--pz-ink);
+  --border-width: 0 0 var(--pz-border-card) 0;
   --min-height: 56px;
 }
 ion-header,
@@ -326,8 +462,8 @@ ion-footer.footer-md::before {
 }
 ion-footer ion-toolbar {
   --background: var(--pz-bg);
-  --border-color: var(--pz-line);
-  --border-width: 1px 0 0 0;
+  --border-color: var(--pz-line-strong);
+  --border-width: var(--pz-border-card) 0 0 0;
   // Zonas seguras: el último footer respeta la muesca inferior; mínimo 12 px.
   --padding-bottom: max(var(--ion-safe-area-bottom, 0px), 12px);
 }
@@ -335,42 +471,65 @@ ion-footer ion-toolbar {
 ion-footer:has(+ app-tab-bar) ion-toolbar {
   --padding-bottom: 12px;
 }
+ion-header ion-toolbar ion-title {
+  --color: var(--pz-ink);
+  color: var(--pz-ink);
+}
 ion-toolbar ion-title {
   font-family: var(--pz-font-display);
   font-weight: 700;
-  font-size: var(--pz-text-lg);
+  font-size: 1.4rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 ion-header ion-toolbar ion-button,
 ion-header ion-toolbar ion-back-button {
-  --color: var(--pz-text);
+  --color: var(--pz-ink);
 }
 ion-header ion-progress-bar {
-  --background: var(--pz-line);
+  --background: var(--pz-surface);
 }
 
-/* Botones: primario coral sólido, secundario contorno de tinta, terciario texto. */
+/* Botones: sticker con borde de 2 px, radio de 14 px y sombra sólida de 3 px. Al presionar se desplazan 3 px y
+   pierden la sombra, como si se hundieran. El primario es rosa con tinta; el secundario, contorno sobre surface. */
 ion-button {
   --border-radius: var(--pz-radius-control);
   --box-shadow: none;
+  --border-width: var(--pz-border-control);
+  --border-style: solid;
+  --border-color: var(--pz-line-strong);
+  --ripple-color: transparent;
   --padding-top: 10px;
   --padding-bottom: 10px;
   min-height: 52px;
+  border-radius: var(--pz-radius-control);
+  box-shadow: var(--pz-shadow-btn);
   font-family: var(--pz-font-display);
   font-size: var(--pz-text-lg);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  transition:
+    transform var(--pz-dur-1) var(--pz-ease),
+    box-shadow var(--pz-dur-1) var(--pz-ease);
 }
 ion-button::part(native) {
   min-height: 52px;
-  transition:
-    background-color var(--pz-dur-1) var(--pz-ease),
-    transform var(--pz-dur-1) var(--pz-ease);
+  transition: background-color var(--pz-dur-1) var(--pz-ease);
 }
-ion-button:active::part(native) {
-  transform: translateY(1px);
+ion-button:not([fill='clear']):not([disabled]):active,
+ion-button:not([fill='clear']).ion-activated {
+  transform: translate(var(--pz-press), var(--pz-press));
+  box-shadow: none;
+}
+ion-button[disabled] {
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ion-button,
+  ion-button::part(native) {
+    transition: none;
+  }
 }
 ion-button[expand='block'] {
   margin: 12px 0;
@@ -383,18 +542,53 @@ ion-button[size='small']::part(native) {
   min-height: var(--pz-target);
 }
 ion-button[fill='outline'] {
-  --border-width: 2px;
+  --border-width: var(--pz-border-control);
 }
 ion-button[fill='outline']:not([color]),
-ion-button[fill='outline'][color='light'] {
+ion-button[fill='outline'][color='light'],
+ion-button[fill='outline'][color='primary'] {
   --color: var(--pz-text);
-  --border-color: var(--pz-text);
+  --border-color: var(--pz-line-strong);
+  --background: var(--pz-surface);
+}
+/* Texto o contorno de peligro sobre un fondo neutro: el rojo "deep" (el relleno pastel no contrasta como texto). */
+ion-button[fill='outline'][color='danger'],
+ion-button[fill='clear'][color='danger'] {
+  --color: var(--pz-danger);
+  --border-color: var(--pz-danger);
+  --background: var(--pz-surface);
+}
+ion-button[fill='clear'][color='danger'] {
   --background: transparent;
+}
+/* Ionic pinta el texto de los botones con color en contorno y texto con --ion-color-base (el relleno pastel, que
+   no se puede cambiar porque `.ion-color-*` la fija con !important): se reemplaza por la variante de texto que sí
+   contrasta sobre un fondo neutro. */
+ion-button[fill='clear'][color='primary']::part(native) {
+  color: var(--pz-accent-text);
+}
+ion-button[fill='outline'][color='primary']::part(native) {
+  color: var(--pz-text);
+  border-color: var(--pz-line-strong);
+}
+ion-button[fill='clear'][color='danger']::part(native),
+ion-button[fill='outline'][color='danger']::part(native) {
+  color: var(--pz-danger);
+}
+ion-button[fill='outline'][color='danger']::part(native) {
+  border-color: var(--pz-danger);
 }
 ion-button[fill='clear'] {
   --color: var(--pz-accent-text);
   --background: transparent;
+  --border-width: 0;
   letter-spacing: 0.04em;
+}
+ion-button[fill='clear'],
+ion-buttons ion-button,
+ion-header ion-toolbar ion-button,
+ion-back-button {
+  box-shadow: none;
 }
 ion-button[fill='clear']:focus-visible::part(native),
 ion-button[fill='clear'].ion-focused::part(native) {
@@ -405,13 +599,12 @@ ion-button[color='light'][fill='solid'],
 ion-button[color='light']:not([fill]) {
   --background: var(--pz-surface);
   --color: var(--pz-text);
-  border: 2px solid var(--pz-text);
-  border-radius: var(--pz-radius-control);
 }
-// Botones de cabecera y barras: objetivo táctil de 48 × 48 también en modo iOS.
+// Botones de cabecera y barras: sin sombra ni borde, objetivo táctil de 48 × 48 también en modo iOS.
 ion-buttons ion-button,
 ion-header ion-toolbar ion-button,
 ion-back-button {
+  --border-width: 0;
   min-height: var(--pz-target);
   min-width: var(--pz-target);
   font-size: var(--pz-text-md);
@@ -430,32 +623,34 @@ ion-back-button {
   text-transform: uppercase;
 }
 
-/* Botones dentro de barras inferiores: el footer es papel, no tinta (Ionic invierte el color). */
+/* Botones dentro de barras inferiores: el footer es bg, no tinta (Ionic invierte el color). */
 ion-footer ion-toolbar ion-button {
   --color: var(--ion-color-primary-contrast);
   --background: var(--ion-color-primary);
 }
 ion-footer ion-toolbar ion-button[fill='outline'] {
   --color: var(--pz-text);
-  --background: transparent;
-  --border-color: var(--pz-text);
+  --background: var(--pz-surface);
+  --border-color: var(--pz-line-strong);
 }
 ion-footer ion-toolbar ion-button[fill='clear'] {
   --color: var(--pz-accent-text);
   --background: transparent;
 }
 
-/* Tarjetas: superficie, borde de línea de 1 px, sin sombras duras. */
+/* Tarjetas: sticker con borde de 2,5 px, radio de 18 px y sombra sólida de 4 px. */
 ion-card {
   --background: var(--pz-surface);
-  margin: 12px 0;
+  --color: var(--pz-text);
+  margin: 12px 0 16px;
   border-radius: var(--pz-radius-card);
   box-shadow: var(--pz-shadow);
-  border: 1px solid var(--pz-line);
+  border: var(--pz-border-card) solid var(--pz-line-strong);
 }
 ion-card-title {
+  color: var(--pz-text);
   font-family: var(--pz-font-display);
-  font-size: 1.3rem;
+  font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -475,29 +670,29 @@ ion-card-content {
 }
 
 .page h1 {
-  font-size: var(--pz-display-1);
+  font-size: var(--pz-display-2);
   font-weight: 700;
-  line-height: 1.1;
+  line-height: 1.05;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   margin: 8px 0 6px;
 }
 
-/* Segmento: tablero de dos tonos; el elegido va en tinta con texto papel. */
+/* Segmento: píldora con borde de tinta; la opción elegida es un sticker del color de la sección. */
 ion-segment {
-  --background: transparent;
-  border: 2px solid var(--pz-text);
+  --background: var(--pz-surface);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
   border-radius: var(--pz-radius-control);
   padding: 0;
   min-height: var(--pz-target);
 }
 ion-segment-button {
-  --border-radius: 8px;
-  --indicator-color: var(--pz-text);
+  --border-radius: calc(var(--pz-radius-control) - 3px);
+  --indicator-color: var(--pz-section);
   --indicator-height: 100%;
   --indicator-box-shadow: none;
   --color: var(--pz-text);
-  --color-checked: var(--pz-bg);
+  --color-checked: var(--pz-ink);
   --color-focused: var(--pz-text);
   --padding-top: 0;
   --padding-bottom: 0;
@@ -516,20 +711,23 @@ ion-segment-button::part(indicator) {
 }
 ion-segment-button::part(indicator-background) {
   height: 100%;
-  background: var(--pz-text);
-  border-radius: 8px;
+  box-sizing: border-box;
+  background: var(--pz-section);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  border-radius: calc(var(--pz-radius-control) - 3px);
   box-shadow: none;
 }
 ion-segment-button::part(native) {
   min-height: var(--pz-target);
 }
 
-/* Campos: borde de control (≥3:1), radio de 10 px y alto táctil de 48 px o más. */
+/* Campos: borde de tinta de 2 px (≥3:1), radio de 14 px y alto táctil de 48 px o más. */
 ion-input,
 ion-select,
 ion-textarea {
   --border-radius: var(--pz-radius-control);
   --border-color: var(--pz-line-strong);
+  --border-width: var(--pz-border-control);
   --background: var(--pz-surface);
   --color: var(--pz-text);
   --placeholder-color: var(--pz-text-2);
@@ -542,40 +740,84 @@ ion-input input.native-input,
 ion-textarea .native-wrapper {
   min-height: var(--pz-target);
 }
+/* Chips y badges: píldora con borde, relleno pastel y tinta encima. */
 ion-badge {
-  border-radius: 4px;
+  border-radius: var(--pz-radius-pill);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  box-sizing: border-box;
   font-size: var(--pz-text-xs);
   font-weight: 700;
 }
 
-/* Cinta "Hoy": etiqueta rectangular en tinta con texto papel (estilo cinta de pizarra). */
-.pz-ribbon {
-  display: inline-block;
-  padding: 2px var(--pz-space-2);
-  border-radius: 2px;
-  background: var(--pz-text);
-  color: var(--pz-bg);
-  font-family: var(--pz-font-display);
-  font-size: var(--pz-text-sm);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1.4;
-  text-transform: uppercase;
+/* Caja sticker: borde de tinta de 2,5 px, radio de 18 px, sombra sólida y relleno (--pz-fill de un .pz-fill-* o la superficie). */
+.pz-box {
+  border: var(--pz-border-card) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-card);
+  box-shadow: var(--pz-shadow);
+  background: var(--pz-fill, var(--pz-surface));
 }
 
-/* Cabecera de marca: pizarra con texto de tiza, igual en claro y oscuro. */
+/* Medidor (progreso, volumen, tiempo): pista con borde de tinta y barra pastel con borde de tinta.
+   Menta = en rango o avance, amarillo (.bajo) = falta, rojo suave (.alto) = te pasaste. */
+.pz-meter {
+  height: 18px;
+  box-sizing: border-box;
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-pill);
+  background: var(--pz-surface);
+  overflow: hidden;
+}
+.pz-meter-fill {
+  height: 100%;
+  box-sizing: border-box;
+  border: var(--pz-border-control) solid var(--pz-ink);
+  border-radius: var(--pz-radius-pill);
+  background: var(--pz-mint);
+}
+.pz-meter-fill.bajo {
+  background: var(--pz-yellow);
+}
+.pz-meter-fill.alto {
+  background: var(--pz-danger-fill);
+}
+
+/* Etiqueta sticker (chips de sección, rachas, récords): píldora amarilla con borde, girada -2°.
+   Solo las etiquetas giran; nunca los párrafos. `.pz-ribbon` (Hoy, Activa) es la misma etiqueta. */
+.pz-tag,
+.pz-ribbon {
+  display: inline-block;
+  padding: 2px var(--pz-space-3);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-pill);
+  background: var(--pz-yellow);
+  color: var(--pz-ink);
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-text-md);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  transform: rotate(-2deg);
+}
+.pz-tag.alt {
+  transform: rotate(2deg);
+}
+.pz-tag.sec {
+  background: var(--pz-section);
+}
+
+/* Cabecera de marca (acceso y registro): banda del color de la sección con tinta encima, igual en claro y oscuro. */
 .hero {
-  background: var(--pz-board);
-  color: var(--pz-chalk);
+  background: var(--pz-section);
   padding: 20px 20px 32px;
-  border-bottom: 4px solid var(--pz-accent);
+  border-bottom: var(--pz-border-card) solid var(--pz-ink);
 }
 .hero h1,
 .hero p {
-  color: var(--pz-chalk);
+  color: var(--pz-ink);
 }
 .hero .hint {
-  color: var(--pz-chalk-2);
+  color: var(--pz-ink-2);
 }
 .sheet {
   position: relative;
@@ -590,15 +832,15 @@ ion-label p {
   font-size: var(--pz-text-sm);
 }
 
-/* Titular centrado de una fase de entrenamiento (Descansa, ¡Listo!, ¿Cuántas repeticiones más...?). */
+/* Titular centrado de una fase de entrenamiento (Descansa, ¡Listo!, ¿Cuántas más podías hacer?). */
 .page h2.big {
   margin: var(--pz-space-4) 0 var(--pz-space-2);
-  font-size: var(--pz-display-1);
+  font-size: var(--pz-display-2);
   text-align: center;
 }
 .page h2.big::after {
   left: 50%;
-  margin-left: -18px;
+  margin-left: -22px;
 }
 
 /* Mensaje de error de un campo: texto propio (el de Ionic mide 12 px y no se puede ampliar). */
@@ -628,14 +870,23 @@ ion-item ion-note {
   white-space: nowrap;
   border: 0;
 }
+/* Tabla oculta: fuera del flujo y sin ancho propio, para que su contenido no cree desborde horizontal. */
+table.pz-sr-only {
+  display: block;
+  left: 0;
+  margin: 0;
+  max-width: 1px;
+  clip: rect(0 0 0 0);
+}
 
-/* Sección plegable (details): título en Barlow, objetivo táctil de 48 px y flecha que gira. */
+/* Sección plegable (details): sticker con título en Barlow, objetivo táctil de 48 px y flecha que gira. */
 .pz-fold {
-  margin: var(--pz-space-3) 0 0;
+  margin: var(--pz-space-3) 0 var(--pz-space-4);
   padding: 0 var(--pz-space-4);
-  border: 1px solid var(--pz-line);
+  border: var(--pz-border-card) solid var(--pz-line-strong);
   border-radius: var(--pz-radius-card);
   background: var(--pz-surface);
+  box-shadow: var(--pz-shadow);
 }
 .pz-fold > summary {
   display: flex;
@@ -645,6 +896,7 @@ ion-item ion-note {
   min-height: 56px;
   cursor: pointer;
   list-style: none;
+  overflow-wrap: anywhere;
   font-family: var(--pz-font-display);
   font-size: var(--pz-text-lg);
   font-weight: 700;
@@ -659,8 +911,8 @@ ion-item ion-note {
   flex: none;
   width: 10px;
   height: 10px;
-  border-right: 3px solid var(--pz-text-2);
-  border-bottom: 3px solid var(--pz-text-2);
+  border-right: 3px solid var(--pz-text);
+  border-bottom: 3px solid var(--pz-text);
   transform: rotate(45deg);
   transition: transform var(--pz-dur-2) var(--pz-ease);
 }
@@ -670,17 +922,24 @@ ion-item ion-note {
 .pz-fold[open] {
   padding-bottom: var(--pz-space-3);
 }
+.pz-fold[open] > summary {
+  border-bottom: var(--pz-border-control) dashed var(--pz-line);
+  margin-bottom: var(--pz-space-3);
+}
 .pz-fold .pz-fold-sub {
   margin: calc(var(--pz-space-1) * -1) 0 var(--pz-space-3);
   color: var(--pz-text-2);
   font-size: var(--pz-text-sm);
 }
 
-/* Confirmaciones (ion-alert): texto de 15 px, botones de 48 px y contraste de tinta/coral en ambos modos. */
+/* Confirmaciones (ion-alert): sticker con borde de 2,5 px y sombra sólida, texto de 15 px y botones de 48 px. */
 ion-alert {
   --background: var(--pz-surface);
   --max-width: 360px;
   .alert-wrapper {
+    border: var(--pz-border-card) solid var(--pz-line-strong);
+    border-radius: var(--pz-radius-card);
+    box-shadow: var(--pz-shadow);
     .alert-title {
       font-family: var(--pz-font-display);
       font-size: var(--pz-display-1);
@@ -713,20 +972,38 @@ ion-alert {
   }
 }
 
-/* Selectores: caja con borde de control (≥3:1) y alto táctil; la etiqueta flotante se escala a 0,75, así que
+/* Barras de progreso: pista con borde de tinta y relleno del color de la sección. */
+ion-progress-bar {
+  --background: var(--pz-surface);
+  --progress-background: var(--pz-section);
+  height: 12px;
+  box-sizing: border-box;
+  border: var(--pz-border-control) solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-pill);
+}
+
+/* Selectores: caja con borde de tinta (≥3:1) y alto táctil; la etiqueta flotante se escala a 0,75, así que
    parte de 20 px para quedar en 15 px y no bajar de 14. */
 ion-select {
   min-height: var(--pz-target);
 }
 /* En modo md Ionic ya dibuja el contorno (con --border-color); en ios no, así que se lo damos aquí. */
 ion-select.ios::part(wrapper) {
-  border: 2px solid var(--pz-line-strong);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
   border-radius: var(--pz-radius-control);
   background: var(--pz-surface);
   padding-inline: var(--pz-space-3);
 }
 ion-select::part(label) {
   font-size: var(--pz-text-lg);
+}
+/* Campos de Ionic con contorno (ajustes de carga): el mismo borde de tinta que los selectores. */
+ion-input[fill='outline'],
+ion-textarea[fill='outline'] {
+  --border-color: var(--pz-line-strong);
+  --border-width: var(--pz-border-control);
+  --border-radius: var(--pz-radius-control);
+  min-height: var(--pz-target);
 }
 
 /* Los conmutadores de pantalla (Plan / Progreso) llenan la barra también en ios, donde el contenido de la
@@ -735,7 +1012,7 @@ ion-toolbar.toolbar-segment > * {
   width: 100%;
 }
 
-/* Campos de texto propios: etiqueta siempre visible encima, borde de control y alto táctil de 48 px.
+/* Campos de texto propios: etiqueta siempre visible encima, borde de tinta y alto táctil de 48 px.
    Sustituyen al campo flotante de Ionic, cuya etiqueta se reduce a menos de 14 px. */
 .pz-field {
   margin: 0 0 var(--pz-space-4);
@@ -758,7 +1035,7 @@ ion-toolbar.toolbar-segment > * {
   box-sizing: border-box;
   min-height: var(--pz-target);
   padding: var(--pz-space-2) var(--pz-space-3);
-  border: 2px solid var(--pz-line-strong);
+  border: var(--pz-border-control) solid var(--pz-line-strong);
   border-radius: var(--pz-radius-control);
   background: var(--pz-surface);
   color: var(--pz-text);
@@ -819,9 +1096,10 @@ textarea.pz-input {
  * ------------------------------------------------------------------------ */
 @media (max-width: 260px) {
   :root {
-    --pz-display-1: 1.35rem;
-    --pz-display-2: 1.6rem;
+    --pz-display-1: 1.5rem;
+    --pz-display-2: 1.9rem;
     --pz-display-3: 2rem;
+    --pz-display-4: 2.4rem;
   }
   h1,
   h2,
@@ -839,7 +1117,7 @@ textarea.pz-input {
     --padding-end: 0;
     min-width: var(--pz-target);
   }
-  /* Segmentos: una opción debajo de otra, la elegida en tinta. */
+  /* Segmentos: una opción debajo de otra, la elegida en el color de la sección. */
   ion-segment {
     display: flex;
     flex-direction: column;
@@ -853,8 +1131,8 @@ textarea.pz-input {
     display: none;
   }
   ion-segment-button.segment-button-checked::part(native) {
-    background: var(--pz-text);
-    color: var(--pz-bg);
+    background: var(--pz-section);
+    color: var(--pz-ink);
   }
   /* Botones de los pies de página: el texto envuelve y se apilan. */
   ion-footer ion-button {

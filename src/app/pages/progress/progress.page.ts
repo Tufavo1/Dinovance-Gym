@@ -33,6 +33,7 @@ import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component'
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
+import { ExplainComponent } from '../workout/parts/explain.component';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -58,6 +59,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     HelpButtonComponent,
     SkeletonComponent,
     StateMessageComponent,
+    ExplainComponent,
   ],
   template: `
     <ion-header>
@@ -91,15 +93,15 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
           ></app-state-message>
         } @else if (s(); as st) {
           <section class="kpis" aria-label="Resumen">
-            <div class="kpi">
+            <div class="kpi pz-fill-yellow">
               <strong>{{ st.streakWeeks }}</strong>
               <span>{{ st.streakWeeks === 1 ? 'semana seguida' : 'semanas seguidas' }}</span>
             </div>
-            <div class="kpi">
+            <div class="kpi pz-fill-section">
               <strong>{{ st.last30 }}</strong>
               <span>{{ st.last30 === 1 ? 'entreno en 30 días' : 'entrenos en 30 días' }}</span>
             </div>
-            <div class="kpi">
+            <div class="kpi pz-fill-sky">
               <strong>{{ st.minutesTotal }}</strong>
               <span>{{ st.minutesTotal === 1 ? 'minuto en total' : 'minutos en total' }}</span>
             </div>
@@ -111,7 +113,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
           @if (st.total === 0) {
             <app-state-message
               title="Aún no hay entrenamientos"
-              text="Cuando termines tu primer día guiado verás aquí tu constancia, tu fuerza y tu carga semanal."
+              text="Termina tu primer día y verás aquí tu progreso."
             ></app-state-message>
           } @else {
             <section class="chart-card" aria-labelledby="t-sem">
@@ -122,7 +124,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
             </section>
 
             @if (records().length > 0) {
-              <section class="records" aria-labelledby="t-rec">
+              <section class="records pz-fill-yellow" aria-labelledby="t-rec">
                 <h2 id="t-rec">Récords recientes</h2>
                 <ul>
                   @for (r of records(); track r.id) {
@@ -139,9 +141,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 
             <details class="pz-fold">
               <summary>Kilos movidos por semana</summary>
-              <p class="pz-fold-sub">
-                Peso × repeticiones de todas tus series. Si sube con las semanas, estás progresando.
-              </p>
+              <p class="pz-fold-sub">Peso × repeticiones de todas tus series. Si sube, avanzas.</p>
               <ng-container
                 *ngTemplateOutlet="barsTpl; context: { $implicit: charts().tonnage, cls: 'alt' }"
               ></ng-container>
@@ -151,19 +151,24 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
               <details class="pz-fold">
                 <summary>Series por músculo (7 días)</summary>
                 <p class="pz-fold-sub">
-                  La banda verde es el rango recomendado por semana para tu nivel. Amarillo = te falta; rojo = te
-                  pasaste.
+                  La banda verde es tu rango recomendado. Barra amarilla: te falta. Roja: te pasaste.
                 </p>
                 @for (m of muscles(); track m.key) {
                   <div class="mrow">
                     <span class="lbl">{{ m.label }}</span>
-                    <div class="track" aria-hidden="true">
+                    <div class="track pz-meter" aria-hidden="true">
                       <div
                         class="band"
                         [style.left.%]="(m.lo / 24) * 100"
                         [style.width.%]="((m.hi - m.lo) / 24) * 100"
                       ></div>
-                      <div class="fill" [class]="m.status" [style.width.%]="(Math.min(m.sets, 24) / 24) * 100"></div>
+                      @if (m.sets > 0) {
+                        <div
+                          class="fill pz-meter-fill"
+                          [class]="m.status"
+                          [style.width.%]="(Math.min(m.sets, 24) / 24) * 100"
+                        ></div>
+                      }
                     </div>
                     <span class="num">{{ m.sets }}</span>
                     <span class="pz-sr-only">
@@ -210,7 +215,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 
             <details class="pz-fold">
               <summary>Carga de entrenamiento</summary>
-              <p class="pz-fold-sub">Esfuerzo de la sesión × minutos. Evita saltos bruscos de una semana a otra.</p>
+              <p class="pz-fold-sub">Esfuerzo × minutos. Evita saltos bruscos entre semanas.</p>
               <ng-container
                 *ngTemplateOutlet="barsTpl; context: { $implicit: charts().load, cls: 'warn' }"
               ></ng-container>
@@ -264,9 +269,10 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
                 ></ion-input>
                 <ion-button (click)="saveWeight()" [disabled]="savingWeight()">Guardar</ion-button>
               </div>
-              <p class="hint">
-                Pésate 1 vez por semana a la misma hora. El IMC es solo una referencia: no distingue músculo de grasa.
-              </p>
+              <p class="hint">Pésate una vez por semana, a la misma hora.</p>
+              <app-explain label="¿Qué es el IMC?">
+                Es solo una referencia: no distingue músculo de grasa.
+              </app-explain>
             } @else {
               <p class="hint">El registro de peso aún no está disponible.</p>
             }
@@ -331,9 +337,10 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       justify-content: flex-start;
       gap: var(--pz-space-1);
       padding: var(--pz-space-3) var(--pz-space-1);
-      border: 2px solid var(--pz-text);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      background: var(--pz-fill, var(--pz-surface));
+      box-shadow: var(--pz-shadow);
       text-align: center;
     }
     .kpi strong {
@@ -349,6 +356,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     .kpi.flat {
       border: 0;
       background: transparent;
+      box-shadow: none;
       padding: 0;
     }
     .kpi.flat strong {
@@ -363,9 +371,10 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     .records {
       margin: var(--pz-space-4) 0 0;
       padding: var(--pz-space-3) var(--pz-space-4) var(--pz-space-4);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      background: var(--pz-fill, var(--pz-surface));
+      box-shadow: var(--pz-shadow);
     }
     .chart-card h2,
     .records h2 {
@@ -381,7 +390,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       justify-content: space-between;
       gap: var(--pz-space-3);
       padding: var(--pz-space-2) 0;
-      border-bottom: 1px solid var(--pz-line);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
     }
     .records li:last-child {
       border-bottom: 0;
@@ -425,15 +434,17 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     .b {
       width: 100%;
       max-width: 28px;
-      min-height: 2px;
-      background: var(--pz-accent);
-      border-radius: 4px 4px 0 0;
+      min-height: 4px;
+      box-sizing: border-box;
+      background: var(--pz-section);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: 6px 6px 0 0;
     }
     .b.alt {
-      background: var(--pz-text-2);
+      background: var(--pz-lav);
     }
     .b.warn {
-      background: var(--pz-warn);
+      background: var(--pz-yellow);
     }
     .val {
       font-size: var(--pz-text-xs);
@@ -460,32 +471,22 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     }
     .track {
       position: relative;
-      height: 12px;
-      border-radius: 6px;
-      background: var(--pz-line);
-      overflow: hidden;
     }
+    /* Banda del rango recomendado: menta sólido (igual en claro y oscuro). */
     .band {
       position: absolute;
       top: 0;
       bottom: 0;
-      background: rgba(var(--pz-ok-rgb), 0.3);
+      background: var(--pz-mint);
     }
     .fill {
       position: absolute;
       left: 0;
-      top: 3px;
-      bottom: 3px;
-      border-radius: 3px;
+      top: 0;
+      bottom: 0;
     }
     .fill.optimo {
-      background: var(--pz-ok);
-    }
-    .fill.bajo {
-      background: var(--pz-warn);
-    }
-    .fill.alto {
-      background: var(--pz-danger);
+      background: var(--pz-paper);
     }
     .num {
       text-align: right;
@@ -510,7 +511,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     .spark {
       width: 80px;
       height: 28px;
-      color: var(--pz-accent-text);
+      color: var(--pz-section-deep);
     }
     .spark.wide {
       width: 100%;
@@ -528,13 +529,26 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
     .delta.down {
       color: var(--pz-danger);
     }
+    @media (max-width: 260px) {
+      .srow,
+      .body-head {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .spark {
+        width: 100%;
+      }
+      .delta {
+        text-align: left;
+      }
+    }
     .weigh {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--pz-space-2);
       align-items: flex-start;
     }
     .weigh ion-input {
-      flex: 1;
+      flex: 1 1 120px;
       margin-bottom: 0;
     }
     .weigh ion-button {

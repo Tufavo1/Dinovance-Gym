@@ -10,31 +10,33 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
   imports: [IonButton],
   template: `
     <h2 class="big">Descansa</h2>
-    <div class="ring-wrap">
-      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
-        <circle class="track" cx="100" cy="100" [attr.r]="r" />
-        <circle
-          class="fill"
-          cx="100"
-          cy="100"
-          [attr.r]="r"
-          [attr.stroke-dasharray]="circumference"
-          [attr.stroke-dashoffset]="offset()"
-          transform="rotate(-90 100 100)"
-        />
-      </svg>
-      <p class="timer" role="timer" aria-label="Tiempo de descanso">{{ timeText() }}</p>
-    </div>
-    <p class="sr-only" aria-live="polite" role="status">{{ announcement() }}</p>
-    <div class="adjust">
-      <ion-button fill="outline" (click)="more.emit(-15)" aria-label="−15 s: quitar 15 segundos"
-        >−15 <span class="u">s</span></ion-button
-      >
-      <ion-button fill="outline" (click)="more.emit(15)" aria-label="+15 s: sumar 15 segundos"
-        >+15 <span class="u">s</span></ion-button
-      >
-      <ion-button class="skip" (click)="skip.emit()" aria-label="Saltar descanso">Saltar</ion-button>
-    </div>
+    <section class="phase pz-fill-sky pz-sticker">
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="track" cx="100" cy="100" [attr.r]="r" />
+          <circle
+            class="fill"
+            cx="100"
+            cy="100"
+            [attr.r]="r"
+            [attr.stroke-dasharray]="circumference"
+            [attr.stroke-dashoffset]="offset()"
+            transform="rotate(-90 100 100)"
+          />
+        </svg>
+        <p class="timer" role="timer" aria-label="Tiempo de descanso">{{ timeText() }}</p>
+      </div>
+      <p class="sr-only" aria-live="polite" role="status">{{ announcement() }}</p>
+      <div class="adjust">
+        <ion-button fill="outline" (click)="more.emit(-15)" aria-label="−15 s: quitar 15 segundos"
+          >−15 <span class="u">s</span></ion-button
+        >
+        <ion-button fill="outline" (click)="more.emit(15)" aria-label="+15 s: sumar 15 segundos"
+          >+15 <span class="u">s</span></ion-button
+        >
+        <ion-button class="skip" (click)="skip.emit()" aria-label="Saltar descanso">Saltar</ion-button>
+      </div>
+    </section>
     <p class="next" data-testid="rest-next">
       <span class="next-label">Lo que viene:</span>
       <strong>{{ upNext() }}</strong>
@@ -53,11 +55,15 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
     }
   `,
   styles: `
+    .phase {
+      padding: var(--pz-space-4);
+      margin: var(--pz-space-3) 0;
+    }
     .ring-wrap {
       position: relative;
       width: min(64vw, 260px);
       aspect-ratio: 1;
-      margin: var(--pz-space-3) auto;
+      margin: 0 auto;
     }
     .ring {
       width: 100%;
@@ -68,10 +74,11 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
       stroke-width: 12;
     }
     .track {
-      stroke: var(--pz-line);
+      stroke: var(--pz-paper);
     }
+    /* Tinta sobre celeste: más de 12:1; el tramo restante se ve contra el carril blanco (≥3:1). */
     .fill {
-      stroke: var(--pz-accent);
+      stroke: var(--pz-ink);
       stroke-linecap: round;
       transition: stroke-dashoffset 1s linear;
     }
@@ -98,7 +105,7 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
     }
     .adjust {
       display: grid;
-      grid-template-columns: 1fr 1fr 1.4fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
       gap: var(--pz-space-2);
       margin: var(--pz-space-4) 0 var(--pz-space-3);
     }
@@ -117,6 +124,13 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
     .adjust ion-button {
       margin: 0;
       min-height: 56px;
+      --padding-start: var(--pz-space-1);
+      --padding-end: var(--pz-space-1);
+    }
+    @media (max-width: 360px) {
+      .phase {
+        padding: var(--pz-space-3);
+      }
     }
     .adjust ion-button::part(native) {
       min-height: 56px;
@@ -126,11 +140,12 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
       flex-wrap: wrap;
       justify-content: center;
       gap: var(--pz-space-1) var(--pz-space-2);
-      margin: var(--pz-space-3) 0;
+      margin: var(--pz-space-4) 0;
       padding: var(--pz-space-3) var(--pz-space-4);
       border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      box-shadow: var(--pz-shadow-btn);
       text-align: center;
     }
     .next-label {
@@ -142,7 +157,8 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
     }
     .suggest {
       background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      box-shadow: var(--pz-shadow-btn);
       border-radius: var(--pz-radius-card);
       padding: var(--pz-space-3);
       text-align: center;

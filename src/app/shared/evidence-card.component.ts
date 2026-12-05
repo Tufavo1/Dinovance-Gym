@@ -68,11 +68,22 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
   `,
   styles: `
     .title {
-      font-weight: 600;
       margin: 0 0 2px;
       display: flex;
-      gap: 6px;
+      gap: var(--pz-space-2);
       align-items: center;
+      font-family: var(--pz-font-display);
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .title ion-icon {
+      padding: 4px;
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: 50%;
+      background: var(--pz-section);
+      color: var(--pz-ink);
     }
     .sub,
     .legend {
@@ -82,30 +93,42 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     }
     .row {
       display: grid;
-      grid-template-columns: 96px 1fr 52px;
+      grid-template-columns: 96px 1fr 56px;
       gap: 8px;
       align-items: center;
       margin: 6px 0;
       font-size: var(--pz-text-sm);
     }
+    @media (max-width: 260px) {
+      .row {
+        grid-template-columns: 1fr 56px;
+      }
+      .bar {
+        grid-column: 1 / -1;
+        order: 3;
+      }
+    }
+    /* Barra con borde de tinta: el relleno va dentro y la banda ideal se ve como franja. */
     .bar {
       position: relative;
-      height: 10px;
-      border-radius: 5px;
-      background: var(--pz-line);
+      height: 16px;
+      box-sizing: border-box;
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-surface);
       overflow: hidden;
     }
     .band {
       position: absolute;
       top: 0;
       bottom: 0;
-      background: rgba(var(--pz-ok-rgb), 0.25);
+      background: rgba(var(--pz-ok-rgb), 0.3);
     }
     .fill {
       position: absolute;
       left: 0;
-      top: 3px;
-      bottom: 3px;
+      top: 2px;
+      bottom: 2px;
       border-radius: 3px;
       max-width: 100%;
     }
@@ -120,15 +143,21 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     }
     .num {
       text-align: right;
-      font-weight: 600;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
     }
     .num small {
+      font-family: var(--pz-font-text);
       font-weight: 400;
       color: var(--pz-text-2);
     }
     .principle h4 {
       margin: 14px 0 2px;
-      font-size: 0.95rem;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
     }
     .principle p {
       margin: 2px 0;
@@ -142,9 +171,11 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
       margin-top: 6px !important;
     }
     .chip {
-      background: var(--pz-line);
-      border-radius: 10px;
-      padding: 2px 8px;
+      border: var(--pz-border-control) solid var(--pz-ink);
+      background: var(--pz-lav);
+      color: var(--pz-ink);
+      border-radius: var(--pz-radius-pill);
+      padding: 0 var(--pz-space-2);
       font-size: var(--pz-text-xs);
     }
   `,

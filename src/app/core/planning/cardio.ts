@@ -39,7 +39,7 @@ const START_MINUTES = 20;
 
 export const CARDIO_RULES: Record<string, { description: string; evidence: string[] }> = {
   C1: { description: 'Máximo +10 % sobre la carrera más larga de los últimos 30 días.', evidence: ['R-12'] },
-  C2: { description: 'Fuerza en aumento: la carrera no crece (x1,0 sobre la más larga).', evidence: ['R-11'] },
+  C2: { description: 'Fuerza en aumento: la carrera no crece (igual a la más larga).', evidence: ['R-11'] },
   C3: { description: 'Dolor de tren inferior: 80 % de la más larga y sin progresar.', evidence: ['R-12'] },
   C4: { description: 'Sin carreras en 30 días: inicio de 20 minutos, sin distancia.', evidence: ['R-12'] },
 };
@@ -78,7 +78,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
       'C4',
       null,
       START_MINUTES,
-      `Sin carreras en los últimos ${WINDOW_DAYS} días: empieza con ${START_MINUTES} minutos a ritmo cómodo, sin distancia.`,
+      `Sin carreras en los últimos ${WINDOW_DAYS} días: empieza con ${START_MINUTES} minutos a ritmo cómodo.`,
     );
   }
 
@@ -92,7 +92,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
     km: longestKm === null ? null : Math.round((longestKm * pct) / 10) / 10,
     min: Math.round((longestMin * pct) / 100),
   });
-  const longestText = longestKm === null ? `${longestMin} min` : `${fmt(longestKm)} km (${longestMin} min)`;
+  const longestText = longestKm === null ? `${longestMin} min` : `${fmt(longestKm)} km en ${longestMin} min`;
 
   if (input.pain_lower_body) {
     const s = scale(PAIN_PCT);
@@ -100,7 +100,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
       'C3',
       s.km,
       s.min,
-      `Dolor de tren inferior: máximo ${PAIN_PCT} % de tu carrera más larga (${longestText}) y no progresar hasta que ceda.`,
+      `Dolor en las piernas: máximo ${PAIN_PCT} % de tu carrera más larga (${longestText}). No progreses.`,
     );
   }
   if (input.strength_volume_increasing) {
@@ -109,7 +109,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
       'C2',
       s.km,
       s.min,
-      `La cantidad de series de fuerza está subiendo: la carrera no aumenta; máximo igual a tu más larga (${longestText}).`,
+      `Más fuerza: no aumentes la carrera; máximo igual a tu más larga (${longestText}).`,
     );
   }
   const s = scale(MAX_INCREASE_PCT);

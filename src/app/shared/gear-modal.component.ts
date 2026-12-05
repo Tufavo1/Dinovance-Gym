@@ -20,6 +20,7 @@ import { EXTRA_GEAR, GEAR_GROUPS, PLACE_PRESETS, gearCounts, requiredGear } from
 import { ExerciseService } from '../core/exercise.service';
 import { PLACE_OPTIONS } from '../core/models';
 import { ProfileService } from '../core/profile.service';
+import { TU_SECTION, activeSection, type SectionVars } from './section-vars';
 
 /**
  * Pregunta, antes de crear o generar una rutina, qué máquinas y accesorios hay a mano.
@@ -27,6 +28,7 @@ import { ProfileService } from '../core/profile.service';
  */
 @Component({
   selector: 'app-gear-modal',
+  host: { '[style.--pz-section]': 'sec.fill', '[style.--pz-section-deep]': 'sec.deep' },
   imports: [
     IonButton,
     IonButtons,
@@ -63,20 +65,22 @@ import { ProfileService } from '../core/profile.service';
       </div>
       @for (grp of groups(); track grp.name) {
         <p class="grp">{{ grp.name }}</p>
-        @for (g of grp.items; track g.value) {
-          <ion-item lines="full">
-            <ion-checkbox
-              labelPlacement="end"
-              justify="start"
-              [checked]="sel().includes(g.value)"
-              (ionChange)="toggle(g.value, $event.detail.checked)"
-              >{{ g.label }}
-              @if (counts().get(g.value); as n) {
-                <span class="n">· {{ n }} {{ n === 1 ? 'ejercicio' : 'ejercicios' }}</span>
-              }
-            </ion-checkbox>
-          </ion-item>
-        }
+        <div class="items pz-sticker">
+          @for (g of grp.items; track g.value) {
+            <ion-item lines="full">
+              <ion-checkbox
+                labelPlacement="end"
+                justify="start"
+                [checked]="sel().includes(g.value)"
+                (ionChange)="toggle(g.value, $event.detail.checked)"
+                >{{ g.label }}
+                @if (counts().get(g.value); as n) {
+                  <span class="n">· {{ n }} {{ n === 1 ? 'ejercicio' : 'ejercicios' }}</span>
+                }
+              </ion-checkbox>
+            </ion-item>
+          }
+        </div>
       }
     </ion-content>
     <ion-footer>
@@ -100,28 +104,36 @@ import { ProfileService } from '../core/profile.service';
   styles: `
     .q {
       margin: 4px 0 6px;
-      font-size: 1.2rem;
+      font-size: 1.6rem;
     }
     .sub {
       margin: 0 0 12px;
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
     }
     .quick {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
+      gap: var(--pz-space-2);
       margin-bottom: 6px;
     }
     .grp {
-      margin: 16px 0 4px;
-      font-size: var(--pz-text-xs);
+      margin: var(--pz-space-4) 0 var(--pz-space-2);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
       font-weight: 700;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: var(--ion-color-medium);
+    }
+    .items {
+      margin-right: var(--pz-space-1);
+      overflow: hidden;
+      background: var(--pz-surface);
+    }
+    .items ion-item {
+      --background: transparent;
     }
     .n {
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
       font-size: var(--pz-text-xs);
     }
     .actions {
@@ -130,14 +142,16 @@ import { ProfileService } from '../core/profile.service';
     .count {
       margin: 0 0 6px;
       text-align: center;
-      font-size: 0.85rem;
-      color: var(--ion-color-medium);
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
     }
   `,
 })
 export class GearModalComponent implements OnInit {
   // Ionic asigna las propiedades del modal directamente, por eso no es un input con signal.
   @Input() place = '';
+  /** Color de la pantalla que abre la pregunta (lavanda si no se indica). */
+  @Input() sec: SectionVars = TU_SECTION;
 
   private readonly profiles = inject(ProfileService);
   private readonly ctrl = inject(ModalController);
@@ -208,7 +222,7 @@ export class GearModalComponent implements OnInit {
 export async function askGear(modal: ModalController, place: string): Promise<boolean> {
   const m = await modal.create({
     component: GearModalComponent,
-    componentProps: { place },
+    componentProps: { place, sec: activeSection() },
     backdropDismiss: false,
     htmlAttributes: { 'aria-label': 'Tu equipo' },
   });

@@ -1,6 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { addIcons } from 'ionicons';
+import { warningOutline } from 'ionicons/icons';
 import {
   IonButton,
+  IonIcon,
   IonCard,
   IonCardContent,
   IonCardHeader,
@@ -66,6 +69,7 @@ const TREND_LABEL: Record<string, string> = {
     IonCardTitle,
     IonCardContent,
     IonButton,
+    IonIcon,
     IonSelect,
     IonSelectOption,
     TabBarComponent,
@@ -113,20 +117,20 @@ const TREND_LABEL: Record<string, string> = {
 
           <section class="decisions" aria-labelledby="t-dec">
             <h2 id="t-dec">Decisiones de carga</h2>
-            <p class="hint">
-              Aceptar o mantener no cambia nada de lo que ya registraste. Si eliges mantener, la app deja tu carga
-              actual hasta que tus registros indiquen otra cosa.
-            </p>
+            <p class="hint">Aceptar o mantener no cambia lo que ya registraste.</p>
+            <app-explain label="¿Qué pasa si mantengo?">
+              La app deja tu carga actual hasta que tus registros indiquen otra cosa.
+            </app-explain>
             @if (notice(); as n) {
               <p class="notice" [class.err]="n.kind === 'error'" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
                 {{ n.text }}
               </p>
             }
             @if (recs().length === 0) {
-              <p>Aún no hay decisiones pendientes. Se crean al cerrar cada semana con entrenamientos registrados.</p>
+              <p class="empty">Aún no hay decisiones. Aparecen al cerrar cada semana.</p>
             }
             @for (x of recs(); track x.id) {
-              <article class="rec" [class.pending]="x.status === 'pendiente'">
+              <article class="rec" [class.pz-fill-section]="x.status === 'pendiente'">
                 <p class="ex-head">
                   <strong>{{ exercise(x.exercise_id) }}</strong>
                   <span class="tag" [class]="x.status">{{ statusText(x.status) }}</span>
@@ -148,12 +152,9 @@ const TREND_LABEL: Record<string, string> = {
 
           @if (report(); as r) {
             @if (selected() === 'actual') {
-              <p class="hint">
-                Semana en curso: es un avance con lo registrado hasta hoy. El informe definitivo se guarda cuando la
-                semana termina.
-              </p>
+              <p class="hint">Avance de esta semana. El informe final se guarda al terminar.</p>
             }
-            <ion-card>
+            <ion-card class="pz-fill-section">
               <ion-card-header><ion-card-title>Resumen</ion-card-title></ion-card-header>
               <ion-card-content>
                 <p class="summary">{{ r.summary }}</p>
@@ -229,15 +230,20 @@ const TREND_LABEL: Record<string, string> = {
                       }
                     </tbody>
                   </table>
-                  <p class="hint">
-                    Series de la semana. Las indirectas (músculo secundario) cuentan la mitad al comparar con el rango
-                    orientativo. "Sin referencia": no hay un rango respaldado para ese grupo.
-                  </p>
+                  <p class="hint">Series de la semana. Las indirectas cuentan la mitad.</p>
+                  <app-explain label="¿Qué es “sin referencia”?">
+                    No hay un rango respaldado por la evidencia para ese grupo.
+                  </app-explain>
                   @for (i of r.imbalances; track i) {
-                    <p class="alert">{{ i }}</p>
+                    <p class="alert pz-fill-danger">
+                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon><span>{{ i }}</span>
+                    </p>
                   }
                   @for (v of r.volumeSpikes; track v) {
-                    <p class="alert">Aumento brusco: {{ v }}</p>
+                    <p class="alert pz-fill-danger">
+                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon
+                      ><span>Aumento brusco: {{ v }}</span>
+                    </p>
                   }
                 </div>
               </details>
@@ -343,19 +349,39 @@ const TREND_LABEL: Record<string, string> = {
     }
     .facts dd {
       margin: 0;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
       font-weight: 700;
+      line-height: 1.1;
       text-align: right;
+    }
+    @media (max-width: 260px) {
+      .facts {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .facts dd {
+        text-align: left;
+      }
     }
     table {
       width: 100%;
       border-collapse: collapse;
       font-size: var(--pz-text-sm);
     }
+    @media (max-width: 260px) {
+      table {
+        table-layout: fixed;
+      }
+      th,
+      td {
+        overflow-wrap: anywhere;
+      }
+    }
     th,
     td {
       text-align: left;
       padding: 6px 4px;
-      border-bottom: 1px solid var(--pz-line);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
     }
     tr.bajo td:nth-child(2) {
       color: var(--pz-warn);
@@ -366,15 +392,23 @@ const TREND_LABEL: Record<string, string> = {
       font-weight: 700;
     }
     .alert {
-      margin: 8px 0 0;
-      padding: 8px 10px;
+      display: flex;
+      gap: var(--pz-space-2);
+      align-items: flex-start;
+      margin: var(--pz-space-2) 0 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
-      border-left: 4px solid var(--pz-warn);
-      background: color-mix(in srgb, var(--pz-warn) 14%, var(--pz-surface));
+      font-weight: 700;
+    }
+    .alert ion-icon {
+      flex: none;
+      margin-top: 3px;
+      font-size: 1.2rem;
     }
     .ex {
       padding: 10px 0;
-      border-bottom: 1px solid var(--pz-line);
+      border-bottom: var(--pz-border-control) dashed var(--pz-line);
     }
     .ex:last-child {
       border-bottom: 0;
@@ -385,6 +419,7 @@ const TREND_LABEL: Record<string, string> = {
     }
     .ex-head {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: 8px;
       align-items: baseline;
@@ -396,21 +431,22 @@ const TREND_LABEL: Record<string, string> = {
       flex: none;
       font-size: var(--pz-text-xs);
       font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 4px;
-      border: 1px solid var(--pz-line-strong);
-      background: var(--pz-surface);
-      color: var(--pz-text);
+      padding: 2px 10px;
+      border-radius: var(--pz-radius-pill);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      background: var(--pz-lav);
+      color: var(--pz-ink);
       text-transform: capitalize;
     }
     .tag.mejoro,
     .tag.aceptada {
-      border-color: var(--pz-ok);
-      color: var(--pz-ok);
+      background: var(--pz-mint);
     }
     .tag.empeoro {
-      border-color: var(--pz-danger);
-      color: var(--pz-danger);
+      background: var(--pz-danger-fill);
+    }
+    .tag.pendiente {
+      background: var(--pz-yellow);
     }
     .decisions {
       margin: var(--pz-space-4) 0 0;
@@ -421,12 +457,14 @@ const TREND_LABEL: Record<string, string> = {
     .rec {
       margin: var(--pz-space-3) 0;
       padding: var(--pz-space-3) var(--pz-space-4);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      background: var(--pz-fill, var(--pz-surface));
+      box-shadow: var(--pz-shadow);
     }
-    .rec.pending {
-      border: 2px solid var(--pz-text);
+    .empty {
+      margin: var(--pz-space-2) 0;
+      color: var(--pz-text-2);
     }
     .proposal {
       font-family: var(--pz-font-display);
@@ -441,14 +479,14 @@ const TREND_LABEL: Record<string, string> = {
     .notice {
       margin: var(--pz-space-2) 0;
       padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
-      border-left: 6px solid var(--pz-ok);
-      background: var(--pz-surface);
+      background: var(--pz-mint);
+      color: var(--pz-ink);
       font-weight: 700;
     }
     .notice.err {
-      border-left-color: var(--pz-danger);
-      color: var(--pz-danger);
+      background: var(--pz-danger-fill);
     }
     .row {
       display: flex;
@@ -462,6 +500,10 @@ const TREND_LABEL: Record<string, string> = {
   `,
 })
 export class ReportPage implements ViewDidEnter {
+  constructor() {
+    addIcons({ warningOutline });
+  }
+
   private readonly reports = inject(ReportService);
   private readonly progression = inject(ProgressionService);
   private readonly catalog = inject(ExerciseService);

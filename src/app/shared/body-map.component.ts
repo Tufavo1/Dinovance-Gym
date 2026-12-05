@@ -156,7 +156,7 @@ const CANVAS_RATIO = 1.3;
     <div class="stage" #stage>
       <canvas #canvas [attr.aria-label]="'Maniquí 3D: toca un músculo para elegirlo'"></canvas>
       @if (unsupported()) {
-        <p class="fallback">Tu dispositivo no puede mostrar el modelo 3D. Elige la zona en la lista de abajo.</p>
+        <p class="fallback">Sin modelo 3D en este dispositivo. Elige la zona en la lista.</p>
       }
       <span class="tip">{{ tip() }}</span>
     </div>
@@ -171,8 +171,13 @@ const CANVAS_RATIO = 1.3;
       max-width: 340px;
       margin: 0 auto;
       aspect-ratio: 1 / 1.3;
-      border-radius: 20px;
-      background: radial-gradient(90% 70% at 50% 35%, rgba(var(--ion-color-primary-rgb), 0.14), transparent 70%);
+      box-sizing: border-box;
+      border: var(--pz-border-card) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+      box-shadow: var(--pz-shadow);
+      background:
+        radial-gradient(90% 70% at 50% 35%, color-mix(in srgb, var(--pz-section) 55%, transparent), transparent 70%),
+        var(--pz-surface);
       overflow: hidden;
     }
     canvas {
@@ -194,7 +199,7 @@ const CANVAS_RATIO = 1.3;
       text-align: center;
       font-size: var(--pz-text-xs);
       font-weight: 600;
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
       pointer-events: none;
     }
     .fallback {
@@ -204,7 +209,8 @@ const CANVAS_RATIO = 1.3;
       place-items: center;
       padding: 24px;
       text-align: center;
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
+      font-weight: 700;
     }
   `,
 })
@@ -309,7 +315,8 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
 
   private buildScene() {
     const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-    const baseColor = new Color(dark ? '#16202f' : '#4f6178');
+    // Base muy oscura: las zonas marcadas (rosa, menta, rojo claro) quedan a 3:1 o más sobre ella.
+    const baseColor = new Color('#2e2840');
     const baseMat = new MeshStandardMaterial({ color: baseColor, roughness: 0.85, metalness: 0.02 });
     this.baseMats.push(baseMat);
 
@@ -346,6 +353,7 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
         mesh.position.set(x * sx, y, z);
         if (tilt) mesh.rotation.z = -tilt * sx;
         mesh.userData['part'] = part;
+        mesh.userData['s'] = [rx, ry, rz];
         this.model3d.add(mesh);
         this.pickables.push(mesh);
         this.solids.push(mesh);
@@ -381,11 +389,11 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   /** Pinta cada zona según su estado: elegida, con ejercicios, lesionada, con el cursor encima. */
   private paint() {
     if (this.mats.size === 0) return;
-    const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-    const idle = new Color(dark ? '#8aa2c2' : '#d5e0ec');
-    const primary = this.cssColor('--ion-color-primary', '#0e7490');
-    const success = this.cssColor('--ion-color-success', '#15803d');
-    const danger = this.cssColor('--ion-color-danger', '#eb445a');
+    // Zona sin marcar: tono medio-oscuro para que lo marcado (L >= 0,41) contraste >= 3:1 en ambos temas.
+    const idle = new Color('#5b5175');
+    const primary = this.cssColor('--ion-color-primary', '#ffb5c5');
+    const success = this.cssColor('--ion-color-success', '#98fb98');
+    const danger = this.cssColor('--ion-color-danger', '#ff8a8a');
     for (const [part, mat] of this.mats) {
       let c = idle;
       if (this.active().includes(part)) c = success;
@@ -393,6 +401,14 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
       if (this.selected() === part) c = primary;
       mat.color.copy(c);
       mat.emissive.copy(c).multiplyScalar(this.hover === part ? 0.45 : this.selected() === part ? 0.2 : 0);
+    }
+    // Pista que no depende del color: lo marcado se ve más grueso (elegida > con ejercicios o lesión).
+    for (const m of this.pickables) {
+      const part = m.userData['part'] as string;
+      const [rx, ry, rz] = m.userData['s'] as [number, number, number];
+      const k =
+        this.selected() === part ? 1.14 : this.injured().includes(part) || this.active().includes(part) ? 1.08 : 1;
+      m.scale.set(rx * k, ry * k, rz * k);
     }
     this.render();
   }

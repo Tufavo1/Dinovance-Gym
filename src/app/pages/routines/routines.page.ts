@@ -79,7 +79,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
         } @else if (items().length === 0) {
           <app-state-message
             title="Aún no tienes rutinas"
-            text="Cuando generes una, quedará guardada aquí para que puedas volver a usarla."
+            text="Cuando generes una, quedará guardada aquí."
             actionLabel="Generar mi rutina"
             (action)="generate()"
           >
@@ -88,10 +88,10 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             </ion-button>
           </app-state-message>
         } @else {
-          <p class="hint">Todas tus rutinas. Elige una para usarla o verla.</p>
+          <p class="hint">Elige una para usarla o verla.</p>
           <ul class="cards">
             @for (r of items(); track r.id) {
-              <li class="card" [class.active]="r.is_active">
+              <li class="card" [class.pz-fill-section]="r.is_active">
                 <div class="top">
                   <h2 class="name">{{ r.name || goal(r.goal) }}</h2>
                   @if (r.is_active) {
@@ -147,13 +147,10 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     }
     .card {
       padding: var(--pz-space-4);
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      background: var(--pz-fill, var(--pz-surface));
       box-shadow: var(--pz-shadow);
-    }
-    .card.active {
-      border: 2px solid var(--pz-text);
     }
     .top {
       display: flex;

@@ -142,7 +142,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
           }
 
           @if (updated() && r.is_active) {
-            <section class="notice" aria-label="Rutina por actualizar">
+            <section class="notice pz-fill-yellow" aria-label="Rutina por actualizar">
               <p class="notice-title">Actualizaste tus respuestas</p>
               <p>Genera una rutina nueva para que las tome en cuenta.</p>
               <ion-button expand="block" [disabled]="generating()" (click)="onGenerate(false)">
@@ -155,9 +155,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             <h1 class="title">{{ r.name }}</h1>
             <p class="context">{{ contextLine(r) }}</p>
             @if (r.shared_by_name) {
-              <p class="hint">
-                Compartida por {{ r.shared_by_name }}. Las cargas son tuyas: salen solo de tus registros.
-              </p>
+              <p class="hint">Compartida por {{ r.shared_by_name }}. Las cargas son tuyas.</p>
             }
             <p class="hint">
               Creada el {{ date(r.created_at) }}
@@ -262,9 +260,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                 <ion-icon slot="start" name="close-outline"></ion-icon>
                 Cancelar
               </ion-button>
-              <p class="hint">
-                Los cambios valen para este día. Los ejercicios fuera de tu equipo o lesión salen marcados al agregar.
-              </p>
+              <p class="hint">Cambias solo este día. Te avisamos si un ejercicio no te conviene.</p>
             } @else {
               <ol class="cards">
                 @for (e of day.routine_exercises; track e.id; let n = $index) {
@@ -273,6 +269,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                     <button
                       type="button"
                       class="card-main"
+                      [class.pz-fill-section]="isOpen(e.id)"
                       [attr.aria-expanded]="isOpen(e.id)"
                       [attr.aria-controls]="'ficha-' + e.id"
                       (click)="toggleOpen(e.id)"
@@ -342,7 +339,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
 
           @if (noteList().length > 0) {
             <section class="notes" aria-label="Para ti">
-              <p class="notes-title">Para ti</p>
+              <p class="notes-title"><span class="pz-tag sec">Para ti</span></p>
               @for (n of visibleNotes(); track $index) {
                 <p>• {{ n }}</p>
               }
@@ -449,9 +446,9 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     .notice {
       margin: 0 0 var(--pz-space-4);
       padding: var(--pz-space-3) var(--pz-space-4);
-      border: 2px solid var(--pz-accent);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
-      background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
     }
     .notice p {
       margin: 0 0 var(--pz-space-1);
@@ -478,14 +475,11 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
       gap: var(--pz-space-2);
     }
     .card {
-      border: 1px solid var(--pz-line);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
       background: var(--pz-surface);
       box-shadow: var(--pz-shadow);
       overflow: hidden;
-    }
-    .card.open {
-      border-color: var(--pz-text);
     }
     .card-main {
       display: flex;
@@ -495,7 +489,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
       min-height: 72px;
       padding: var(--pz-space-3);
       border: 0;
-      background: transparent;
+      background: var(--pz-fill, transparent);
       color: var(--pz-text);
       text-align: left;
     }
@@ -547,7 +541,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     }
     .ficha {
       padding: 0 var(--pz-space-4) var(--pz-space-4);
-      border-top: 1px solid var(--pz-line);
+      border-top: var(--pz-border-control) solid var(--pz-line-strong);
     }
     .ficha p {
       margin: var(--pz-space-2) 0;
@@ -593,8 +587,10 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
       gap: var(--pz-space-2);
       margin: var(--pz-space-4) 0 0;
       padding: var(--pz-space-3);
-      border: 1px dashed var(--pz-line-strong);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
     }
     .more ion-button {
       margin: 0;
@@ -606,16 +602,17 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     .notes {
       margin: var(--pz-space-4) 0 0;
       padding: var(--pz-space-3) var(--pz-space-4);
-      border-left: 4px solid var(--pz-accent);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
       background: var(--pz-surface);
-      border-radius: var(--pz-radius-control);
+      border-radius: var(--pz-radius-card);
+      box-shadow: var(--pz-shadow);
     }
     .notes p {
       margin: var(--pz-space-1) 0;
       white-space: normal;
     }
     .notes-title {
-      font-weight: 700;
+      margin-bottom: var(--pz-space-2);
     }
     .regen {
       margin-top: var(--pz-space-6);
@@ -1010,7 +1007,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   async confirmCompleteDay(dayId: string) {
     const ok = await this.confirm(
       'Ya entrené hoy sin la app',
-      'Marcamos este día como hecho para que la rutina avance al siguiente. No se guardan series, pesos ni repeticiones, así que no sirve para calcular tu progreso. ¿Marcarlo?',
+      'Este día queda como hecho y la rutina avanza. No guarda series ni pesos, así que no cuenta para tu progreso. ¿Marcarlo?',
       'Marcar como hecho',
     );
     if (ok) await this.completeDay(dayId);

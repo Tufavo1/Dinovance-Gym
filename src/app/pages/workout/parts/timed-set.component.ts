@@ -17,7 +17,7 @@ import { IonButton, IonIcon } from '@ionic/angular';
         <h2 class="big">{{ name() }}</h2>
       </div>
     </div>
-    <section class="goal">
+    <section class="goal pz-fill-pink pz-sticker">
       @for (line of objective(); track line) {
         <p class="goal-line">{{ line }}</p>
       }
@@ -44,9 +44,10 @@ import { IonButton, IonIcon } from '@ionic/angular';
       width: 84px;
       height: 63px;
       object-fit: contain;
-      background: var(--pz-surface);
-      border: 1px solid var(--pz-line);
+      background: var(--pz-paper);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
+      box-shadow: var(--pz-shadow-btn);
     }
     .set-name {
       font-weight: 700;
@@ -61,11 +62,8 @@ import { IonButton, IonIcon } from '@ionic/angular';
       margin-left: 0;
     }
     .goal {
-      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
-      border: 2px solid var(--pz-accent);
-      border-radius: var(--pz-radius-card);
       padding: var(--pz-space-3) var(--pz-space-4);
-      margin: var(--pz-space-3) 0 var(--pz-space-4);
+      margin: var(--pz-space-4) 0;
     }
     .goal-line {
       font-size: var(--pz-text-md);

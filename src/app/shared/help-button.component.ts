@@ -1,7 +1,9 @@
-import { Component, signal } from '@angular/core';
+import { Component, ElementRef, inject, signal } from '@angular/core';
 import { IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonModal, IonTitle, IonToolbar } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { helpCircleOutline } from 'ionicons/icons';
+
+import { sectionOf, type SectionVars, TU_SECTION } from './section-vars';
 
 /** Glosario en palabras simples, para quien nunca ha entrenado. */
 const TERMS = [
@@ -55,12 +57,14 @@ const TERMS = [
   selector: 'app-help-button',
   imports: [IonButton, IonButtons, IonIcon, IonModal, IonHeader, IonToolbar, IonTitle, IonContent],
   template: `
-    <ion-button (click)="open.set(true)" aria-label="¿Qué significa cada término?">
+    <ion-button (click)="show()" aria-label="¿Qué significa cada término?">
       <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
     </ion-button>
 
     <ion-modal
       aria-label="Ayuda"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
       [isOpen]="open()"
       (didDismiss)="open.set(false)"
       [initialBreakpoint]="0.85"
@@ -77,7 +81,7 @@ const TERMS = [
         </ion-header>
         <ion-content class="ion-padding">
           @for (t of terms; track t.term) {
-            <section class="term">
+            <section class="term pz-sticker">
               <h3>{{ t.term }}</h3>
               <p>{{ t.text }}</p>
             </section>
@@ -88,12 +92,15 @@ const TERMS = [
   `,
   styles: `
     .term {
-      margin-bottom: 16px;
+      margin: 0 var(--pz-space-1) var(--pz-space-4) 0;
+      padding: var(--pz-space-3) var(--pz-space-4);
+      background: var(--pz-surface);
     }
     .term h3 {
-      margin: 0 0 4px;
-      font-size: 1rem;
-      font-weight: 700;
+      margin: 0 0 var(--pz-space-1);
+      font-size: 1.4rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
     }
     .term p {
       margin: 0;
@@ -104,6 +111,14 @@ const TERMS = [
 export class HelpButtonComponent {
   readonly terms = TERMS;
   readonly open = signal(false);
+  /** Color de la pantalla que abre la ayuda. */
+  readonly sec = signal<SectionVars>(TU_SECTION);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  show() {
+    this.sec.set(sectionOf(this.host.nativeElement));
+    this.open.set(true);
+  }
 
   constructor() {
     addIcons({ helpCircleOutline });

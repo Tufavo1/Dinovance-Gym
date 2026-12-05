@@ -150,12 +150,12 @@ describe('adviceFromEngine', () => {
   it('sin datos y con carga inicial: la propone con su unidad; sin carga inicial, no inventa', () => {
     const a = adviceFromEngine(inp([], { settings: { ...DEFAULT_LOAD_SETTINGS, startLoad: 20 } }));
     expect(a).toMatchObject({ action: 'sin_datos', unit: 'kg', currentLoad: null, suggestedLoad: 20, flags: [] });
-    expect(a.reason).toContain('carga inicial que configuraste (20 kg)');
-    expect(a.nextGoal).toContain('8-12 repeticiones dejando 2 o 3 repeticiones en reserva');
+    expect(a.reason).toContain('tu carga inicial (20 kg)');
+    expect(a.nextGoal).toContain('8-12 repeticiones y que te queden 2 o 3 en reserva');
     expect(a.evidence).toEqual({ rule: 'sin_registros', target: TARGET, sessions: [] });
     const b = adviceFromEngine(inp([]));
     expect(b.suggestedLoad).toBeNull();
-    expect(b.reason).toContain('no hay base para recomendar una carga');
+    expect(b.reason).toContain('no hay base para sugerir una carga');
   });
   it('solo usa sesiones con carga, en la unidad de la última; el resto marca unidades_distintas', () => {
     const lb = sess('b', 8, 70, [10, 10, 10], 2, 'lb');
@@ -190,7 +190,7 @@ describe('adviceFromEngine', () => {
     expect(a.action).toBe('subir');
     expect(a.suggestedLoad).toBe(32.5);
     expect(a.reason).toContain('Carga propuesta: 32,5 kg.');
-    expect(a.nextGoal).toBe('Con 32,5 kg parte desde 8 repeticiones y vuelve a subir hasta 12.');
+    expect(a.nextGoal).toBe('Con 32,5 kg empieza en 8 repeticiones y sube hasta 12.');
     expect(a.evidence.rule).toBe('A2');
   });
   it('baja carga cuando el motor la baja', () => {
@@ -207,7 +207,7 @@ describe('adviceFromEngine', () => {
     expect(a.action).toBe('progresar_reps');
     expect(a.evidence.rule).toBe('A0');
     expect(a.nextGoal).toBe(
-      'Mantén 30 kg: 3 × 8-12 cuando te queden 2 o 3 repeticiones en reserva; suma repeticiones antes de subir.',
+      'Mantén 30 kg: 3 × 8-12, con 2 o 3 repeticiones en reserva. Sube repeticiones antes que carga.',
     );
     expect(a.suggestedLoad).toBe(30);
     // con una decisión A3 (mantener por RIR bajo) la acción es mantener

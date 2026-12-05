@@ -151,7 +151,7 @@ describe('A2 (doble progresión + R-06) subir carga', () => {
     expect(d!.previous['load']).toBe(30);
     expect(d!.justification).toMatch(/12/);
     expect(d!.justification).toMatch(/repeticiones en reserva/);
-    expect(d!.justification).toMatch(/2 sesiones|dos sesiones/i);
+    expect(d!.justification).toMatch(/dos veces/i);
   });
 
   it('en 1 sesión solo si el RIR >= rir_max + 2', () => {

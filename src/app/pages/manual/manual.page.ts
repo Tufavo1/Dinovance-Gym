@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal, type OnInit } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import {
   ActionSheetController,
@@ -80,6 +80,7 @@ import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../.
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { goalLabel as goalText } from '../../shared/goal-label';
 import { count, plural } from '../../shared/plural';
+import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
 import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
@@ -166,6 +167,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
                 role="tab"
                 [attr.aria-selected]="dayIdx() === i"
                 [class.on]="dayIdx() === i"
+                [class.pz-fill-yellow]="dayIdx() === i"
                 (click)="selectDay(i)"
               >
                 <span class="d-num">Día {{ i + 1 }}</span>
@@ -205,7 +207,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
           <app-skeleton [rows]="3" label="Cargando tu perfil y el catálogo"></app-skeleton>
         } @else {
           <!-- Tus respuestas en una línea; el detalle solo si lo pide (Hick) -->
-          <button class="me" (click)="showMe.set(!showMe())" [attr.aria-expanded]="showMe()">
+          <button class="me pz-box" (click)="showMe.set(!showMe())" [attr.aria-expanded]="showMe()">
             <span
               ><ion-icon name="flag-outline" aria-hidden="true"></ion-icon> {{ goalLabel() }} ·
               <ion-icon name="time-outline" aria-hidden="true"></ion-icon> {{ minutes() }} min ·
@@ -251,7 +253,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
             <h2 class="ask"><span class="n" aria-hidden="true">2</span> Ejercicios del Día {{ dayIdx() + 1 }}</h2>
             <p class="ask-sub">¿Qué quieres entrenar? Toca un músculo en el mapa o elígelo de la lista.</p>
 
-            <section class="map-box">
+            <section class="map-box pz-box">
               <ion-segment [value]="view()" (ionChange)="view.set($any($event.detail.value))" class="view-seg">
                 <ion-segment-button value="front"><ion-label>Frente</ion-label></ion-segment-button>
                 <ion-segment-button value="back"><ion-label>Espalda</ion-label></ion-segment-button>
@@ -303,7 +305,11 @@ const REGIONS: { label: string; parts: string[] }[] = [
                 }
               </div>
               <div class="time" [class.over]="dayMinutesNow() > minutes() + 10">
-                <div class="time-track"><div class="time-fill" [style.width.%]="timePct()"></div></div>
+                <div class="time-track pz-meter">
+                  @if (timePct() > 0) {
+                    <div class="time-fill pz-meter-fill" [style.width.%]="timePct()"></div>
+                  }
+                </div>
                 <span
                   >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
                   {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}</span
@@ -319,7 +325,8 @@ const REGIONS: { label: string; parts: string[] }[] = [
               <div class="empty">
                 <p>Este día está vacío.</p>
                 <ion-button size="large" (click)="mode.set('agregar')"
-                  ><ion-icon name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar ejercicios</ion-button
+                  ><ion-icon slot="start" name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar
+                  ejercicios</ion-button
                 >
               </div>
             } @else {
@@ -344,7 +351,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
                 </ion-reorder-group>
               </ion-list>
               <ion-button expand="block" fill="outline" (click)="mode.set('agregar')"
-                ><ion-icon name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar más</ion-button
+                ><ion-icon slot="start" name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar más</ion-button
               >
             }
           }
@@ -389,9 +396,12 @@ const REGIONS: { label: string; parts: string[] }[] = [
     <!-- Aviso de la validación de seguridad compartida: icono + título llano + explicación (+ acción) -->
     <ng-template #warnTpl let-w>
       <section
-        class="warn"
+        class="warn pz-box"
         [class.alto]="w.level === 'alto'"
         [class.medio]="w.level === 'medio'"
+        [class.pz-fill-danger]="w.level === 'alto'"
+        [class.pz-fill-yellow]="w.level === 'medio'"
+        [class.pz-fill-sky]="w.level !== 'alto' && w.level !== 'medio'"
         [attr.role]="w.level === 'alto' ? 'alert' : null"
       >
         <ion-icon
@@ -414,6 +424,8 @@ const REGIONS: { label: string; parts: string[] }[] = [
     <!-- ========== Hoja de una zona: solo sus ejercicios ========== -->
     <ion-modal
       aria-label="Ejercicios de la zona"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
       [isOpen]="part() !== null"
       (didDismiss)="part.set(null)"
       [initialBreakpoint]="0.92"
@@ -430,7 +442,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
         </ion-header>
         <ion-content class="ion-padding">
           @if (part(); as pt) {
-            <section class="part-intro">
+            <section class="part-intro pz-box pz-fill-section">
               <p>
                 <strong>{{ pt.label }}:</strong> {{ pt.hint }}
               </p>
@@ -441,19 +453,19 @@ const REGIONS: { label: string; parts: string[] }[] = [
             </section>
 
             @if (injuredParts().includes(pt.id)) {
-              <section class="warn alto" role="alert">
+              <section class="warn pz-box alto pz-fill-danger" role="alert">
                 <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
                 <div class="warn-body">
                   <p class="warn-title">Cuidado: lesión activa</p>
                   <p>
-                    Tienes una lesión activa en {{ injuryText() }}. No te recomendamos entrenar esta zona hasta que te
-                    recuperes; si quieres hacerlo, que sea con autorización de tu kinesiólogo o médico.
+                    Lesión en {{ injuryText() }}: no te recomendamos entrenar esta zona. Consulta antes a tu médico o
+                    kinesiólogo.
                   </p>
                 </div>
               </section>
             }
             @if (neighborWarning(); as nw) {
-              <section class="warn medio">
+              <section class="warn pz-box medio pz-fill-yellow">
                 <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
                 <div class="warn-body">
                   <p class="warn-title">Para tener en cuenta</p>
@@ -465,10 +477,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
             @if (loadingOptions()) {
               <app-skeleton [rows]="3" [heading]="false" label="Buscando ejercicios"></app-skeleton>
             } @else if (options().length === 0) {
-              <p>
-                Con tu equipamiento, nivel y salud no hay ejercicios seguros para esta zona. Prueba otro lugar o pide
-                ayuda al profesor de sala.
-              </p>
+              <p>No hay ejercicios seguros para esta zona con tu equipo y salud. Prueba otro lugar.</p>
             } @else {
               <h3 class="sec">
                 <ion-icon name="star" aria-hidden="true"></ion-icon> Recomendados para {{ pt.label.toLowerCase() }}
@@ -523,7 +532,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
     </ion-modal>
 
     <ng-template #optRow let-o>
-      <div class="opt" [class.rec]="o.recommended">
+      <div class="opt pz-box" [class.rec]="o.recommended" [class.pz-fill-mint]="o.recommended">
         @if (img(o.exercise); as src) {
           <img [src]="src" alt="" />
         }
@@ -548,6 +557,8 @@ const REGIONS: { label: string; parts: string[] }[] = [
     <!-- ========== Hoja de edición de un ejercicio (controles grandes) ========== -->
     <ion-modal
       aria-label="Editar ejercicio"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
       [isOpen]="editing() !== null"
       (didDismiss)="editIdx.set(null)"
       [initialBreakpoint]="0.75"
@@ -582,7 +593,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
               · descanso {{ clock(it.recommended.rest_seconds) }}. Es tu rutina: puedes cambiarlo.
             </p>
             @if (restNote(it); as n) {
-              <section class="warn medio">
+              <section class="warn pz-box medio pz-fill-yellow">
                 <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
                 <div class="warn-body">
                   <p class="warn-title">Para tener en cuenta</p>
@@ -604,7 +615,13 @@ const REGIONS: { label: string; parts: string[] }[] = [
     </ion-modal>
 
     <!-- ========== Revisión final: intensidad, días, volumen y sugerencias ========== -->
-    <ion-modal aria-label="Revisar mi rutina" [isOpen]="reviewOpen()" (didDismiss)="reviewOpen.set(false)">
+    <ion-modal
+      aria-label="Revisar mi rutina"
+      [style.--pz-section]="sec().fill"
+      [style.--pz-section-deep]="sec().deep"
+      [isOpen]="reviewOpen()"
+      (didDismiss)="reviewOpen.set(false)"
+    >
       <ng-template>
         <ion-header>
           <ion-toolbar>
@@ -613,7 +630,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
           </ion-toolbar>
         </ion-header>
         <ion-content class="ion-padding">
-          <div class="gauge" [attr.data-level]="analysis().intensity.level">
+          <div class="gauge pz-box pz-fill-section" [attr.data-level]="analysis().intensity.level">
             <span>Intensidad total</span>
             <strong>{{ analysis().intensity.label }}</strong>
             <div class="bars">
@@ -649,7 +666,11 @@ const REGIONS: { label: string; parts: string[] }[] = [
           @for (v of analysis().weekly; track v.muscle) {
             <div class="vol">
               <span>{{ muscleLabel(v.muscle) }}</span>
-              <div class="track"><div class="fill" [class]="v.status" [style.width.%]="volPct(v.sets)"></div></div>
+              <div class="track pz-meter">
+                @if (v.sets > 0) {
+                  <div class="fill pz-meter-fill" [class]="v.status" [style.width.%]="volPct(v.sets)"></div>
+                }
+              </div>
               <strong>{{ v.sets }}</strong>
             </div>
           }
@@ -678,6 +699,9 @@ export class ManualPage implements OnInit {
   private readonly sheets = inject(ActionSheetController);
   private readonly toasts = inject(ToastController);
   private readonly modals = inject(ModalController);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Color de sección para los modales propios: un ion-modal se mueve a ion-app y pierde el de la pantalla. */
+  protected readonly sec = signal<SectionVars>(TU_SECTION);
   /** Borrador de la rutina a mano, ligado a la persona con sesión al abrir la pantalla. */
   private readonly drafts = inject(DraftService).forCurrentUser();
 
@@ -816,6 +840,11 @@ export class ManualPage implements OnInit {
   });
 
   constructor() {
+    effect(() => {
+      if (this.part() !== null || this.editIdx() !== null || this.reviewOpen()) {
+        this.sec.set(sectionOf(this.host.nativeElement));
+      }
+    });
     addIcons({
       star,
       barbellOutline,

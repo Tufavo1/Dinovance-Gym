@@ -1,5 +1,7 @@
 import { Component, output, viewChild, type AfterViewInit, type ElementRef } from '@angular/core';
 
+import { ExplainComponent } from './explain.component';
+
 import type { IncompleteReason } from '../../../core/adaptation/analyze';
 
 export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
@@ -11,19 +13,22 @@ export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
   { value: 'tiempo', label: 'Sin tiempo' },
 ];
 
-/** Pregunta opcional cuando una serie queda bajo el mínimo de repeticiones. Recibe el foco al aparecer. */
+/** Pregunta obligatoria cuando una serie queda bajo el mínimo de repeticiones. Recibe el foco al aparecer. */
 @Component({
   selector: 'app-shortfall-ask',
+  imports: [ExplainComponent],
   template: `
     <div #box class="ask" role="group" aria-labelledby="shortfall-title" tabindex="-1">
       <p id="shortfall-title" class="title">¿Qué pasó?</p>
-      <p class="hint">Hiciste menos repeticiones de las previstas. Es opcional y ayuda a ajustar tu plan.</p>
+      <p class="hint">Hiciste menos repeticiones de las previstas.</p>
       <div class="opts">
         @for (o of options; track o.value) {
           <button type="button" class="opt" (click)="chosen.emit(o.value)">{{ o.label }}</button>
         }
       </div>
-      <button type="button" class="skip" (click)="skipped.emit()">Omitir</button>
+      <app-explain label="¿Para qué?"
+        >Con tu respuesta ajustamos tu plan: el peso, las series y el descanso.</app-explain
+      >
     </div>
   `,
   styles: `
@@ -54,22 +59,17 @@ export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
       margin: 12px 0;
     }
     .opt {
-      border: 2px solid var(--pz-line-strong);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
       background: var(--pz-surface);
       color: var(--pz-text);
-      border-radius: 999px;
+      border-radius: var(--pz-radius-pill);
       padding: var(--pz-space-2) var(--pz-space-4);
       min-height: var(--pz-target);
+      box-shadow: var(--pz-shadow-btn);
     }
-    .skip {
-      display: block;
-      margin: 0 auto;
-      min-height: 48px;
-      min-width: 120px;
-      border: 0;
-      background: transparent;
-      color: var(--pz-accent-text);
-      text-decoration: underline;
+    .opt:active {
+      transform: translate(var(--pz-press), var(--pz-press));
+      box-shadow: none;
     }
   `,
 })
@@ -77,7 +77,6 @@ export class ShortfallAskComponent implements AfterViewInit {
   readonly options = SHORTFALL_OPTIONS;
   private readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
   readonly chosen = output<IncompleteReason>();
-  readonly skipped = output();
 
   ngAfterViewInit() {
     this.box().nativeElement.focus();

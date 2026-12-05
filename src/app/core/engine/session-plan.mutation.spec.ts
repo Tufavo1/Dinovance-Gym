@@ -278,12 +278,12 @@ describe('planSessionExercise', () => {
     it('subir carga', () => {
       const p = plan([lg([12, 12, 12])], { ctx: { level: 0 } });
       expect(p.load).toBe(32.5);
-      expect(p.load_explanation).toContain('sube de 30 a 32,5');
+      expect(p.load_explanation).toContain('Sube de 30 a 32,5 kg');
     });
     it('bajar carga', () => {
       const p = plan([lg([7, 7, 7]), lg([7, 7, 7])]);
       expect(p.load).toBe(27.5);
-      expect(p.load_explanation).toContain('baja de 30 a 27,5');
+      expect(p.load_explanation).toContain('baja de 30 a 27,5 kg');
     });
     it('bloqueo por dolor', () => {
       const p = plan([lg([9, 9, 9])], { sessions: [{ pain: [{ area: 'hombro', score: 3 }] }] });
@@ -291,16 +291,16 @@ describe('planSessionExercise', () => {
       expect(p.load_explanation).toContain('Dolor de hombro');
     });
     it('A3: tope de reps con RIR bajo', () => {
-      expect(plan([lg([12, 12, 12], 0)]).load_explanation).toContain('Llegó al tope');
+      expect(plan([lg([12, 12, 12], 0)]).load_explanation).toContain('Hiciste 12, pero');
     });
     it('A8: la cautela veta la subida', () => {
       const h = [lg([12, 12, 12], 3), lg([12, 12, 12], 3)];
       h[1]!.sets[0]!.rir = 1;
-      expect(plan(h, { ctx: { cautious: true } }).load_explanation).toContain('Con cautela no se sube');
+      expect(plan(h, { ctx: { cautious: true } }).load_explanation).toContain('Con cautela no subas');
     });
     it('regreso tras 14 días (E1)', () => {
       expect(plan([lg([9, 9, 9])], { last: '2026-03-01', today: '2026-03-15' }).load_explanation).toContain(
-        'Regreso tras una pausa',
+        'Pausa de 14 días',
       );
     });
     it('reducir volumen y "sin criterio" (A0) NO fijan la carga', () => {
@@ -316,7 +316,7 @@ describe('planSessionExercise', () => {
       const p = plan([]);
       expect(p.load_explanation).toBeNull();
       expect(p.explanation).toEqual([
-        'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.',
+        'Primera vez con este ejercicio: elige una carga con la que te sobren repeticiones.',
       ]);
       expect(p.load).toBeNull();
     });
@@ -324,7 +324,7 @@ describe('planSessionExercise', () => {
       const p = plan([lg([9, 9, 9])]);
       expect(p.explanation).toEqual([...new Set(p.decisions.map((d) => d.justification))]);
       expect(p.explanation).not.toContain(
-        'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.',
+        'Primera vez con este ejercicio: elige una carga con la que te sobren repeticiones.',
       );
     });
   });

@@ -32,8 +32,8 @@
       href="assets/fonts/barlow-condensed-latin-700-normal.woff2"
     />
     <link rel="manifest" href="manifest.webmanifest" />
-    <meta name="theme-color" content="#F6F1E8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#161A17" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#FFFDF0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15121C" media="(prefers-color-scheme: dark)" />
 
     <!-- add to homescreen for ios -->
     <link rel="apple-touch-icon" sizes="180x180" href="assets/icon/apple-touch-icon.png" />
@@ -84,9 +84,10 @@
       media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
     />
     <style>
-      /* Pantalla de arranque: se ve antes de que cargue Angular y la reemplaza la app. Mismos colores de la paleta. */
+      /* Pantalla de arranque: se ve antes de que cargue Angular y la reemplaza la app. Mismos colores que la
+         paleta (src/theme/palette.ts) y estilo sticker simple: borde y sombra sólida del color del texto. */
       html {
-        background: #f6f1e8;
+        background: #fffdf0;
       }
       .boot {
         position: fixed;
@@ -95,9 +96,9 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 20px;
-        background: #f6f1e8;
-        color: #1b1a17;
+        gap: 24px;
+        background: #fffdf0;
+        color: #1a1423;
         font-family: system-ui, sans-serif;
       }
       .boot img {
@@ -107,8 +108,14 @@
       }
       .boot p {
         margin: 0;
+        padding: 6px 20px;
+        border: 2px solid currentColor;
+        border-radius: 999px;
+        box-shadow: 3px 3px 0 currentColor;
         font-size: 1rem;
-        letter-spacing: 0.04em;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
       }
       @keyframes boot-pulse {
         50% {
@@ -118,11 +125,8 @@
       @media (prefers-color-scheme: dark) {
         html,
         .boot {
-          background: #161a17;
-          color: #f0ebdf;
-        }
-        .boot img {
-          filter: invert(1) hue-rotate(180deg);
+          background: #15121c;
+          color: #f4f0ff;
         }
       }
       @media (prefers-reduced-motion: reduce) {

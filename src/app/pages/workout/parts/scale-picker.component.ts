@@ -47,10 +47,22 @@ import { Component, ElementRef, inject, input, output } from '@angular/core';
       font-weight: 700;
       line-height: 1;
     }
+    /* Elegido: relleno pastel, borde de tinta de 2,5 px y sombra de sticker (≥3:1 contra el vecino sin elegir). */
     .dot.on {
-      border-color: var(--pz-accent);
-      background: var(--pz-accent);
-      color: var(--pz-on-accent);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-pick, var(--pz-accent));
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
+    }
+    /* Ancho mínimo (zoom al 200 %): las casillas se reparten en las filas que hagan falta, de 48 px. */
+    @media (max-width: 260px) {
+      .scale {
+        grid-template-columns: repeat(auto-fill, minmax(var(--pz-target), 1fr));
+      }
+      .dot {
+        min-width: 0;
+        min-height: var(--pz-target);
+      }
     }
     .ends {
       display: flex;
