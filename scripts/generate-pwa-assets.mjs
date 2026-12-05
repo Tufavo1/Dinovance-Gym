@@ -9,6 +9,12 @@
  * Renderiza con el Chrome o Chromium que ya usa Playwright (`channel: 'chrome'`, como los e2e); no instala nada
  * ni usa servicios externos. Escribe sobre src/assets/icon/ y src/assets/splash/ con los mismos nombres y tamaños.
  *
+ * scripts/pwa-assets/sticker.svg: marca en estilo "sticker con borde" (recuadro con borde de tinta y sombra sólida
+ * desplazada, sin desenfoque, con la marca dentro). Caja de diseño de 100 x 100. Los colores salen de variables CSS
+ * que fija este script (valores de src/theme/palette.ts): --tile (relleno), --stroke (borde), --shadow (sombra).
+ * {{MARK}} se reemplaza por la imagen de la marca (data URI). El SVG se inserta en línea en el HTML, así que no debe
+ * llevar declaración <?xml ...?> ni comentarios: el script falla si los encuentra.
+ *
  * Origen de scripts/pwa-assets/marca-tinta.png (una sola vez, con ImageMagick, desde el icono anterior):
  *   magick icon-512.png -colorspace Gray -negate -level 12%,62% -trim +repage alpha.png
  *   magick alpha.png \( +clone -fill '#1A1423' -colorize 100 \) +swap -compose CopyOpacity -composite marca-tinta.png
@@ -46,10 +52,10 @@ const ICON = { bg: L('pink'), tile: L('bg'), stroke: L('lineStrong'), shadow: L(
 const svgSource = await readFile(join(root, 'scripts/pwa-assets/sticker.svg'), 'utf8');
 const mark = `data:image/png;base64,${(await readFile(join(root, 'scripts/pwa-assets/marca-tinta.png'))).toString('base64')}`;
 const font = `data:font/woff2;base64,${(await readFile(join(root, 'src/assets/fonts/barlow-condensed-latin-700-normal.woff2'))).toString('base64')}`;
-const svg = svgSource
-  .replace(/<\?xml[^>]*\?>\s*/, '')
-  .replace(/<!--[\s\S]*?-->\s*/, '')
-  .replace('{{MARK}}', mark);
+if (svgSource.includes('<?xml') || svgSource.includes('<!--')) {
+  throw new Error('scripts/pwa-assets/sticker.svg no debe contener "<?xml" ni comentarios "<!--"; explícalo en la cabecera del script.');
+}
+const svg = svgSource.replace('{{MARK}}', mark);
 
 /** Una página con la marca centrada en una caja de `box` px y, si hay, el nombre debajo. */
 function html({ w, h, bg, tile, stroke, shadow, box, text, textColor, dy = 0 }) {
