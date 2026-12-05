@@ -4,11 +4,9 @@ import {
   IonBackButton,
   IonButton,
   IonButtons,
-  IonCheckbox,
   IonContent,
   IonHeader,
   IonIcon,
-  IonInput,
   IonLabel,
   IonSegment,
   IonSegmentButton,
@@ -20,6 +18,8 @@ import { checkmarkCircle, openOutline, searchOutline } from 'ionicons/icons';
 
 import { PubmedService, type PubmedArticle, type Verification } from '../../core/evidence/pubmed.service';
 import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence/references';
+import { ChoiceCardsComponent } from '../../shared/choice-cards.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 
 /** Biblioteca de estudios en los que se basan las reglas del generador. */
 @Component({
@@ -27,8 +27,8 @@ import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence
   imports: [
     FormsModule,
     IonButton,
-    IonCheckbox,
-    IonInput,
+    ChoiceCardsComponent,
+    StateMessageComponent,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -43,40 +43,51 @@ import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"><ion-back-button defaultHref="/rutina" text="Atrás"></ion-back-button></ion-buttons>
+        <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Tú"></ion-back-button></ion-buttons>
         <ion-title>La ciencia</ion-title>
       </ion-toolbar>
     </ion-header>
     <ion-content>
       <div class="page">
         <p class="hint">
-          Las reglas de tus rutinas salen de estos estudios. Puedes buscar más en PubMed o comprobar que cada cita
-          existe.
+          Las reglas de tus rutinas salen de estos estudios. Puedes buscar más en PubMed (la biblioteca médica pública)
+          o comprobar que cada cita existe.
         </p>
-        <section class="live card">
-          <h2>Buscar en PubMed</h2>
+
+        <section class="live card" aria-labelledby="t-search">
+          <h2 id="t-search">Buscar en PubMed</h2>
           <form (ngSubmit)="search()">
-            <ion-input
-              label="Tema (en inglés)"
-              labelPlacement="floating"
-              fill="outline"
-              placeholder="ej: resistance training volume hypertrophy"
-              name="q"
-              [(ngModel)]="q"
-            ></ion-input>
-            <ion-checkbox labelPlacement="end" [checked]="jscr()" (ionChange)="jscr.set($event.detail.checked)"
-              >Solo JSCR</ion-checkbox
-            >
-            <ion-checkbox labelPlacement="end" [checked]="reviews()" (ionChange)="reviews.set($event.detail.checked)"
-              >Solo meta-análisis y revisiones</ion-checkbox
-            >
+            <div class="pz-field">
+              <label class="pz-label" for="sci-q">Tema <small>(en inglés)</small></label>
+              <input
+                id="sci-q"
+                class="pz-input"
+                type="search"
+                placeholder="ej: resistance training volume hypertrophy"
+                name="q"
+                [(ngModel)]="q"
+              />
+            </div>
+            <app-choice-cards
+              legend="Filtros"
+              [options]="filterOptions"
+              [value]="activeFilters()"
+              [multiple]="true"
+              (choose)="setFilter($event.value, $event.checked)"
+            />
             <ion-button type="submit" expand="block" [disabled]="searching()">
               <ion-icon slot="start" name="search-outline"></ion-icon>
               {{ searching() ? 'Buscando…' : 'Buscar' }}
             </ion-button>
           </form>
           @if (searchError()) {
-            <p class="hint err">{{ searchError() }}</p>
+            <app-state-message
+              kind="error"
+              title="No se pudo consultar PubMed"
+              text="Revisa tu internet e inténtalo de nuevo."
+              actionLabel="Reintentar"
+              (action)="search()"
+            ></app-state-message>
           }
           @for (a of results(); track a.pmid) {
             <article class="ref">
@@ -85,24 +96,33 @@ import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence
                 {{ a.authors }} · {{ a.year }} · <em>{{ a.journal }}</em>
               </p>
               <a [href]="a.url" target="_blank" rel="noopener noreferrer"
-                >PMID {{ a.pmid }} <ion-icon name="open-outline" aria-hidden="true"></ion-icon
+                >Ver en PubMed (n.º {{ a.pmid }}) <ion-icon name="open-outline" aria-hidden="true"></ion-icon
               ></a>
             </article>
           } @empty {
-            @if (searched()) {
-              <p class="hint">Sin resultados.</p>
+            @if (searched() && !searchError()) {
+              <app-state-message
+                title="Sin resultados"
+                text="Prueba con otras palabras o quita un filtro."
+              ></app-state-message>
             }
           }
         </section>
 
         <h2>Estudios que respaldan las reglas</h2>
-        <ion-button fill="outline" size="small" [disabled]="verifying()" (click)="verifyAll()">
+        <ion-button fill="outline" [disabled]="verifying()" (click)="verifyAll()">
           <ion-icon slot="start" name="checkmark-circle"></ion-icon>
           {{ verifying() ? 'Verificando…' : 'Verificar todos en PubMed' }}
         </ion-button>
-        <ion-segment [value]="filter()" (ionChange)="filter.set($any($event.detail.value))">
+        <ion-segment
+          aria-label="Tipo de estudio"
+          [value]="filter()"
+          (ionChange)="filter.set($any($event.detail.value))"
+        >
           <ion-segment-button value="todos"><ion-label>Todos</ion-label></ion-segment-button>
-          <ion-segment-button value="JSCR"><ion-label>JSCR</ion-label></ion-segment-button>
+          <ion-segment-button value="JSCR" aria-label="Revista de fuerza y acondicionamiento"
+            ><ion-label>Fuerza</ion-label></ion-segment-button
+          >
           <ion-segment-button value="PubMed"><ion-label>PubMed</ion-label></ion-segment-button>
           <ion-segment-button value="otros"><ion-label>Otros</ion-label></ion-segment-button>
         </ion-segment>
@@ -123,7 +143,7 @@ import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence
                       [href]="'https://pubmed.ncbi.nlm.nih.gov/' + v.pmid + '/'"
                       target="_blank"
                       rel="noopener noreferrer"
-                      >PMID {{ v.pmid }}</a
+                      >n.º {{ v.pmid }}</a
                     >
                   </p>
                 } @else {
@@ -148,54 +168,47 @@ import { REFERENCES, pubmedUrl, type ReferenceSource } from '../../core/evidence
       margin: 8px 0 16px;
     }
     .ref {
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      border-bottom: 1px solid var(--pz-line);
       padding: 12px 0;
     }
     .ref h3 {
-      font-size: 0.95rem;
+      font-size: var(--pz-text-md);
       margin: 0 0 4px;
     }
     .meta {
-      font-size: 0.78rem;
-      color: var(--ion-color-medium);
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
       margin: 0 0 6px;
     }
     .take {
-      font-size: 0.88rem;
+      font-size: var(--pz-text-md);
       margin: 0 0 6px;
     }
     a {
-      font-size: 0.85rem;
+      color: var(--pz-accent-text);
+      font-size: var(--pz-text-sm);
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      min-height: 44px;
-    }
-    h2 {
-      font-size: 1.05rem;
-      margin: 20px 0 8px;
+      min-height: var(--pz-target);
     }
     .card {
-      background: var(--ion-card-background);
-      border: 1px solid var(--dv-border);
-      border-radius: var(--dv-radius);
-      box-shadow: var(--dv-shadow);
-      padding: 4px 16px 16px;
-      margin-bottom: 8px;
-    }
-    .live ion-checkbox {
-      display: block;
-      min-height: 40px;
-      margin: 4px 0;
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-1) var(--pz-space-4) var(--pz-space-4);
+      margin: var(--pz-space-4) 0 var(--pz-space-2);
     }
     .ok {
-      color: var(--ion-color-success);
-      font-size: 0.85rem;
+      color: var(--pz-ok);
+      font-size: var(--pz-text-sm);
+      font-weight: 700;
       margin: 0;
     }
     .err {
-      color: var(--ion-color-danger);
-      font-size: 0.85rem;
+      color: var(--pz-danger);
+      font-size: var(--pz-text-sm);
+      font-weight: 700;
       margin: 0;
     }
   `,
@@ -210,6 +223,15 @@ export class SciencePage {
         : REFERENCES.filter((r) => r.source === this.filter()),
   );
   readonly url = pubmedUrl;
+  readonly filterOptions = [
+    { value: 'jscr', label: 'Solo la revista de fuerza y acondicionamiento' },
+    { value: 'reviews', label: 'Solo revisiones que juntan varios estudios' },
+  ];
+  readonly activeFilters = computed(() => [...(this.jscr() ? ['jscr'] : []), ...(this.reviews() ? ['reviews'] : [])]);
+
+  setFilter(value: string, checked: boolean) {
+    (value === 'jscr' ? this.jscr : this.reviews).set(checked);
+  }
 
   private readonly pubmed = inject(PubmedService);
   q = '';

@@ -13,10 +13,10 @@ test('sin sesión, la app manda al inicio de sesión', async ({ page }) => {
 
 test('el registro exige una contraseña con letras y números', async ({ page }) => {
   await page.goto('/registro');
-  const password = page.locator('ion-input[formcontrolname=password] input:not(.cloned-input)');
+  const password = page.locator('input[formcontrolname=password]');
   await password.click();
   await password.pressSequentially('soloLetras');
-  await page.locator('ion-input[formcontrolname=password2] input:not(.cloned-input)').click();
+  await page.locator('input[formcontrolname=password2]').click();
   await expect(page.getByText('Usa letras y números')).toBeVisible();
 });
 

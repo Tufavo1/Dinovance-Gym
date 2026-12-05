@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import {
   AlertController,
   IonButton,
@@ -7,31 +7,37 @@ import {
   IonCard,
   IonCardContent,
   IonCardHeader,
-  IonCardSubtitle,
   IonCardTitle,
   IonContent,
   IonHeader,
   IonIcon,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonProgressBar,
   IonTitle,
   IonToolbar,
   type ViewWillEnter,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { alertCircleOutline, cloudUploadOutline, logOutOutline } from 'ionicons/icons';
+import { alertCircleOutline, checkmark, cloudUploadOutline } from 'ionicons/icons';
 
-import { AuthService } from '../core/auth.service';
-import { GOAL_OPTIONS, PLACE_OPTIONS, STYLE_OPTIONS, labelOf } from '../core/models';
+import { ExerciseService } from '../core/exercise.service';
 import { ProfileService } from '../core/profile.service';
 import { ReportService } from '../core/report.service';
+import { exerciseName } from '../core/routine/exercise-names';
 import { RoutineService, type StoredRoutine } from '../core/routine.service';
 import { WorkoutService, type WorkoutProgress } from '../core/workout.service';
 import { HeaderActionsComponent } from '../shared/header-actions.component';
-import { MessageService } from '../core/message.service';
+import { goalLabel } from '../shared/goal-label';
+import { count, plural } from '../shared/plural';
 import { TabBarComponent } from '../shared/tab-bar.component';
+
+const WEEK_DAYS = [
+  { letter: 'L', name: 'lunes' },
+  { letter: 'M', name: 'martes' },
+  { letter: 'M', name: 'miércoles' },
+  { letter: 'J', name: 'jueves' },
+  { letter: 'V', name: 'viernes' },
+  { letter: 'S', name: 'sábado' },
+  { letter: 'D', name: 'domingo' },
+];
 
 @Component({
   selector: 'app-home',
@@ -46,28 +52,21 @@ import { TabBarComponent } from '../shared/tab-bar.component';
     IonCard,
     IonCardHeader,
     IonCardTitle,
-    IonCardSubtitle,
     IonCardContent,
     IonButton,
     IonButtons,
     IonIcon,
-    IonItem,
-    IonLabel,
-    IonList,
-    IonProgressBar,
     TabBarComponent,
     HeaderActionsComponent,
   ],
 })
 export class HomePage implements ViewWillEnter {
-  private readonly auth = inject(AuthService);
   private readonly profiles = inject(ProfileService);
   private readonly routines = inject(RoutineService);
   private readonly workouts = inject(WorkoutService);
-  private readonly router = inject(Router);
   private readonly alerts = inject(AlertController);
-  private readonly messages = inject(MessageService);
   private readonly reports = inject(ReportService);
+  private readonly catalog = inject(ExerciseService);
 
   readonly loading = signal(true);
   private readonly routine = signal<StoredRoutine | null>(null);
@@ -79,7 +78,7 @@ export class HomePage implements ViewWillEnter {
   readonly discarding = signal(false);
 
   constructor() {
-    addIcons({ logOutOutline, cloudUploadOutline, alertCircleOutline });
+    addIcons({ cloudUploadOutline, alertCircleOutline, checkmark });
   }
 
   readonly pendingText = computed(() => {
@@ -125,18 +124,35 @@ export class HomePage implements ViewWillEnter {
       title: day.name.replace(/^Día \d+ · /, ''),
       exercises: day.routine_exercises.length,
       minutes: day.estimated_minutes,
+      /** Los tres primeros ejercicios (nombre y series) y cuántos quedan fuera de la vista previa. */
+      preview: day.routine_exercises.slice(0, 3).map((e) => {
+        const ex = this.catalog.byId().get(e.exercise_id);
+        return { id: e.id, name: ex ? exerciseName(ex) : 'Ejercicio', sets: count(e.sets, 'serie', 'series') };
+      }),
+      more: Math.max(0, day.routine_exercises.length - 3),
     };
   });
 
+  /**
+   * La semana: el servicio solo entrega cuántos entrenamientos van (no en qué día), así que la tira
+   * marca el día de hoy (con tilde si ya entrenaste hoy) y las marcas de abajo cuentan lo hecho.
+   */
   readonly week = computed(() => {
     const r = this.routine();
     const p = this.progress();
     if (!r || !p) return null;
     const goal = r.routine_days.length;
     const done = p.doneThisWeek;
+    const now = new Date();
+    const todayIndex = (now.getDay() + 6) % 7; // lunes = 0
+    const last = p.lastDoneAt ? new Date(p.lastDoneAt) : null;
+    const trainedToday = !!last && last.toDateString() === now.toDateString();
     return {
       done,
       goal,
+      marks: Array.from({ length: Math.max(goal, done) }, (_, i) => i < done),
+      days: WEEK_DAYS.map((d, i) => ({ ...d, today: i === todayIndex, done: i === todayIndex && trainedToday })),
+      label: `Esta semana: ${done} de ${goal} ${plural(goal, 'entrenamiento hecho', 'entrenamientos hechos')}`,
       message: done >= goal ? '¡Cumpliste tu semana!' : 'Toca Empezar: la app te guía ejercicio por ejercicio.',
     };
   });
@@ -154,20 +170,18 @@ export class HomePage implements ViewWillEnter {
 
   readonly todayDetail = computed(() => {
     const t = this.today();
-    if (t) return `${t.exercises} ejercicios${t.minutes ? ` · ≈ ${t.minutes} min` : ''}`;
+    if (t)
+      return `${t.exercises} ${plural(t.exercises, 'ejercicio', 'ejercicios')}${t.minutes ? ` · ≈ ${t.minutes} min` : ''}`;
     return this.loading() ? '' : 'La armamos en segundos con tus respuestas.';
   });
 
+  /** "Objetivo: Ganar músculo · 3 días por semana", en lenguaje llano. */
   readonly summary = computed(() => {
     const h = this.profiles.health();
     if (!h) return null;
-    return {
-      goal: labelOf(GOAL_OPTIONS, h.goal),
-      styles: (h.training_styles ?? []).map((s) => labelOf(STYLE_OPTIONS, s)).join(', '),
-      days: h.days_per_week,
-      minutes: h.session_minutes,
-      places: h.places.map((p) => labelOf(PLACE_OPTIONS, p)).join(', '),
-    };
+    const goal = h.goal ? goalLabel(h.goal) : null;
+    const days = h.days_per_week ? `${h.days_per_week} ${plural(h.days_per_week, 'día', 'días')} por semana` : null;
+    return { goal, days };
   });
 
   /** Se recarga cada vez que se vuelve a Inicio (por ejemplo, después de terminar un día). */
@@ -186,6 +200,8 @@ export class HomePage implements ViewWillEnter {
     try {
       const { routine, offline } = await this.routines.loadActive();
       this.routine.set(routine);
+      // Los nombres de la vista previa salen del catálogo; si no llega, se muestra sin nombres.
+      if (routine) void this.catalog.ensureLoaded().catch(() => undefined);
       this.progress.set(routine && !offline ? await this.workouts.progress(routine) : null);
       // Análisis semanal automático: cierra en segundo plano los informes de las semanas ya
       // terminadas que falten (no hay tarea programada en el servidor).
@@ -219,23 +235,5 @@ export class HomePage implements ViewWillEnter {
     } finally {
       this.discarding.set(false);
     }
-  }
-
-  async logout() {
-    const alert = await this.alerts.create({
-      header: 'Cerrar sesión',
-      message: '¿Quieres salir de tu cuenta en este dispositivo?',
-      buttons: [
-        { text: 'Cancelar', role: 'cancel' },
-        { text: 'Salir', role: 'confirm' },
-      ],
-    });
-    await alert.present();
-    const { role } = await alert.onDidDismiss();
-    if (role !== 'confirm') return;
-    await this.auth.signOut();
-    this.profiles.reset();
-    this.messages.reset();
-    await this.router.navigateByUrl('/login', { replaceUrl: true });
   }
 }

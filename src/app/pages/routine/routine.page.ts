@@ -4,24 +4,17 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AlertController,
   IonBackButton,
-  IonBadge,
   IonButton,
   IonButtons,
-  IonCard,
-  IonCardContent,
   IonContent,
+  IonFooter,
   IonHeader,
   IonIcon,
-  IonItem,
   IonLabel,
-  IonList,
-  IonNote,
   IonSegment,
   IonSegmentButton,
   IonSelect,
   IonSelectOption,
-  IonSpinner,
-  IonThumbnail,
   IonTitle,
   IonToolbar,
   ModalController,
@@ -36,7 +29,6 @@ import {
   checkmarkCircle,
   chevronDown,
   chevronUp,
-  listOutline,
   cloudOfflineOutline,
   createOutline,
   create,
@@ -70,6 +62,13 @@ import { askGear } from '../../shared/gear-modal.component';
 import { ExercisePickerComponent } from '../../shared/exercise-picker.component';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
+import { formatDay } from '../../shared/format';
+import { goalLabel } from '../../shared/goal-label';
+import { plural } from '../../shared/plural';
+import { detailLabel, isTimedExercise, setsLabel } from '../../shared/prescription-label';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
+import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 @Component({
@@ -83,26 +82,22 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     IonButtons,
     IonBackButton,
     IonContent,
-    IonCard,
-    IonCardContent,
-    IonList,
-    IonItem,
+    IonFooter,
     IonLabel,
-    IonNote,
-    IonBadge,
     IonButton,
     IonIcon,
     IonSelect,
     IonSelectOption,
-    IonSpinner,
-    IonThumbnail,
     IonSegment,
     IonSegmentButton,
     TabBarComponent,
+    PlanSwitcherComponent,
     HelpButtonComponent,
     HeaderActionsComponent,
     EvidenceCardComponent,
     ExercisePickerComponent,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
   template: `
     <ion-header>
@@ -118,60 +113,72 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
           <app-header-actions></app-header-actions>
         </ion-buttons>
       </ion-toolbar>
+      <ion-toolbar>
+        <app-plan-switcher [active]="id() ? 'rutinas' : 'rutina'"></app-plan-switcher>
+      </ion-toolbar>
     </ion-header>
 
     <ion-content>
-      <div class="page">
+      <div class="page" [class.has-bar]="showStartBar()">
         @if (loading() || (generating() && !routine())) {
-          <div class="center">
-            <ion-spinner></ion-spinner>
-            @if (generating()) {
-              <p class="hint">Armando tu rutina con tus respuestas…</p>
-            }
-          </div>
+          <app-skeleton [rows]="4" [label]="generating() ? 'Armando tu rutina' : 'Cargando tu rutina'"></app-skeleton>
+          @if (generating()) {
+            <p class="hint center-text">Armando tu rutina con tus respuestas…</p>
+          }
         } @else if (loadError()) {
-          <ion-note color="danger">{{ loadError() }}</ion-note>
-          <ion-button expand="block" (click)="init()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No pudimos cargar tu rutina"
+            [text]="loadError()"
+            actionLabel="Reintentar"
+            (action)="init()"
+          ></app-state-message>
         } @else if (routine(); as r) {
           @if (offline()) {
-            <ion-note class="offline">
-              <ion-icon name="cloud-offline-outline"></ion-icon>
+            <p class="offline" role="status">
+              <ion-icon name="cloud-offline-outline" aria-hidden="true"></ion-icon>
               Sin conexión: estás viendo la copia guardada en tu teléfono.
-            </ion-note>
+            </p>
           }
 
           @if (updated() && r.is_active) {
-            <ion-card color="primary">
-              <ion-card-content>
-                <p><strong>Actualizaste tus respuestas.</strong></p>
-                <p>Genera una rutina nueva para que las tome en cuenta.</p>
-                <ion-button expand="block" color="light" [disabled]="generating()" (click)="onGenerate(false)">
-                  Generar rutina nueva
-                </ion-button>
-              </ion-card-content>
-            </ion-card>
+            <section class="notice" aria-label="Rutina por actualizar">
+              <p class="notice-title">Actualizaste tus respuestas</p>
+              <p>Genera una rutina nueva para que las tome en cuenta.</p>
+              <ion-button expand="block" [disabled]="generating()" (click)="onGenerate(false)">
+                Generar rutina nueva
+              </ion-button>
+            </section>
           }
 
-          <h1 class="title">{{ r.name }}</h1>
-          @if (r.shared_by_name) {
-            <p class="hint">
-              Compartida por {{ r.shared_by_name }}. Las cargas son tuyas: salen solo de tus registros.
-            </p>
-          }
-          <p class="hint">
-            {{ placeLabel(r.place) }} · creada el {{ date(r.created_at) }}
-            @if (!r.is_active) {
-              · <strong>no está en uso</strong>
+          <header class="head">
+            <h1 class="title">{{ r.name }}</h1>
+            <p class="context">{{ contextLine(r) }}</p>
+            @if (r.shared_by_name) {
+              <p class="hint">
+                Compartida por {{ r.shared_by_name }}. Las cargas son tuyas: salen solo de tus registros.
+              </p>
             }
-          </p>
+            <p class="hint">
+              Creada el {{ date(r.created_at) }}
+              @if (!r.is_active) {
+                · <strong>no está en uso</strong>
+              }
+            </p>
+          </header>
 
-          <ion-segment [scrollable]="true" [value]="selectedDay()" (ionChange)="selectDay($event.detail.value)">
+          <ion-segment
+            [scrollable]="true"
+            aria-label="Día de la rutina"
+            [value]="selectedDay()"
+            (ionChange)="selectDay($event.detail.value)"
+          >
             @for (day of r.routine_days; track day.id; let i = $index) {
               <ion-segment-button [value]="i">
                 <ion-label>
                   Día {{ day.day_index }}
                   @if (r.is_active && progress()?.nextDay === i) {
-                    <ion-badge color="success">Hoy</ion-badge>
+                    <span class="pz-ribbon">Hoy</span>
                   }
                 </ion-label>
               </ion-segment-button>
@@ -181,16 +188,11 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
           @if (currentDay(); as day) {
             <div class="day-head">
               <h2>{{ dayTitle(day.name) }}</h2>
-              @if (!offline() && !editing()) {
-                <ion-button size="small" fill="outline" (click)="startEdit()">
-                  <ion-icon slot="start" name="create-outline"></ion-icon>
-                  Editar este día
-                </ion-button>
-              }
               <p class="hint">
-                <ion-icon name="time-outline"></ion-icon>
+                <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
                 {{ day.estimated_minutes ? '≈ ' + day.estimated_minutes + ' min · ' : ''
-                }}{{ day.routine_exercises.length }} ejercicios
+                }}{{ day.routine_exercises.length }}
+                {{ plural(day.routine_exercises.length, 'ejercicio', 'ejercicios') }}
               </p>
               @if (day.objective) {
                 <p class="hint"><strong>Objetivo de la sesión:</strong> {{ day.objective }}</p>
@@ -198,60 +200,51 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             </div>
 
             @if (editing()) {
-              <ion-list lines="full" class="group">
+              <ol class="cards">
                 @for (e of draft(); track e.id; let n = $index; let first = $first; let last = $last) {
                   @let ex = catalog.byId().get(e.exercise_id);
-                  <ion-item>
-                    <ion-label class="ion-text-wrap">
-                      <h3>{{ n + 1 }}. {{ ex ? name(ex) : 'Ejercicio' }}</h3>
-                      <p class="rx">{{ prescription(e) }}</p>
-                      <div class="tools">
-                        <div class="grp">
-                          @if (!isTimed(e)) {
-                            <ion-button size="small" fill="outline" (click)="editSets(n)">
-                              <ion-icon slot="start" name="pencil-outline"></ion-icon>Series
-                            </ion-button>
-                          }
-                          <ion-button size="small" fill="outline" (click)="swapAt(n)">
-                            <ion-icon slot="start" name="repeat-outline"></ion-icon>Cambiar
-                          </ion-button>
-                        </div>
-                        <div class="grp">
-                          <ion-button
-                            size="small"
-                            fill="clear"
-                            aria-label="Subir"
-                            [disabled]="first"
-                            (click)="move(n, -1)"
-                          >
-                            <ion-icon slot="icon-only" name="arrow-up-outline"></ion-icon>
-                          </ion-button>
-                          <ion-button
-                            size="small"
-                            fill="clear"
-                            aria-label="Bajar"
-                            [disabled]="last"
-                            (click)="move(n, 1)"
-                          >
-                            <ion-icon slot="icon-only" name="arrow-down-outline"></ion-icon>
-                          </ion-button>
-                          <ion-button
-                            size="small"
-                            fill="clear"
-                            color="danger"
-                            aria-label="Quitar"
-                            (click)="removeAt(n)"
-                          >
-                            <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-                          </ion-button>
-                        </div>
+                  <li class="card editing">
+                    <div class="card-main">
+                      <span class="num" aria-hidden="true">{{ n + 1 }}</span>
+                      <div class="card-text">
+                        <h3>{{ ex ? name(ex) : 'Ejercicio' }}</h3>
+                        <p class="rx">{{ sets(e) }}</p>
                       </div>
-                    </ion-label>
-                  </ion-item>
+                    </div>
+                    <div class="tools">
+                      <div class="grp">
+                        @if (!isTimed(e)) {
+                          <ion-button size="small" fill="outline" (click)="editSets(n)">
+                            <ion-icon slot="start" name="pencil-outline"></ion-icon>Series
+                          </ion-button>
+                        }
+                        <ion-button size="small" fill="outline" (click)="swapAt(n)">
+                          <ion-icon slot="start" name="repeat-outline"></ion-icon>Cambiar
+                        </ion-button>
+                      </div>
+                      <div class="grp">
+                        <ion-button
+                          size="small"
+                          fill="clear"
+                          aria-label="Subir"
+                          [disabled]="first"
+                          (click)="move(n, -1)"
+                        >
+                          <ion-icon slot="icon-only" name="arrow-up-outline"></ion-icon>
+                        </ion-button>
+                        <ion-button size="small" fill="clear" aria-label="Bajar" [disabled]="last" (click)="move(n, 1)">
+                          <ion-icon slot="icon-only" name="arrow-down-outline"></ion-icon>
+                        </ion-button>
+                        <ion-button size="small" fill="clear" color="danger" aria-label="Quitar" (click)="removeAt(n)">
+                          <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
+                        </ion-button>
+                      </div>
+                    </div>
+                  </li>
                 } @empty {
-                  <ion-item><ion-label class="hint">Este día no tiene ejercicios. Agrega uno.</ion-label></ion-item>
+                  <li class="hint">Este día no tiene ejercicios. Agrega uno.</li>
                 }
-              </ion-list>
+              </ol>
               <ion-button
                 expand="block"
                 fill="outline"
@@ -265,7 +258,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                 <ion-icon slot="start" name="save-outline"></ion-icon>
                 {{ saving() ? 'Guardando…' : 'Guardar cambios' }}
               </ion-button>
-              <ion-button expand="block" fill="clear" color="medium" [disabled]="saving()" (click)="cancelEdit()">
+              <ion-button expand="block" fill="clear" [disabled]="saving()" (click)="cancelEdit()">
                 <ion-icon slot="start" name="close-outline"></ion-icon>
                 Cancelar
               </ion-button>
@@ -273,94 +266,93 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                 Los cambios valen para este día. Los ejercicios fuera de tu equipo o lesión salen marcados al agregar.
               </p>
             } @else {
-              <ion-list lines="full" class="group">
-                @for (e of shown(day.routine_exercises); track e.id; let n = $index) {
+              <ol class="cards">
+                @for (e of day.routine_exercises; track e.id; let n = $index) {
                   @let ex = catalog.byId().get(e.exercise_id);
-                  <ion-item button [detail]="false" (click)="toggleOpen(e.id)">
-                    @if (catalog.imageUrl(ex); as img) {
-                      <ion-thumbnail slot="start">
-                        <img [src]="img" [alt]="ex ? name(ex) : ''" loading="lazy" />
-                      </ion-thumbnail>
+                  <li class="card" [class.open]="isOpen(e.id)">
+                    <button
+                      type="button"
+                      class="card-main"
+                      [attr.aria-expanded]="isOpen(e.id)"
+                      [attr.aria-controls]="'ficha-' + e.id"
+                      (click)="toggleOpen(e.id)"
+                    >
+                      <span class="num" aria-hidden="true">{{ n + 1 }}</span>
+                      <span class="card-text">
+                        <span class="card-name">{{ ex ? name(ex) : 'Ejercicio' }}</span>
+                        <span class="rx">{{ sets(e) }}</span>
+                      </span>
+                      @if (catalog.imageUrl(ex); as img) {
+                        <img class="thumb" [src]="img" alt="" loading="lazy" />
+                      }
+                      <ion-icon
+                        class="chev"
+                        [name]="isOpen(e.id) ? 'chevron-up' : 'chevron-down'"
+                        aria-hidden="true"
+                      ></ion-icon>
+                    </button>
+                    @if (isOpen(e.id)) {
+                      <div class="ficha" [id]="'ficha-' + e.id">
+                        @if (detail(e); as d) {
+                          <p class="detail">{{ d }}</p>
+                        }
+                        @if (extraNote(e); as note) {
+                          <p>{{ note }}</p>
+                        }
+                        @if (e.rationale) {
+                          <p class="tech">Por qué está en tu rutina</p>
+                          <p>{{ e.rationale }}</p>
+                        }
+                        @if (ex) {
+                          <app-exercise-facts [exercise]="ex"></app-exercise-facts>
+                          <p class="tech">Cómo hacerlo</p>
+                          <ul class="steps">
+                            @for (cue of cues(ex); track cue) {
+                              <li>{{ cue }}</li>
+                            }
+                          </ul>
+                        }
+                      </div>
                     }
-                    <ion-label class="ion-text-wrap">
-                      <h3>{{ n + 1 }}. {{ ex ? name(ex) : 'Ejercicio' }}</h3>
-                      <p class="rx">{{ prescription(e) }}</p>
-                      @if (extraNote(e); as note) {
-                        <p>{{ note }}</p>
-                      }
-                      @if (isOpen(e.id) && e.rationale) {
-                        <p class="tech">Por qué está en tu rutina</p>
-                        <p>{{ e.rationale }}</p>
-                      }
-                      @if (isOpen(e.id) && ex) {
-                        <app-exercise-facts [exercise]="ex"></app-exercise-facts>
-                        <p class="tech">Cómo hacerlo</p>
-                        <ul class="steps">
-                          @for (cue of cues(ex); track cue) {
-                            <li>{{ cue }}</li>
-                          }
-                        </ul>
-                      }
-                    </ion-label>
-                    <ion-icon
-                      slot="end"
-                      [name]="isOpen(e.id) ? 'chevron-up' : 'chevron-down'"
-                      color="medium"
-                    ></ion-icon>
-                  </ion-item>
+                  </li>
                 }
-              </ion-list>
-              @if (day.routine_exercises.length > 1) {
-                <ion-button expand="block" fill="outline" (click)="showFull.set(!showFull())">
-                  <ion-icon slot="start" [name]="showFull() ? 'chevron-up' : 'list-outline'"></ion-icon>
-                  {{
-                    showFull() ? 'Ver menos' : 'Ver toda la rutina (' + day.routine_exercises.length + ' ejercicios)'
-                  }}
-                </ion-button>
-              }
-              <p class="hint">Toca un ejercicio: para qué sirve y cómo hacerlo.</p>
-            }
+              </ol>
+              <p class="hint">Toca un ejercicio para ver para qué sirve y cómo hacerlo.</p>
 
-            @if (r.is_active && !editing()) {
-              <ion-button expand="block" size="large" [routerLink]="['/entrenar', day.id]">
-                <ion-icon slot="start" name="play"></ion-icon>
-                Empezar día {{ day.day_index }}
-              </ion-button>
-              <ion-button
-                expand="block"
-                fill="clear"
-                size="small"
-                [disabled]="saving() || offline()"
-                (click)="completeDay(day.id)"
-              >
-                <ion-icon slot="start" name="checkmark-circle"></ion-icon>
-                {{ saving() ? 'Guardando…' : 'Ya lo hice (marcar sin registrar)' }}
-              </ion-button>
-              @if (progress(); as pr) {
-                <p class="hint ion-text-center">
-                  Esta semana llevas {{ pr.doneThisWeek }} de {{ r.routine_days.length }} entrenamientos.
-                </p>
+              @if (r.is_active && !offline()) {
+                <section class="more" aria-label="Más opciones de este día">
+                  <ion-button size="small" fill="outline" (click)="startEdit()">
+                    <ion-icon slot="start" name="create-outline"></ion-icon>
+                    Editar este día
+                  </ion-button>
+                  <ion-button size="small" fill="outline" [disabled]="saving()" (click)="confirmCompleteDay(day.id)">
+                    <ion-icon slot="start" name="checkmark-circle"></ion-icon>
+                    {{ saving() ? 'Guardando…' : 'Ya entrené hoy sin la app' }}
+                  </ion-button>
+                  @if (progress(); as pr) {
+                    <p class="hint">
+                      Esta semana llevas {{ pr.doneThisWeek }} de {{ r.routine_days.length }}
+                      {{ plural(r.routine_days.length, 'entrenamiento', 'entrenamientos') }}.
+                    </p>
+                  }
+                </section>
               }
             }
           }
 
           @if (noteList().length > 0) {
-            <ion-card class="notes">
-              <ion-card-content>
-                <p class="notes-title">Para ti</p>
-                @for (n of visibleNotes(); track $index) {
-                  <p>• {{ n }}</p>
-                }
-                @if (noteList().length > 1) {
-                  <ion-button fill="clear" size="small" (click)="showAllNotes.set(!showAllNotes())">
-                    {{ showAllNotes() ? 'Ver menos' : 'Ver ' + (noteList().length - 1) + ' más' }}
-                  </ion-button>
-                }
-              </ion-card-content>
-            </ion-card>
+            <section class="notes" aria-label="Para ti">
+              <p class="notes-title">Para ti</p>
+              @for (n of visibleNotes(); track $index) {
+                <p>• {{ n }}</p>
+              }
+              @if (noteList().length > 1) {
+                <ion-button fill="clear" size="small" (click)="showAllNotes.set(!showAllNotes())">
+                  {{ showAllNotes() ? 'Ver menos' : 'Ver ' + (noteList().length - 1) + ' más' }}
+                </ion-button>
+              }
+            </section>
           }
-
-          <app-evidence-card [routine]="r"></app-evidence-card>
 
           @if (!r.is_active) {
             <ion-button expand="block" size="large" [disabled]="saving()" (click)="useThis(r.id)">
@@ -388,18 +380,24 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
               <ion-button expand="block" fill="outline" [disabled]="generating()" (click)="onGenerate(true)">
                 {{ generating() ? 'Generando…' : 'Generar una rutina nueva' }}
               </ion-button>
-              <p class="hint ion-text-center">Tu rutina actual queda guardada en "Mis rutinas".</p>
+              <p class="hint center-text">Tu rutina actual queda guardada en "Mis rutinas".</p>
               <ion-button expand="block" fill="clear" routerLink="/crear-rutina"
                 ><ion-icon slot="start" name="create-outline"></ion-icon>O créala tú a mano</ion-button
               >
             </div>
           }
+
+          <details class="pz-fold">
+            <summary>Por qué esta rutina</summary>
+            <app-evidence-card [routine]="r" [hideTitle]="true"></app-evidence-card>
+          </details>
         } @else {
-          <h1>Aún no tienes una rutina</h1>
-          <p class="hint">La armamos con tu nivel, objetivo, tiempo, lugar y salud.</p>
-          <ion-button expand="block" size="large" [disabled]="generating()" (click)="onGenerate(false)">
-            Generar mi rutina
-          </ion-button>
+          <app-state-message
+            title="Aún no tienes una rutina"
+            text="La armamos con tu nivel, objetivo, tiempo, lugar y salud."
+            [actionLabel]="generating() ? 'Armando tu rutina…' : 'Generar mi rutina'"
+            (action)="onGenerate(false)"
+          ></app-state-message>
         }
       </div>
     </ion-content>
@@ -412,96 +410,231 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
       (closed)="pickerOpen.set(false)"
     ></app-exercise-picker>
 
-    <app-tab-bar [active]="id() ? 'rutinas' : 'rutina'"></app-tab-bar>
+    @if (showStartBar(); as day) {
+      <ion-footer class="start-bar">
+        <ion-toolbar>
+          <ion-button expand="block" size="large" color="primary" [routerLink]="['/entrenar', day.id]">
+            <ion-icon slot="start" name="play" aria-hidden="true"></ion-icon>
+            Empezar día {{ day.day_index }}
+          </ion-button>
+        </ion-toolbar>
+      </ion-footer>
+    }
+
+    <app-tab-bar active="plan"></app-tab-bar>
   `,
   styles: `
-    .center {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 48px 0;
-    }
-    .page h1.title {
-      font-size: 1.3rem;
-      margin-bottom: 4px;
+    .center-text {
+      text-align: center;
     }
     .offline {
       display: flex;
-      gap: 8px;
+      gap: var(--pz-space-2);
       align-items: center;
-      margin-bottom: 8px;
+      margin: 0 0 var(--pz-space-2);
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
     }
-    ion-card {
-      margin: 12px 0;
+    .head .title {
+      margin: var(--pz-space-2) 0 var(--pz-space-1);
+      font-size: var(--pz-display-2);
+      line-height: 1.05;
     }
-    .notes p {
-      white-space: normal;
-      margin: 4px 0;
-    }
-    .tech {
-      margin: 8px 0 2px;
-      font-size: 0.75rem;
+    .context {
+      margin: 0 0 var(--pz-space-1);
+      font-size: var(--pz-text-md);
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--ion-color-medium);
+      color: var(--pz-text);
     }
-    .notes-title {
-      font-weight: 600;
+    .notice {
+      margin: 0 0 var(--pz-space-4);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border: 2px solid var(--pz-accent);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+    }
+    .notice p {
+      margin: 0 0 var(--pz-space-1);
+    }
+    .notice-title {
+      font-weight: 700;
     }
     ion-segment {
-      margin-top: 16px;
-    }
-    ion-segment-button ion-badge {
-      margin-left: 4px;
-      vertical-align: middle;
+      margin-top: var(--pz-space-3);
     }
     .day-head h2 {
-      margin: 20px 0 2px;
-      font-size: 1.15rem;
+      margin: var(--pz-space-5) 0 var(--pz-space-1);
     }
     .day-head ion-icon {
       vertical-align: -2px;
     }
-    .rx {
-      font-weight: 600;
-    }
-    .day-head {
+    /* Tarjetas de ejercicio: número grande, nombre y prescripción; se despliegan al tocar. */
+    .cards {
+      list-style: none;
+      margin: var(--pz-space-3) 0 var(--pz-space-2);
+      padding: 0;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      flex-direction: column;
+      gap: var(--pz-space-2);
     }
-    .day-head h2 {
-      flex: 1 1 100%;
+    .card {
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
+      overflow: hidden;
+    }
+    .card.open {
+      border-color: var(--pz-text);
+    }
+    .card-main {
+      display: flex;
+      align-items: center;
+      gap: var(--pz-space-3);
+      width: 100%;
+      min-height: 72px;
+      padding: var(--pz-space-3);
+      border: 0;
+      background: transparent;
+      color: var(--pz-text);
+      text-align: left;
+    }
+    .editing .card-main {
+      min-height: 0;
+    }
+    .num {
+      flex: none;
+      min-width: 32px;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-2);
+      font-weight: 700;
+      line-height: 1;
+      text-align: center;
+      color: var(--pz-accent-text);
+    }
+    .card-text {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .card-text h3,
+    .card-name {
+      margin: 0;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      line-height: 1.15;
+    }
+    .rx {
+      font-size: var(--pz-text-md);
+      font-weight: 700;
+      color: var(--pz-text-2);
+    }
+    .thumb {
+      flex: none;
+      width: 56px;
+      height: 56px;
+      border-radius: var(--pz-radius-control);
+      object-fit: cover;
+      background: var(--pz-bg);
+    }
+    .chev {
+      flex: none;
+      font-size: 1.3rem;
+      color: var(--pz-text-2);
+    }
+    .ficha {
+      padding: 0 var(--pz-space-4) var(--pz-space-4);
+      border-top: 1px solid var(--pz-line);
+    }
+    .ficha p {
+      margin: var(--pz-space-2) 0;
+    }
+    .detail {
+      font-weight: 700;
+    }
+    .tech {
+      margin: var(--pz-space-3) 0 2px;
+      font-size: var(--pz-text-xs);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--pz-text-2);
+    }
+    .steps {
+      margin: var(--pz-space-2) 0 0;
+      padding-left: 18px;
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
     }
     .tools {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 4px;
-      margin-top: 10px;
+      flex-wrap: wrap;
+      gap: var(--pz-space-1);
+      padding: 0 var(--pz-space-3) var(--pz-space-3);
     }
     .tools .grp {
       display: flex;
-      gap: 6px;
+      gap: var(--pz-space-2);
     }
     .tools ion-button {
       margin: 0;
+      min-width: var(--pz-target);
     }
-    .steps {
-      margin: 8px 0 0;
-      padding-left: 18px;
-      font-size: 0.85rem;
-      color: var(--ion-color-medium);
+    /* Acciones secundarias agrupadas, claramente por debajo del botón fijo. */
+    .more {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--pz-space-2);
+      margin: var(--pz-space-4) 0 0;
+      padding: var(--pz-space-3);
+      border: 1px dashed var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+    }
+    .more ion-button {
+      margin: 0;
+    }
+    .more .hint {
+      margin: 0;
+      text-align: center;
+    }
+    .notes {
+      margin: var(--pz-space-4) 0 0;
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border-left: 4px solid var(--pz-accent);
+      background: var(--pz-surface);
+      border-radius: var(--pz-radius-control);
+    }
+    .notes p {
+      margin: var(--pz-space-1) 0;
+      white-space: normal;
+    }
+    .notes-title {
+      font-weight: 700;
     }
     .regen {
-      margin-top: 32px;
+      margin-top: var(--pz-space-6);
+    }
+    /* Deja libre el espacio del botón fijo para que no tape el final de la lista. */
+    .has-bar {
+      padding-bottom: var(--pz-space-6);
+    }
+    .start-bar ion-toolbar {
+      --padding-start: var(--pz-space-4);
+      --padding-end: var(--pz-space-4);
+    }
+    .start-bar ion-button {
+      margin: 0;
     }
   `,
 })
 export class RoutinePage implements OnInit, ViewWillEnter {
+  protected readonly plural = plural;
   /** Id de una rutina guardada (ruta /rutina/:id). Sin id se muestra la rutina activa. */
   readonly id = input<string>();
 
@@ -524,12 +657,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   readonly place = signal('');
   readonly selectedDay = signal(0);
   readonly showAllNotes = signal(false);
-  /** En "Mi rutina" se ve 1 ejercicio; el botón muestra el día completo. */
-  readonly showFull = signal(false);
 
-  shown<T>(list: T[]): T[] {
-    return this.showFull() ? list : list.slice(0, 1);
-  }
   readonly updated = signal(false);
   private readonly openIds = signal<Set<string>>(new Set());
 
@@ -562,7 +690,6 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       checkmarkCircle,
       chevronDown,
       chevronUp,
-      listOutline,
       cloudOfflineOutline,
       createOutline,
       create,
@@ -642,7 +769,6 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     this.editing.set(false);
     this.selectedDay.set(Number(value ?? 0));
     this.openIds.set(new Set());
-    this.showFull.set(false);
   }
 
   placeLabel(p: string | null): string {
@@ -650,26 +776,36 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   }
 
   date(iso: string): string {
-    return new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
+    return formatDay(iso, true);
   }
 
   dayTitle(name: string): string {
     return name.replace(/^Día \d+ · /, '');
   }
 
-  /** Texto principal: series y repeticiones, o la indicación de tiempo (estiramientos, cardio, plancha). */
-  prescription(e: StoredExercise): string {
-    const rest = e.rest_seconds > 0 ? ` · descanso ${formatRest(e.rest_seconds)}` : '';
-    if (e.reps_min === 1 && e.reps_max === 1 && e.notes) {
-      const timed = lastSentence(e.notes);
-      return e.sets > 1 ? `${e.sets} series · ${timed}${rest}` : timed;
-    }
-    const reps = e.reps_min === e.reps_max ? `${e.reps_min}` : `${e.reps_min} a ${e.reps_max}`;
-    const rir =
-      typeof e.rir_min === 'number' && typeof e.rir_max === 'number' ? ` · RIR ${e.rir_min}-${e.rir_max}` : '';
-    const tempo = e.tempo ? ` · ${e.tempo}` : '';
-    return `${e.sets} series de ${reps} repeticiones${rest}${rir}${tempo}`;
+  /** Titular de la tarjeta: "3 series × 8-10" o "3 series de 30 s". */
+  sets = setsLabel;
+  /** Descanso y margen de reserva, sin siglas. */
+  detail = detailLabel;
+
+  /** "Gimnasio · 3 días por semana · Ganar músculo". */
+  contextLine(r: StoredRoutine): string {
+    const days = r.days_per_week ?? r.routine_days.length;
+    const place = this.placeLabel(r.place);
+    return [
+      place.charAt(0).toUpperCase() + place.slice(1),
+      days ? `${days} ${plural(days, 'día', 'días')} por semana` : '',
+      goalLabel(r.goal),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
+
+  /** Botón fijo "Empezar día N": solo en la rutina en uso, fuera de la edición y con un día elegido. */
+  readonly showStartBar = computed(() => {
+    const r = this.routine();
+    return r?.is_active && !this.editing() && !this.loading() && !this.loadError() ? this.currentDay() : null;
+  });
 
   /** Nota adicional (por ejemplo "En la máquina asistida…") cuando no se usó como indicación principal. */
   extraNote(e: StoredExercise): string | null {
@@ -684,7 +820,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   // ---------- Edición ----------
 
   isTimed(e: StoredExercise): boolean {
-    return e.reps_min === 1 && e.reps_max === 1;
+    return isTimedExercise(e);
   }
 
   async startEdit() {
@@ -870,6 +1006,16 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     return this.openIds().has(id);
   }
 
+  /** Explica qué hace antes de marcar el día: no registra series, solo avanza la rutina. */
+  async confirmCompleteDay(dayId: string) {
+    const ok = await this.confirm(
+      'Ya entrené hoy sin la app',
+      'Marcamos este día como hecho para que la rutina avance al siguiente. No se guardan series, pesos ni repeticiones, así que no sirve para calcular tu progreso. ¿Marcarlo?',
+      'Marcar como hecho',
+    );
+    if (ok) await this.completeDay(dayId);
+  }
+
   async completeDay(dayId: string) {
     const r = this.routine();
     if (!r || this.saving()) return;
@@ -968,16 +1114,4 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
     await t.present();
   }
-}
-
-function formatRest(seconds: number): string {
-  if (seconds < 60) return `${seconds} s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return s ? `${m} min ${s} s` : `${m} min`;
-}
-
-function lastSentence(text: string): string {
-  const parts = text.split('. ');
-  return parts[parts.length - 1];
 }

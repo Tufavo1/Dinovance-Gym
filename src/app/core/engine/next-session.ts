@@ -11,6 +11,7 @@ import type { Decision } from '../adaptation/analyze';
 import type { WeekPlan } from '../planning/mesocycle';
 import { BIG_GROUP_LABEL, BIG_GROUPS } from '../prescription/volume';
 import { ENGINE_VERSION, type ExerciseRole } from '../prescription/set-plan';
+import { plural } from '../format-number';
 
 export interface ExerciseState {
   exercise_id: string;
@@ -61,12 +62,12 @@ export const ENGINE_RULES: Record<string, { description: string; evidence: strin
   },
   E2: {
     description:
-      'Descarga: series = máx(1, base x factor), RIR + offset y sin subir carga. Con RIR a la baja el piso de rir_min es 2 con cautela, 1 en principiantes y 0 en el resto.',
+      'Semana más suave (descarga): series = máx(1, base x factor), más repeticiones en reserva y sin subir la carga. Si se bajan las repeticiones en reserva, el piso es 2 con cautela, 1 en principiantes y 0 en el resto.',
     evidence: ['R-10', 'R-04'],
   },
   E3: {
     description:
-      'Volumen semanal: +delta serie al primer compuesto de cada grupo grande; -1 al último compuesto (mínimo 2). Los aislamientos no reciben el incremento.',
+      'Cantidad de series por semana: +delta serie al primer compuesto de cada grupo grande; -1 al último compuesto (mínimo 2). Los aislamientos no reciben el incremento.',
     evidence: ['R-01'],
   },
 };
@@ -86,7 +87,7 @@ function returnDecision(state: ExerciseState, days: number): Decision {
     },
     previous: { load: state.load },
     change: { load: state.load },
-    justification: `Regreso tras una pausa de ${days} días sin este ejercicio: no se sube la carga; se retoma con ${state.load ?? 'la carga anterior'} y se reevalúa.`,
+    justification: `Regreso tras una pausa de ${days} ${plural(days, 'día', 'días')} sin este ejercicio: no se sube la carga; se retoma con ${state.load ?? 'la carga anterior'} y se reevalúa.`,
   };
 }
 

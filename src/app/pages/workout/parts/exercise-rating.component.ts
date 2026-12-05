@@ -1,29 +1,32 @@
 import { Component, input, output } from '@angular/core';
 import { IonButton, IonIcon } from '@ionic/angular';
 
+import { ScalePickerComponent } from './scale-picker.component';
+
 /** Cierre del ejercicio: opinión 1-10 y, si fue mala, atajo para cambiarlo. */
 @Component({
   selector: 'app-exercise-rating',
-  imports: [IonButton, IonIcon],
+  imports: [IonButton, IonIcon, ScalePickerComponent],
   template: `
     <h2 class="big">¡Listo!</h2>
     <p class="center-text">{{ feedback() }}</p>
-    <p class="q">¿Qué tal te pareció este ejercicio?</p>
-    <p class="hint">1 = no me gustó nada · 10 = excelente. Nos ayuda a elegir mejor tus ejercicios.</p>
-    <div class="scale">
-      @for (n of scale(); track n) {
-        <button class="dot" [class.on]="rating() === n" (click)="rate.emit(n)">
-          {{ n }}
-        </button>
-      }
-    </div>
+    <p class="q" id="rating-q">¿Qué tal te pareció este ejercicio?</p>
+    <p class="hint">Nos ayuda a elegir mejor tus ejercicios. Es tu opinión, no una prueba.</p>
+    <app-scale-picker
+      label="¿Qué tal te pareció este ejercicio?"
+      low="No me gustó"
+      high="Excelente"
+      [values]="scale()"
+      [value]="rating()"
+      (picked)="onPick($event)"
+    ></app-scale-picker>
     @if ((rating() ?? 10) <= 4) {
       <ion-button expand="block" fill="outline" (click)="swap.emit()">
         <ion-icon slot="start" name="swap-horizontal"></ion-icon> Cambiarlo por otro la próxima vez
       </ion-button>
     }
     @if (next(); as n) {
-      <p class="hint center-text">
+      <p class="hint center-text next">
         Siguiente: <strong>{{ n }}</strong>
       </p>
     }
@@ -32,32 +35,12 @@ import { IonButton, IonIcon } from '@ionic/angular';
     .center-text {
       text-align: center;
     }
-    .big {
-      text-align: center;
-      font-size: 1.5rem;
-      margin: 20px 0 6px;
-    }
     .q {
-      font-weight: 600;
-      margin: 24px 0 8px;
-    }
-    .scale {
-      display: grid;
-      grid-template-columns: repeat(10, 1fr);
-      gap: 4px;
-    }
-    .dot {
-      border: 2px solid var(--ion-color-light-shade);
-      background: transparent;
-      color: inherit;
-      border-radius: 10px;
-      min-height: 44px;
       font-weight: 700;
+      margin: var(--pz-space-5) 0 var(--pz-space-1);
     }
-    .dot.on {
-      border-color: var(--ion-color-primary);
-      background: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+    .next {
+      margin-top: var(--pz-space-4);
     }
   `,
 })
@@ -68,4 +51,8 @@ export class ExerciseRatingComponent {
   readonly next = input<string | null>(null);
   readonly rate = output<number>();
   readonly swap = output();
+
+  onPick(n: number | null) {
+    if (n !== null) this.rate.emit(n);
+  }
 }

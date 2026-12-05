@@ -55,6 +55,7 @@ import {
   pregnancyUnsafe,
 } from '../safety/contraindications';
 import { muscleName, patternName, volumeKeyName } from '../anatomy/muscles';
+import { plural } from '../format-number';
 
 /**
  * Generador de rutinas por REGLAS (sin IA y sin azar): los mismos datos dan siempre la misma rutina.
@@ -1063,7 +1064,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
             slot: [cand.primary_muscles[0]],
             p,
             history: input.history,
-            extra: 'Volumen semanal del grupo por debajo del rango recomendado',
+            extra: 'Series semanales del grupo por debajo del rango recomendado',
           });
           if (tryAdd(day, item, false, muscles)) {
             used.add(cand.id);
@@ -1234,7 +1235,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add('Retomas: ejercicios básicos y poco peso.');
   }
   if (p.starterVolume) {
-    notes.add('Empiezas con 2 series por ejercicio para adaptarte; el volumen sube con tu progreso.');
+    notes.add('Empiezas con 2 series por ejercicio para adaptarte; las series suben con tu progreso.');
   }
   if (p.poorSleep) {
     notes.add('Duermes poco: menos series. Dormir 7-8 h ayuda mucho.');
@@ -1246,13 +1247,13 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     const [r0, r1] = p.programme.rir;
     notes.add(
       r0 === 0
-        ? `Termina cada serie cerca del fallo (máx. ${r1} reps en reserva).`
-        : `Termina cada serie con ${r0}-${r1} reps en reserva; la técnica va primero.`,
+        ? `Termina cada serie cerca del fallo (máx. ${r1} ${plural(r1, 'repetición', 'repeticiones')} en reserva).`
+        : `Termina cada serie con ${r0}-${r1} repeticiones en reserva; la técnica va primero.`,
     );
     notes.add('Calienta: 5 min de cardio suave y 1 serie liviana.');
     notes.add('Cuando completes todas las reps, sube un poco el peso.');
     const weeks = p.programme.mesocycleWeeks;
-    notes.add(`Semana ${weeks + 1}: descarga con la mitad de series.`);
+    notes.add(`Semana ${weeks + 1}: semana más suave (descarga) con la mitad de series.`);
   }
   if (p.programme.approach === 'alta_intensidad') {
     notes.add('Pocas series muy exigentes y descansos largos entre días.');
@@ -1260,7 +1261,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
       notes.add(`Con este enfoque bastan ${p.programme.maxDays} días.`);
     }
   } else if (p.programme.approach === 'alto_volumen') {
-    notes.add('Alto volumen: si no te recuperas, baja una serie.');
+    notes.add('Muchas series: si no te recuperas, baja una serie.');
   }
   if (p.highStress) {
     notes.add('Estrés alto: menos series para que te recuperes.');
@@ -1340,7 +1341,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
       const group = BIG_GROUP_LABEL[key];
       volumeWarnings.push({ group, sets, min: minSets, reason });
       notes.add(
-        `${GROUP_ES[group]} queda en ${sets} series semanales (recomendado ≥${minSets}) porque ${REASON_TEXT[reason]}.`,
+        `${GROUP_ES[group]} queda en ${sets} ${plural(sets, 'serie semanal', 'series semanales')} (recomendado ≥${minSets}) porque ${REASON_TEXT[reason]}.`,
       );
     }
   }

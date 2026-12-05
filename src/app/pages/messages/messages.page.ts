@@ -7,10 +7,6 @@ import {
   IonContent,
   IonHeader,
   IonIcon,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonSpinner,
   IonTitle,
   IonToolbar,
   type ViewDidLeave,
@@ -32,6 +28,9 @@ import {
 } from 'ionicons/icons';
 
 import { MessageService } from '../../core/message.service';
+import { formatDay } from '../../shared/format';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 
 @Component({
   selector: 'app-messages',
@@ -45,18 +44,16 @@ import { MessageService } from '../../core/message.service';
     IonButton,
     IonIcon,
     IonContent,
-    IonList,
-    IonItem,
-    IonLabel,
-    IonSpinner,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"><ion-back-button defaultHref="/home" text="Inicio"></ion-back-button></ion-buttons>
+        <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Tú"></ion-back-button></ion-buttons>
         <ion-title>Mensajes</ion-title>
         <ion-buttons slot="end">
-          <ion-button aria-label="Marcar todo como leído" (click)="msgs.markAllRead()">
+          <ion-button aria-label="Marcar todo como leído" (click)="markAll()">
             <ion-icon slot="icon-only" name="mail-open-outline"></ion-icon>
           </ion-button>
         </ion-buttons>
@@ -65,37 +62,100 @@ import { MessageService } from '../../core/message.service';
     <ion-content>
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="3"></app-skeleton>
+        } @else if (failed()) {
+          <app-state-message
+            kind="error"
+            title="No se pudieron cargar tus mensajes"
+            text="Revisa tu internet e inténtalo de nuevo."
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else {
-          <p class="hint">Avisos de tu entrenador virtual según tu progreso, tu recuperación y tu rutina.</p>
-          <ion-list lines="full" class="group">
-            @for (m of msgs.messages(); track m.id) {
-              <ion-item [routerLink]="m.link" [detail]="!!m.link" [button]="!!m.link">
-                <ion-icon slot="start" [name]="m.icon" [color]="color(m.tone)" aria-hidden="true"></ion-icon>
-                <ion-label class="ion-text-wrap">
-                  <h3 [class.unread]="!seen.has(m.id)">{{ m.title }}</h3>
-                  <p>{{ m.body }}</p>
-                </ion-label>
-              </ion-item>
-            } @empty {
-              <ion-item><ion-label class="hint">No tienes mensajes por ahora.</ion-label></ion-item>
-            }
-          </ion-list>
+          <p class="hint">
+            Avisos de tu entrenador virtual según tu progreso, tu recuperación y tu rutina. Actualizados al
+            {{ today }}.
+          </p>
+          @for (m of msgs.messages(); track m.id) {
+            <article class="msg" [class.unread]="!seen.has(m.id)" [class.warn]="m.tone === 'warning'">
+              <ion-icon [name]="m.icon" class="ico" aria-hidden="true"></ion-icon>
+              <div class="body">
+                <h2>
+                  {{ m.title }}
+                  @if (!seen.has(m.id)) {
+                    <span class="new">Nuevo</span>
+                  }
+                </h2>
+                <p>{{ m.body }}</p>
+                @if (m.link) {
+                  <a class="go" [routerLink]="m.link">Ver más</a>
+                }
+              </div>
+            </article>
+          } @empty {
+            <app-state-message
+              title="No tienes mensajes por ahora"
+              text="Cuando haya algo que avisarte sobre tu progreso o tu rutina, aparece aquí."
+            ></app-state-message>
+          }
         }
       </div>
     </ion-content>
   `,
   styles: `
-    .center {
+    .msg {
       display: flex;
-      justify-content: center;
-      padding: 48px 0;
+      gap: var(--pz-space-3);
+      margin: 0 0 var(--pz-space-3);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
     }
-    h3.unread {
+    .msg.unread {
+      border: 2px solid var(--pz-accent);
+    }
+    .msg.warn {
+      border-left: 6px solid var(--pz-warn);
+    }
+    .ico {
+      flex: none;
+      font-size: 1.7rem;
+      color: var(--pz-accent-text);
+    }
+    .body {
+      min-width: 0;
+    }
+    .body h2 {
+      margin: 0 0 var(--pz-space-1);
+      padding: 0;
+      font-size: var(--pz-text-lg);
+    }
+    .body h2::after {
+      display: none;
+    }
+    .body p {
+      margin: 0 0 var(--pz-space-2);
+    }
+    .new {
+      display: inline-block;
+      margin-left: var(--pz-space-2);
+      padding: 0 var(--pz-space-2);
+      border-radius: 4px;
+      background: var(--pz-text);
+      color: var(--pz-bg);
+      font-family: var(--pz-font-text);
+      font-size: var(--pz-text-sm);
+      letter-spacing: 0;
+      text-transform: none;
+      vertical-align: middle;
+    }
+    .go {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--pz-target);
+      color: var(--pz-accent-text);
       font-weight: 700;
-    }
-    ion-label p {
-      white-space: normal;
     }
   `,
 })
@@ -121,9 +181,23 @@ export class MessagesPage implements ViewWillEnter, ViewDidLeave {
     });
   }
 
-  async ionViewWillEnter() {
+  readonly failed = signal(false);
+  readonly today = formatDay(new Date().toLocaleDateString('en-CA'));
+
+  ionViewWillEnter() {
+    return this.load();
+  }
+
+  async load() {
     this.loading.set(true);
-    await this.msgs.refresh(true);
+    this.failed.set(false);
+    try {
+      await this.msgs.refresh(true);
+    } catch {
+      this.failed.set(true);
+      this.loading.set(false);
+      return;
+    }
     this.seen = new Set(
       this.msgs
         .messages()
@@ -138,7 +212,9 @@ export class MessagesPage implements ViewWillEnter, ViewDidLeave {
     this.msgs.markAllRead();
   }
 
-  color(tone: string): string {
-    return tone === 'success' ? 'success' : tone === 'warning' ? 'warning' : 'primary';
+  /** Marca todo como leído y quita el "Nuevo" de la pantalla. */
+  markAll() {
+    this.msgs.markAllRead();
+    this.seen = new Set(this.msgs.messages().map((m) => m.id));
   }
 }

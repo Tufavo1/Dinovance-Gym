@@ -151,7 +151,7 @@ describe('adviceFromEngine', () => {
     const a = adviceFromEngine(inp([], { settings: { ...DEFAULT_LOAD_SETTINGS, startLoad: 20 } }));
     expect(a).toMatchObject({ action: 'sin_datos', unit: 'kg', currentLoad: null, suggestedLoad: 20, flags: [] });
     expect(a.reason).toContain('carga inicial que configuraste (20 kg)');
-    expect(a.nextGoal).toContain('8-12 repeticiones dejando 2-3 en reserva');
+    expect(a.nextGoal).toContain('8-12 repeticiones dejando 2 o 3 repeticiones en reserva');
     expect(a.evidence).toEqual({ rule: 'sin_registros', target: TARGET, sessions: [] });
     const b = adviceFromEngine(inp([]));
     expect(b.suggestedLoad).toBeNull();
@@ -206,7 +206,9 @@ describe('adviceFromEngine', () => {
     const a = adviceFromEngine(inp([sess('a', 1, 30, [9, 9, 9])]));
     expect(a.action).toBe('progresar_reps');
     expect(a.evidence.rule).toBe('A0');
-    expect(a.nextGoal).toBe('Mantén 30 kg: 3 × 8-12 con RIR 2-3; suma repeticiones antes de subir.');
+    expect(a.nextGoal).toBe(
+      'Mantén 30 kg: 3 × 8-12 cuando te queden 2 o 3 repeticiones en reserva; suma repeticiones antes de subir.',
+    );
     expect(a.suggestedLoad).toBe(30);
     // con una decisión A3 (mantener por RIR bajo) la acción es mantener
     const b = adviceFromEngine(inp([sess('a', 1, 30, [12, 12, 12], 0)]));

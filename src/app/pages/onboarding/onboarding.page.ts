@@ -1,28 +1,22 @@
-import { Component, computed, effect, inject, signal, type WritableSignal } from '@angular/core';
+import {
+  Component,
+  type ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+  type WritableSignal,
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   IonBackButton,
-  IonButtons,
-  IonAccordion,
-  IonAccordionGroup,
   IonButton,
-  IonCheckbox,
+  IonButtons,
   IonContent,
   IonFooter,
   IonHeader,
-  IonInput,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonNote,
-  IonProgressBar,
-  IonRadio,
-  IonRadioGroup,
-  IonSelect,
-  IonSelectOption,
-  IonTextarea,
   IonTitle,
-  IonToggle,
   IonToolbar,
   ToastController,
 } from '@ionic/angular';
@@ -58,8 +52,52 @@ import {
 } from '../../core/models';
 import { DraftService } from '../../core/drafts.service';
 import { ProfileService } from '../../core/profile.service';
+import { ChoiceCardsComponent, type ChoiceOption } from '../../shared/choice-cards.component';
+import { count } from '../../shared/plural';
+import { ExplainComponent } from '../workout/parts/explain.component';
+import { SegmentProgressComponent } from '../workout/parts/segment-progress.component';
 
-const TOTAL_STEPS = 7;
+type StepErrors = Partial<
+  Record<'activity' | 'sleep' | 'goal' | 'experience' | 'last' | 'styles' | 'places' | 'injuries', string>
+>;
+
+const TOTAL_STEPS = 8;
+
+/** Pantallas del cuestionario: título y, en llano, para qué se pregunta. */
+const STEPS: readonly { title: string; why: string }[] = [
+  {
+    title: 'Sobre ti',
+    why: 'Tu actividad diaria, tu sueño y tu estrés cambian cuánto puedes entrenar y cuánto necesitas descansar. Con eso ajustamos el esfuerzo de tu rutina.',
+  },
+  {
+    title: 'Tu objetivo',
+    why: 'El objetivo decide cuántas series y repeticiones haces, cuánto descansas y qué ejercicios van primero.',
+  },
+  {
+    title: 'Tu experiencia',
+    why: 'Si partes con demasiado peso te puedes lesionar y, con muy poco, no avanzas. Tu experiencia y tus marcas nos dicen con qué carga empezar.',
+  },
+  {
+    title: 'Cómo te gusta entrenar',
+    why: 'Entrenas más tiempo lo que disfrutas. Con tus gustos armamos una rutina que sí vas a querer hacer.',
+  },
+  {
+    title: 'Días y tiempo',
+    why: 'Repartimos tu rutina en los días y el tiempo que de verdad tienes, para que puedas cumplirla.',
+  },
+  {
+    title: 'Lugar y equipo',
+    why: 'Solo te proponemos ejercicios que puedes hacer con lo que tienes a mano.',
+  },
+  {
+    title: 'Lesiones y salud',
+    why: 'Así evitamos ejercicios que puedan afectar una lesión, una cirugía o una condición médica. Es lo más importante de la rutina: cuéntalo aunque parezca menor.',
+  },
+  {
+    title: 'Revisa tus respuestas',
+    why: 'Puedes corregir cualquier respuesta ahora o después, desde la pestaña Tú.',
+  },
+];
 
 @Component({
   selector: 'app-onboarding',
@@ -70,236 +108,276 @@ const TOTAL_STEPS = 7;
     IonToolbar,
     IonTitle,
     IonContent,
-    IonProgressBar,
-    IonList,
-    IonAccordion,
-    IonAccordionGroup,
     IonFooter,
-    IonItem,
-    IonLabel,
-    IonNote,
-    IonRadioGroup,
-    IonRadio,
-    IonCheckbox,
-    IonToggle,
-    IonSelect,
-    IonSelectOption,
-    IonInput,
-    IonTextarea,
     IonButton,
+    ChoiceCardsComponent,
+    ExplainComponent,
+    SegmentProgressComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
         @if (editMode) {
           <ion-buttons slot="start">
-            <ion-back-button defaultHref="/home" text="Inicio"></ion-back-button>
+            <ion-back-button defaultHref="/tu" text="Tú"></ion-back-button>
           </ion-buttons>
         }
-        <ion-title>{{ editMode ? 'Mis respuestas' : 'Cuéntanos de ti' }}</ion-title>
+        <ion-title>{{ editMode ? 'Tus respuestas' : 'Cuéntanos de ti' }}</ion-title>
       </ion-toolbar>
-      <ion-progress-bar [value]="(step() + 1) / total"></ion-progress-bar>
+      <app-segment-progress [total]="total" [current]="step()"></app-segment-progress>
     </ion-header>
 
     <ion-content>
       <div class="page">
-        <p class="hint">Paso {{ step() + 1 }} de {{ total }}</p>
+        <p class="hint step-count">Paso {{ step() + 1 }} de {{ total }}</p>
+        <h1 #heading tabindex="-1" class="step-title">{{ stepTitle() }}</h1>
 
         @switch (step()) {
           @case (0) {
-            <p class="section-title">¿Cuánta experiencia tienes entrenando?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="experience()" (ionChange)="experience.set($event.detail.value)">
-                @for (o of experienceOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">{{ o.label }}</ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">¿Cuánto tiempo puedes entrenar?</p>
-            <ion-select
-              label="Días por semana"
-              labelPlacement="floating"
-              fill="outline"
-              interface="popover"
-              [value]="days()"
-              (ionChange)="days.set($event.detail.value)"
-            >
-              @for (o of daysOptions; track o.value) {
-                <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-              }
-            </ion-select>
-            <ion-select
-              label="Duración de cada sesión"
-              labelPlacement="floating"
-              fill="outline"
-              interface="popover"
-              [value]="minutes()"
-              (ionChange)="minutes.set($event.detail.value)"
-            >
-              @for (o of minutesOptions; track o.value) {
-                <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-              }
-            </ion-select>
-
-            <p class="section-title">¿Dónde entrenas? (puedes elegir varios)</p>
-            <ion-list [inset]="false" lines="full" class="group">
-              @for (o of placeOptions; track o.value) {
-                <ion-item>
-                  <ion-checkbox
-                    labelPlacement="end"
-                    justify="start"
-                    [checked]="places().includes(o.value)"
-                    (ionChange)="toggle(places, o.value, $event.detail.checked)"
-                    >{{ o.label }}</ion-checkbox
-                  >
-                </ion-item>
-              }
-            </ion-list>
+            <app-choice-cards
+              legend="¿Qué tan activo/a eres en tu día a día?"
+              [options]="activityLevelOptions"
+              [value]="activityLevel()"
+              [error]="err().activity ?? ''"
+              errorId="err-activity"
+              (choose)="activityLevel.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Cuántas horas duermes normalmente?"
+              [options]="sleepOptions"
+              [value]="sleepHours()"
+              [error]="err().sleep ?? ''"
+              errorId="err-sleep"
+              (choose)="sleepHours.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Cuánto estrés tienes en tu día a día?"
+              [options]="stressOptions"
+              [value]="stressLevel()"
+              (choose)="stressLevel.set($event.value)"
+            />
           }
 
           @case (1) {
-            <p class="section-title">¿Cuál es tu objetivo principal?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="goal()" (ionChange)="goal.set($event.detail.value)">
-                @for (o of goalOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">
-                      <div class="opt">
-                        {{ o.label }}
-                        @if (o.hint) {
-                          <small>{{ o.hint }}</small>
-                        }
-                      </div>
-                    </ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
+            <app-choice-cards
+              legend="¿Cuál es tu objetivo principal?"
+              [options]="goalOptions"
+              [value]="goal()"
+              [error]="err().goal ?? ''"
+              errorId="err-goal"
+              (choose)="goal.set($event.value)"
+            />
 
-            <ion-accordion-group class="optional">
-              <ion-accordion value="more">
-                <ion-item slot="header"><ion-label>Más opciones (opcional)</ion-label></ion-item>
-                <div slot="content">
-                  <p class="section-title">¿Tienes otros objetivos? (opcional, puedes elegir varios)</p>
-                  <ion-list [inset]="false" lines="full" class="group">
-                    @for (o of goalOptions; track o.value) {
-                      @if (o.value !== goal()) {
-                        <ion-item>
-                          <ion-checkbox
-                            labelPlacement="end"
-                            justify="start"
-                            [checked]="secondaryGoals().includes(o.value)"
-                            (ionChange)="toggle(secondaryGoals, o.value, $event.detail.checked)"
-                            >{{ o.label }}</ion-checkbox
-                          >
-                        </ion-item>
-                      }
-                    }
-                  </ion-list>
-
-                  <p class="section-title">¿Quieres darle más trabajo a alguna zona? (opcional)</p>
-                  <p class="hint">Agregaremos más ejercicios para esas zonas en tu rutina.</p>
-                  <ion-list [inset]="false" lines="full" class="group">
-                    @for (o of focusOptions; track o.value) {
-                      <ion-item>
-                        <ion-checkbox
-                          labelPlacement="end"
-                          justify="start"
-                          [checked]="focusAreas().includes(o.value)"
-                          (ionChange)="toggle(focusAreas, o.value, $event.detail.checked)"
-                          >{{ o.label }}</ion-checkbox
-                        >
-                      </ion-item>
-                    }
-                  </ion-list>
-
-                  <p class="section-title">Cuéntanos más sobre tu meta (opcional)</p>
-                  <ion-textarea
-                    label="Ej: bajar 5 kg para diciembre, correr 5 km, subir mi sentadilla"
-                    labelPlacement="floating"
-                    fill="outline"
-                    [autoGrow]="true"
-                    [value]="goalDetail()"
-                    (ionInput)="goalDetail.set($event.detail.value ?? '')"
-                  ></ion-textarea>
-                </div>
-              </ion-accordion>
-            </ion-accordion-group>
+            <details class="pz-fold">
+              <summary>Más opciones (opcional)</summary>
+              <app-choice-cards
+                legend="¿Tienes otros objetivos? (puedes elegir varios)"
+                [options]="otherGoalOptions()"
+                [value]="secondaryGoals()"
+                [multiple]="true"
+                (choose)="toggle(secondaryGoals, $event.value, $event.checked)"
+              />
+              <app-choice-cards
+                legend="¿Quieres darle más trabajo a alguna zona?"
+                hint="Agregaremos más ejercicios para esas zonas en tu rutina."
+                [options]="focusOptions"
+                [value]="focusAreas()"
+                [multiple]="true"
+                [columns]="2"
+                (choose)="toggle(focusAreas, $event.value, $event.checked)"
+              />
+              <div class="pz-field">
+                <label class="pz-label" for="goal-detail">Cuéntanos más sobre tu meta <small>(opcional)</small></label>
+                <textarea
+                  id="goal-detail"
+                  class="pz-input"
+                  placeholder="Ej: bajar 5 kg para diciembre, correr 5 km, subir mi sentadilla"
+                  [value]="goalDetail()"
+                  (input)="goalDetail.set($any($event.target).value)"
+                ></textarea>
+              </div>
+            </details>
           }
 
           @case (2) {
-            <p class="section-title">¿Qué tipo de entrenamiento te interesa? (puedes elegir varios)</p>
-            <p class="hint">Si no sabes por dónde partir, elige "No sé, recomiéndenme".</p>
-            <ion-list [inset]="false" lines="full" class="group">
-              @for (o of styleOptions; track o.value) {
-                <ion-item>
-                  <ion-checkbox
-                    labelPlacement="end"
-                    justify="start"
-                    [checked]="styles().includes(o.value)"
-                    (ionChange)="toggle(styles, o.value, $event.detail.checked)"
-                  >
-                    <div class="opt">
-                      {{ o.label }}
-                      @if (o.hint) {
-                        <small>{{ o.hint }}</small>
-                      }
-                    </div>
-                  </ion-checkbox>
-                </ion-item>
-              }
-            </ion-list>
-            @if (styles().includes('otro')) {
-              <ion-input
-                class="ion-margin-top"
-                label="¿Cuál? (ej: natación, boxeo)"
-                labelPlacement="floating"
-                fill="outline"
-                [value]="stylesOther()"
-                (ionInput)="stylesOther.set($event.detail.value ?? '')"
-              ></ion-input>
-            }
+            <app-choice-cards
+              legend="¿Cuánta experiencia tienes entrenando?"
+              [options]="experienceOptions"
+              [value]="experience()"
+              [error]="err().experience ?? ''"
+              errorId="err-experience"
+              (choose)="experience.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Cuándo fue la última vez que entrenaste con regularidad?"
+              [options]="lastTrainedOptions"
+              [value]="lastTrained()"
+              [error]="err().last ?? ''"
+              errorId="err-last"
+              (choose)="lastTrained.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Qué has practicado antes? (puedes elegir varios)"
+              [options]="pastActivityOptions"
+              [value]="pastActivities()"
+              [multiple]="true"
+              [columns]="2"
+              (choose)="toggle(pastActivities, $event.value, $event.checked)"
+            />
 
-            <ion-accordion-group class="optional">
-              <ion-accordion value="more">
-                <ion-item slot="header"><ion-label>Más opciones (opcional)</ion-label></ion-item>
-                <div slot="content">
-                  <p class="section-title">¿Practicas o te gustaría practicar algún deporte? (opcional)</p>
-                  <ion-list [inset]="false" lines="full" class="group">
-                    @for (o of sportOptions; track o.value) {
-                      <ion-item>
-                        <ion-checkbox
-                          labelPlacement="end"
-                          justify="start"
-                          [checked]="sports().includes(o.value)"
-                          (ionChange)="toggle(sports, o.value, $event.detail.checked)"
-                          >{{ o.label }}</ion-checkbox
-                        >
-                      </ion-item>
+            <details class="pz-fold">
+              <summary>Tus marcas de fuerza (opcional)</summary>
+              <p class="hint">
+                Tu mejor serie reciente en cada ejercicio: peso y repeticiones. Con eso calculamos con qué peso partir.
+                Si no lo sabes, déjalo vacío. Con más de 12 repeticiones la estimación pierde precisión y no se usa.
+              </p>
+              @for (l of strengthLifts; track l.value) {
+                <div class="mark">
+                  <p class="mark-name">{{ l.label }}</p>
+                  <div class="pz-row2">
+                    @if (!l.bodyweight) {
+                      <div>
+                        <label class="pz-label" [for]="'kg-' + l.value">Peso (kg)</label>
+                        <input
+                          class="pz-input"
+                          type="number"
+                          inputmode="decimal"
+                          [id]="'kg-' + l.value"
+                          [value]="markKg(l.value)"
+                          (input)="setMark(l.value, 'kg', $any($event.target).value)"
+                        />
+                      </div>
                     }
-                  </ion-list>
+                    <div>
+                      <label class="pz-label" [for]="'reps-' + l.value">{{
+                        l.bodyweight ? 'Máximo de repeticiones' : 'Repeticiones'
+                      }}</label>
+                      <input
+                        class="pz-input"
+                        type="number"
+                        inputmode="numeric"
+                        [id]="'reps-' + l.value"
+                        [value]="markReps(l.value)"
+                        (input)="setMark(l.value, 'reps', $any($event.target).value)"
+                      />
+                    </div>
+                  </div>
                 </div>
-              </ion-accordion>
-            </ion-accordion-group>
+              }
+            </details>
           }
 
           @case (3) {
-            <p class="section-title">¿Con qué equipamiento cuentas?</p>
-            <p class="hint">
-              Armamos tu rutina solo con lo que marques. Si no marcas nada, usaremos ejercicios con tu peso corporal.
-            </p>
+            <app-choice-cards
+              legend="¿Qué tipo de entrenamiento te interesa? (puedes elegir varios)"
+              hint="Si no sabes por dónde partir, elige «No sé, recomiéndame»."
+              [options]="styleOptions"
+              [value]="styles()"
+              [multiple]="true"
+              [error]="err().styles ?? ''"
+              errorId="err-styles"
+              (choose)="toggle(styles, $event.value, $event.checked)"
+            />
+            @if (styles().includes('otro')) {
+              <div class="pz-field">
+                <label class="pz-label" for="styles-other">¿Cuál? <small>(ej: natación, boxeo)</small></label>
+                <input
+                  id="styles-other"
+                  class="pz-input"
+                  type="text"
+                  [value]="stylesOther()"
+                  (input)="stylesOther.set($any($event.target).value)"
+                />
+              </div>
+            }
+            <app-choice-cards
+              legend="¿Cómo prefieres entrenar?"
+              [options]="approachOptions"
+              [value]="approach()"
+              (choose)="approach.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Cómo estás comiendo hoy?"
+              [options]="nutritionOptions"
+              [value]="nutritionPhase()"
+              (choose)="nutritionPhase.set($event.value)"
+            />
 
+            <details class="pz-fold">
+              <summary>Deportes (opcional)</summary>
+              <app-choice-cards
+                legend="¿Practicas o te gustaría practicar algún deporte?"
+                [options]="sportOptions"
+                [value]="sports()"
+                [multiple]="true"
+                [columns]="2"
+                (choose)="toggle(sports, $event.value, $event.checked)"
+              />
+            </details>
+          }
+
+          @case (4) {
+            <app-choice-cards
+              legend="¿Cuántos días por semana puedes entrenar?"
+              [options]="daysOptions"
+              [value]="days()"
+              (choose)="days.set($event.value)"
+            />
+            <app-choice-cards
+              legend="¿Cuánto dura cada sesión?"
+              [options]="minutesOptions"
+              [value]="minutes()"
+              (choose)="minutes.set($event.value)"
+            />
+
+            <details class="pz-fold">
+              <summary>Veces por semana por zona (opcional)</summary>
+              <p class="hint">Si no eliges, la app decide. Menos de 2 veces rinde menos, así que lo subimos a 2.</p>
+              @for (g of frequencyGroups; track g.value) {
+                <div class="pz-field">
+                  <label class="pz-label" [for]="'freq-' + g.value">{{ g.label }}</label>
+                  <select
+                    class="pz-input"
+                    [id]="'freq-' + g.value"
+                    [value]="freqOf(g.value)"
+                    (change)="setFreq(g.value, $any($event.target).value)"
+                  >
+                    <option value="">Que decida la app</option>
+                    <option value="1">1 vez</option>
+                    <option value="2">2 veces</option>
+                    <option value="3">3 veces</option>
+                    <option value="4">4 veces</option>
+                  </select>
+                </div>
+              }
+            </details>
+          }
+
+          @case (5) {
+            <app-choice-cards
+              legend="¿Dónde entrenas? (puedes elegir varios)"
+              [options]="placeOptions"
+              [value]="places()"
+              [multiple]="true"
+              [error]="err().places ?? ''"
+              errorId="err-places"
+              (choose)="onPlace($event.value, $event.checked)"
+            />
+
+            @if (places().length > 0) {
+              <p class="hint">
+                Armamos tu rutina solo con el equipo que marques. Si no marcas nada, usaremos ejercicios con tu peso
+                corporal.
+              </p>
+            }
             @for (p of places(); track p) {
-              <p class="section-title">{{ placeLabel(p) }}</p>
+              <h2>{{ placeLabel(p) }}</h2>
               @if (p === 'smartfit' && !adjustSmartfit()) {
                 <p class="hint">
                   Ya conocemos el equipamiento de Smart Fit (pesas libres, Smith, semi jaula, poleas, máquinas guiadas,
                   hip thrust, prensas y cardio), así que no necesitas marcar nada.
                 </p>
-                <ion-button fill="clear" size="small" (click)="adjustSmartfit.set(true)"
+                <ion-button fill="outline" (click)="adjustSmartfit.set(true)"
                   >Mi sede es distinta, ajustar equipo</ion-button
                 >
               } @else {
@@ -310,396 +388,190 @@ const TOTAL_STEPS = 7;
                 } @else {
                   <p class="hint">Marca lo que tengas disponible aquí.</p>
                 }
-
                 @for (grp of gearGroups; track grp.name) {
-                  <p class="hint">
-                    <strong>{{ grp.name }}</strong>
-                  </p>
-                  @for (g of grp.items; track g.value) {
-                    <ion-item>
-                      <ion-checkbox
-                        labelPlacement="end"
-                        justify="start"
-                        [checked]="hasGear(p, g.value)"
-                        (ionChange)="toggleGear(p, g.value, $event.detail.checked)"
-                        >{{ g.label }}</ion-checkbox
-                      >
-                    </ion-item>
-                  }
+                  <app-choice-cards
+                    [legend]="grp.name"
+                    [options]="grp.items"
+                    [value]="equipment()[p] ?? []"
+                    [multiple]="true"
+                    [columns]="2"
+                    (choose)="toggleGear(p, $event.value, $event.checked)"
+                  />
                 }
               }
-            }
-          }
-
-          @case (4) {
-            <p class="section-title">Tu salud</p>
-            <p class="hint">
-              Esto sirve para no recomendarte ejercicios que puedan afectarte. Solo tú puedes ver esta información.
-            </p>
-
-            <ion-item>
-              <ion-toggle [checked]="hasInjuries()" (ionChange)="hasInjuries.set($event.detail.checked)"
-                >He tenido cirugías, lesiones o dolores</ion-toggle
-              >
-            </ion-item>
-
-            @if (hasInjuries()) {
-              @if (injuries().length > 0) {
-                <ion-list>
-                  @for (i of injuries(); track $index) {
-                    <ion-item>
-                      <ion-label>
-                        <h3>{{ areaLabel(i.body_area) }} · {{ kindLabel(i.kind) }}</h3>
-                        <p>
-                          {{ statusLabel(i.status) }}{{ i.year ? ' · ' + i.year : ''
-                          }}{{ i.description ? ' · ' + i.description : '' }}
-                        </p>
-                      </ion-label>
-                      <ion-button fill="clear" color="danger" slot="end" (click)="removeInjury($index)"
-                        >Quitar</ion-button
-                      >
-                    </ion-item>
-                  }
-                </ion-list>
-              }
-
-              <p class="section-title">Agregar</p>
-              <ion-select
-                label="Zona del cuerpo"
-                labelPlacement="floating"
-                fill="outline"
-                interface="popover"
-                [value]="dArea()"
-                (ionChange)="dArea.set($event.detail.value)"
-              >
-                @for (o of areaOptions; track o.value) {
-                  <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-                }
-              </ion-select>
-              <ion-select
-                label="Tipo"
-                labelPlacement="floating"
-                fill="outline"
-                interface="popover"
-                [value]="dKind()"
-                (ionChange)="dKind.set($event.detail.value)"
-              >
-                @for (o of kindOptions; track o.value) {
-                  <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-                }
-              </ion-select>
-              <ion-select
-                label="Estado"
-                labelPlacement="floating"
-                fill="outline"
-                interface="popover"
-                [value]="dStatus()"
-                (ionChange)="dStatus.set($event.detail.value)"
-              >
-                @for (o of statusOptions; track o.value) {
-                  <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-                }
-              </ion-select>
-              <ion-input
-                label="Año (opcional)"
-                labelPlacement="floating"
-                fill="outline"
-                type="number"
-                inputmode="numeric"
-                [value]="dYear()"
-                (ionInput)="dYear.set($event.detail.value ?? '')"
-              ></ion-input>
-              <ion-input
-                label="Detalle (opcional, ej: menisco)"
-                labelPlacement="floating"
-                fill="outline"
-                [value]="dDesc()"
-                (ionInput)="dDesc.set($event.detail.value ?? '')"
-              ></ion-input>
-              <ion-button expand="block" fill="outline" (click)="addInjury()">Agregar a mi lista</ion-button>
-            }
-
-            <ion-item class="ion-margin-top">
-              <ion-toggle [checked]="hasMedical()" (ionChange)="hasMedical.set($event.detail.checked)"
-                >Tengo una condición médica (diabetes, hipertensión, asma, embarazo, etc.)</ion-toggle
-              >
-            </ion-item>
-            @if (hasMedical()) {
-              <ion-textarea
-                class="ion-margin-top"
-                label="Cuéntanos cuál (opcional)"
-                labelPlacement="floating"
-                fill="outline"
-                [autoGrow]="true"
-                [value]="medicalNotes()"
-                (ionInput)="medicalNotes.set($event.detail.value ?? '')"
-              ></ion-textarea>
-            }
-          }
-
-          @case (5) {
-            <p class="section-title">Tu historial de entrenamiento</p>
-            <p class="hint">Esto es lo primero que usamos para decidir con qué carga y volumen partir.</p>
-
-            <p class="section-title">¿Cuándo fue la última vez que entrenaste con regularidad?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="lastTrained()" (ionChange)="lastTrained.set($event.detail.value)">
-                @for (o of lastTrainedOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">{{ o.label }}</ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">¿Qué has practicado antes? (puedes elegir varios)</p>
-            <ion-list [inset]="false" lines="full" class="group">
-              @for (o of pastActivityOptions; track o.value) {
-                <ion-item>
-                  <ion-checkbox
-                    labelPlacement="end"
-                    justify="start"
-                    [checked]="pastActivities().includes(o.value)"
-                    (ionChange)="toggle(pastActivities, o.value, $event.detail.checked)"
-                    >{{ o.label }}</ion-checkbox
-                  >
-                </ion-item>
-              }
-            </ion-list>
-
-            <p class="section-title">¿Qué tan activo/a eres en tu día a día?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="activityLevel()" (ionChange)="activityLevel.set($event.detail.value)">
-                @for (o of activityLevelOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">
-                      <div class="opt">
-                        {{ o.label }}
-                        @if (o.hint) {
-                          <small>{{ o.hint }}</small>
-                        }
-                      </div>
-                    </ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">¿Cuántas horas duermes normalmente?</p>
-            <ion-select
-              label="Horas de sueño"
-              labelPlacement="floating"
-              fill="outline"
-              interface="popover"
-              [value]="sleepHours()"
-              (ionChange)="sleepHours.set($event.detail.value)"
-            >
-              @for (o of sleepOptions; track o.value) {
-                <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-              }
-            </ion-select>
-
-            <p class="section-title">¿Cómo prefieres entrenar?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="approach()" (ionChange)="approach.set($event.detail.value)">
-                @for (o of approachOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">
-                      <div class="opt">
-                        {{ o.label }}
-                        @if (o.hint) {
-                          <small>{{ o.hint }}</small>
-                        }
-                      </div>
-                    </ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">¿Cómo estás comiendo hoy?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="nutritionPhase()" (ionChange)="nutritionPhase.set($event.detail.value)">
-                @for (o of nutritionOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">
-                      <div class="opt">
-                        {{ o.label }}
-                        @if (o.hint) {
-                          <small>{{ o.hint }}</small>
-                        }
-                      </div>
-                    </ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">¿Cuánto estrés tienes en tu día a día?</p>
-            <ion-list lines="full" class="group">
-              <ion-radio-group [value]="stressLevel()" (ionChange)="stressLevel.set($event.detail.value)">
-                @for (o of stressOptions; track o.value) {
-                  <ion-item>
-                    <ion-radio [value]="o.value" labelPlacement="end" justify="start">
-                      <div class="opt">
-                        {{ o.label }}
-                        @if (o.hint) {
-                          <small>{{ o.hint }}</small>
-                        }
-                      </div>
-                    </ion-radio>
-                  </ion-item>
-                }
-              </ion-radio-group>
-            </ion-list>
-
-            <p class="section-title">Tus marcas de fuerza (opcional)</p>
-            <p class="hint">
-              Tu mejor serie reciente en cada ejercicio: peso y repeticiones. Con eso calculamos tu RM y tus cargas. Si
-              no lo sabes, déjalo vacío.
-            </p>
-            @for (l of strengthLifts; track l.value) {
-              <div class="mark-row">
-                <span class="mark-name">{{ l.label }}</span>
-                @if (!l.bodyweight) {
-                  <ion-input
-                    label="kg"
-                    labelPlacement="floating"
-                    fill="outline"
-                    type="number"
-                    inputmode="decimal"
-                    [value]="markKg(l.value)"
-                    (ionInput)="setMark(l.value, 'kg', $event.detail.value ?? '')"
-                  ></ion-input>
-                }
-                <ion-input
-                  [label]="l.bodyweight ? 'máx. repeticiones' : 'repeticiones'"
-                  labelPlacement="floating"
-                  fill="outline"
-                  type="number"
-                  inputmode="numeric"
-                  [value]="markReps(l.value)"
-                  (ionInput)="setMark(l.value, 'reps', $event.detail.value ?? '')"
-                ></ion-input>
-              </div>
-            }
-            <p class="hint">Con más de 12 repeticiones el RM deja de ser confiable y no se usa para las cargas.</p>
-
-            <p class="section-title">¿Cuántas veces por semana quieres entrenar cada parte?</p>
-            <p class="hint">Si no eliges, la app decide. Menos de 2 veces rinde menos, así que lo subimos a 2.</p>
-            @for (g of frequencyGroups; track g.value) {
-              <ion-select
-                [label]="g.label"
-                labelPlacement="floating"
-                fill="outline"
-                interface="popover"
-                [value]="freqOf(g.value)"
-                (ionChange)="setFreq(g.value, $event.detail.value)"
-              >
-                <ion-select-option value="">Que decida la app</ion-select-option>
-                <ion-select-option value="1">1 vez</ion-select-option>
-                <ion-select-option value="2">2 veces</ion-select-option>
-                <ion-select-option value="3">3 veces</ion-select-option>
-                <ion-select-option value="4">4 veces</ion-select-option>
-              </ion-select>
-            }
-
-            @if (gender() !== 'masculino') {
-              <p class="section-title">¿Estás embarazada o tuviste un bebé hace poco?</p>
-              <ion-list lines="full" class="group">
-                <ion-radio-group [value]="pregnancy()" (ionChange)="pregnancy.set($event.detail.value)">
-                  @for (o of pregnancyOptions; track o.value) {
-                    <ion-item>
-                      <ion-radio [value]="o.value" labelPlacement="end" justify="start">{{ o.label }}</ion-radio>
-                    </ion-item>
-                  }
-                </ion-radio-group>
-              </ion-list>
             }
           }
 
           @case (6) {
-            <p class="section-title">Confirma tus datos</p>
-            <ion-list>
-              <ion-item>
-                <ion-label>
-                  <h3>Experiencia</h3>
-                  <p>{{ experienceLabel() }}</p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label>
-                  <h3>Disponibilidad</h3>
-                  <p>{{ days() }} días por semana · {{ minutes() }} min por sesión</p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label>
-                  <h3>Lugares</h3>
-                  <p>{{ placesLabel() }}</p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label>
-                  <h3>Objetivo</h3>
-                  <p>{{ goalLabel() }}</p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label class="ion-text-wrap">
-                  <h3>Tipo de entrenamiento</h3>
-                  <p>{{ stylesLabel() }}</p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label class="ion-text-wrap">
-                  <h3>Historial</h3>
-                  <p>
-                    {{ lastTrainedLabel() }} · Actividad: {{ activityLabel() }} · Sueño:
-                    {{ sleepLabel() }}
-                  </p>
-                </ion-label>
-              </ion-item>
-              <ion-item>
-                <ion-label>
-                  <h3>Salud</h3>
-                  <p>
-                    {{
-                      hasInjuries()
-                        ? injuries().length + ' registro(s) de lesiones/cirugías'
-                        : 'Sin lesiones ni cirugías'
-                    }}
-                    @if (hasMedical()) {
-                      · Con condición médica
-                    }
-                  </p>
-                </ion-label>
-              </ion-item>
-            </ion-list>
+            <p class="privacy">
+              <strong>Tu privacidad:</strong> solo tú ves esta información y se usa únicamente para no recomendarte
+              ejercicios que puedan afectarte.
+            </p>
 
-            @if (hasMedical() || hasInjuries()) {
-              <ion-note color="warning" class="ion-padding-vertical" style="display: block">
-                Como indicaste una lesión o condición médica, consulta a tu médico o kinesiólogo antes de comenzar a
-                entrenar.
-              </ion-note>
+            <app-choice-cards
+              legend="¿Has tenido cirugías, lesiones o dolores?"
+              [options]="yesNo"
+              [value]="hasInjuries() ? 'si' : 'no'"
+              [columns]="2"
+              [error]="err().injuries ?? ''"
+              errorId="err-injuries"
+              (choose)="hasInjuries.set($event.value === 'si')"
+            />
+
+            @if (hasInjuries()) {
+              @if (injuries().length > 0) {
+                <ul class="injuries" aria-label="Tus lesiones y cirugías">
+                  @for (i of injuries(); track $index) {
+                    <li>
+                      <span>
+                        <strong>{{ areaLabel(i.body_area) }} · {{ kindLabel(i.kind) }}</strong>
+                        <span class="sub"
+                          >{{ statusLabel(i.status) }}{{ i.year ? ' · ' + i.year : ''
+                          }}{{ i.description ? ' · ' + i.description : '' }}</span
+                        >
+                      </span>
+                      <ion-button
+                        fill="outline"
+                        color="danger"
+                        [attr.aria-label]="'Quitar ' + areaLabel(i.body_area)"
+                        (click)="removeInjury($index)"
+                        >Quitar</ion-button
+                      >
+                    </li>
+                  }
+                </ul>
+              }
+
+              <h2>Agregar a mi lista</h2>
+              <div class="pz-field">
+                <label class="pz-label" for="d-area">Zona del cuerpo</label>
+                <select
+                  id="d-area"
+                  class="pz-input"
+                  [value]="dArea()"
+                  [attr.aria-invalid]="injuryError() ? 'true' : null"
+                  [attr.aria-describedby]="injuryError() ? 'err-injury' : null"
+                  (change)="dArea.set($any($event.target).value)"
+                >
+                  <option value="">Elige una zona</option>
+                  @for (o of areaOptions; track o.value) {
+                    <option [value]="o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </div>
+              <div class="pz-field">
+                <label class="pz-label" for="d-kind">Tipo</label>
+                <select id="d-kind" class="pz-input" [value]="dKind()" (change)="dKind.set($any($event.target).value)">
+                  @for (o of kindOptions; track o.value) {
+                    <option [value]="o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </div>
+              <div class="pz-field">
+                <label class="pz-label" for="d-status">Estado</label>
+                <select
+                  id="d-status"
+                  class="pz-input"
+                  [value]="dStatus()"
+                  (change)="dStatus.set($any($event.target).value)"
+                >
+                  @for (o of statusOptions; track o.value) {
+                    <option [value]="o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </div>
+              <div class="pz-field">
+                <label class="pz-label" for="d-year">Año <small>(opcional)</small></label>
+                <input
+                  id="d-year"
+                  class="pz-input"
+                  type="number"
+                  inputmode="numeric"
+                  [value]="dYear()"
+                  (input)="dYear.set($any($event.target).value)"
+                />
+              </div>
+              <div class="pz-field">
+                <label class="pz-label" for="d-desc">Detalle <small>(opcional, ej: menisco)</small></label>
+                <input
+                  id="d-desc"
+                  class="pz-input"
+                  type="text"
+                  [value]="dDesc()"
+                  (input)="dDesc.set($any($event.target).value)"
+                />
+              </div>
+              @if (injuryError()) {
+                <p class="field-error" id="err-injury" role="alert">{{ injuryError() }}</p>
+              }
+              <ion-button expand="block" fill="outline" (click)="addInjury()">Agregar a mi lista</ion-button>
             }
 
-            <p class="hint ion-margin-top">
+            <app-choice-cards
+              legend="¿Tienes una condición médica?"
+              hint="Por ejemplo diabetes, hipertensión, asma o embarazo."
+              [options]="yesNo"
+              [value]="hasMedical() ? 'si' : 'no'"
+              [columns]="2"
+              (choose)="hasMedical.set($event.value === 'si')"
+            />
+            @if (hasMedical()) {
+              <div class="pz-field">
+                <label class="pz-label" for="medical-notes">Cuéntanos cuál <small>(opcional)</small></label>
+                <textarea
+                  id="medical-notes"
+                  class="pz-input"
+                  [value]="medicalNotes()"
+                  (input)="medicalNotes.set($any($event.target).value)"
+                ></textarea>
+              </div>
+            }
+
+            @if (gender() !== 'masculino') {
+              <app-choice-cards
+                legend="¿Estás embarazada o tuviste un bebé hace poco?"
+                [options]="pregnancyOptions"
+                [value]="pregnancy()"
+                (choose)="pregnancy.set($event.value)"
+              />
+            }
+          }
+
+          @case (7) {
+            <p class="hint">Toca «Cambiar» para corregir una respuesta.</p>
+            @for (r of reviewRows(); track r.step) {
+              <div class="review-row">
+                <div class="review-text">
+                  <h2 class="review-h">{{ r.title }}</h2>
+                  <p>{{ r.text }}</p>
+                </div>
+                <ion-button fill="outline" [attr.aria-label]="'Cambiar ' + r.title.toLowerCase()" (click)="goTo(r.step)"
+                  >Cambiar</ion-button
+                >
+              </div>
+            }
+
+            @if (hasMedical() || hasInjuries()) {
+              <p class="notice" role="note">
+                Como indicaste una lesión o condición médica, consulta a tu médico o kinesiólogo antes de comenzar a
+                entrenar.
+              </p>
+            }
+            <p class="hint">
               Esta app no reemplaza el consejo de un profesional de la salud. Las rutinas son orientativas y debes
               entrenar según tus capacidades.
             </p>
-
-            <ion-item>
-              <ion-checkbox
-                labelPlacement="end"
-                justify="start"
-                [checked]="consent()"
-                (ionChange)="consent.set($event.detail.checked)"
-                >Acepto que se guarden mis datos de salud para armar mi rutina</ion-checkbox
-              >
-            </ion-item>
+            <app-choice-cards
+              legend="Tus datos de salud"
+              [options]="consentOptions"
+              [value]="consent() ? ['ok'] : []"
+              [multiple]="true"
+              (choose)="consent.set($event.checked)"
+            />
           }
         }
+
+        <app-explain label="¿Para qué te preguntamos esto?">{{ stepWhy() }}</app-explain>
       </div>
     </ion-content>
 
@@ -721,21 +593,26 @@ const TOTAL_STEPS = 7;
     </ion-footer>
   `,
   styles: `
-    .mark-row {
-      display: grid;
-      grid-template-columns: 1fr 88px 88px;
-      gap: 8px;
-      align-items: center;
-      margin: 8px 0;
+    .step-count {
+      margin: 0;
+      font-weight: 700;
+    }
+    .step-title {
+      margin: var(--pz-space-1) 0 var(--pz-space-4);
+      font-size: var(--pz-display-2);
+      outline: none;
+    }
+    .mark {
+      margin: 0 0 var(--pz-space-4);
     }
     .mark-name {
-      font-weight: 600;
-      font-size: 0.9rem;
+      margin: 0 0 var(--pz-space-1);
+      font-weight: 700;
     }
     .nav {
       display: flex;
-      gap: 12px;
-      padding: 8px 16px;
+      gap: var(--pz-space-3);
+      padding: var(--pz-space-2) var(--pz-space-4);
       max-width: 480px;
       margin: 0 auto;
     }
@@ -745,6 +622,70 @@ const TOTAL_STEPS = 7;
     }
     .nav ion-button.primary {
       flex: 1;
+    }
+    @media (max-width: 260px) {
+      .nav {
+        flex-direction: column-reverse;
+      }
+      .nav ion-button {
+        width: 100%;
+      }
+    }
+    .privacy {
+      margin: 0 0 var(--pz-space-4);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border: 1px solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      font-size: var(--pz-text-sm);
+    }
+    .notice {
+      margin: var(--pz-space-4) 0;
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border: 2px solid var(--pz-warn);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      font-weight: 700;
+    }
+    .injuries {
+      list-style: none;
+      margin: 0 0 var(--pz-space-4);
+      padding: 0;
+    }
+    .injuries li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--pz-space-3);
+      padding: var(--pz-space-2) 0;
+      border-bottom: 1px solid var(--pz-line);
+    }
+    .injuries .sub {
+      display: block;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    .review-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--pz-space-3);
+      padding: var(--pz-space-3) 0;
+      border-bottom: 1px solid var(--pz-line);
+    }
+    .review-row p {
+      margin: 0;
+    }
+    .review-row .review-h {
+      margin: 0 0 var(--pz-space-1);
+      padding: 0;
+      font-size: var(--pz-text-md);
+    }
+    .review-row .review-h::after {
+      display: none;
+    }
+    .review-text {
+      min-width: 0;
     }
   `,
 })
@@ -819,7 +760,7 @@ export class OnboardingPage {
 
   private draftState() {
     return {
-      step: this.step(),
+      wizard: this.step(),
       experience: this.experience(),
       days: this.days(),
       minutes: this.minutes(),
@@ -888,7 +829,14 @@ export class OnboardingPage {
       if (d.stressLevel) this.stressLevel.set(d.stressLevel);
       if (d.marks) this.marks.set(d.marks);
       if (d.freq) this.freq.set(d.freq);
-      if (typeof d.step === 'number') this.step.set(Math.min(d.step, TOTAL_STEPS - 1));
+      // Borradores anteriores guardaban el paso como "step": se acepta si cae en un paso válido
+      // y, si no hay una correspondencia segura, se vuelve al primero.
+      const legacy = (d as { step?: unknown }).step;
+      if (typeof d.wizard === 'number') this.step.set(Math.min(Math.max(d.wizard, 0), TOTAL_STEPS - 1));
+      else if (legacy !== undefined)
+        this.step.set(
+          typeof legacy === 'number' && Number.isInteger(legacy) && legacy >= 0 && legacy < TOTAL_STEPS ? legacy : 0,
+        );
     } catch {
       // Borrador dañado: se ignora y se parte de cero.
     }
@@ -916,7 +864,26 @@ export class OnboardingPage {
   readonly nutritionOptions = NUTRITION_OPTIONS;
   readonly stressOptions = STRESS_OPTIONS;
 
+  readonly yesNo: ChoiceOption[] = [
+    { value: 'no', label: 'No' },
+    { value: 'si', label: 'Sí' },
+  ];
+  readonly consentOptions: ChoiceOption[] = [
+    { value: 'ok', label: 'Acepto que se guarden mis datos de salud para armar mi rutina' },
+  ];
+
   readonly step = signal(0);
+  /** true cuando la persona ya intentó avanzar: recién ahí se muestran los errores de la pantalla. */
+  readonly attempted = signal(false);
+  readonly injuryError = signal('');
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly content = viewChild(IonContent);
+
+  readonly stepTitle = computed(() => STEPS[this.step()].title);
+  readonly stepWhy = computed(() => STEPS[this.step()].why);
+  readonly otherGoalOptions = computed(() => GOAL_OPTIONS.filter((o) => o.value !== this.goal()));
+  /** Errores de la pantalla actual; se calculan solos y desaparecen apenas se corrigen. */
+  readonly err = computed<StepErrors>(() => (this.attempted() ? this.errorsFor(this.step()) : {}));
   readonly adjustSmartfit = signal(false);
   readonly busy = signal(false);
 
@@ -1055,9 +1022,10 @@ export class OnboardingPage {
     list.update((cur) => (checked ? (cur.includes(value) ? cur : [...cur, value]) : cur.filter((x) => x !== value)));
   }
 
-  async addInjury() {
+  addInjury() {
+    this.injuryError.set('');
     if (!this.dArea() || !this.dKind()) {
-      await this.toast('Elige la zona del cuerpo y el tipo.');
+      this.injuryError.set('Elige la zona del cuerpo y el tipo.');
       return;
     }
     let year: number | null = null;
@@ -1065,7 +1033,7 @@ export class OnboardingPage {
       year = Number(this.dYear());
       const max = new Date().getFullYear();
       if (!Number.isInteger(year) || year < 1950 || year > max) {
-        await this.toast(`El año debe estar entre 1950 y ${max}.`);
+        this.injuryError.set(`El año debe estar entre 1950 y ${max}.`);
         return;
       }
     }
@@ -1088,45 +1056,100 @@ export class OnboardingPage {
     this.injuries.update((cur) => cur.filter((_, i) => i !== index));
   }
 
-  back() {
-    this.step.update((s) => Math.max(0, s - 1));
+  /** Elegir o quitar un lugar: el equipo de cada lugar se prepara al momento (con lo habitual marcado). */
+  onPlace(value: string, checked: boolean) {
+    this.toggle(this.places, value, checked);
+    this.initEquipment();
   }
 
-  async next() {
-    const problem = this.validateStep(this.step());
-    if (problem) {
-      await this.toast(problem);
+  /** Va a una pantalla; al llegar, el foco queda en su título y se vuelve arriba. */
+  /** Al abrir el cuestionario, el foco va al título del paso para que se anuncie y el teclado parta ahí. */
+  ionViewDidEnter() {
+    this.heading()?.nativeElement.focus({ preventScroll: true });
+  }
+
+  private go(step: number) {
+    this.step.set(Math.min(TOTAL_STEPS - 1, Math.max(0, step)));
+    this.attempted.set(false);
+    this.injuryError.set('');
+    queueMicrotask(() => {
+      void this.content()?.scrollToTop(0);
+      this.heading()?.nativeElement.focus({ preventScroll: true });
+    });
+  }
+
+  goTo(step: number) {
+    this.go(step);
+  }
+
+  back() {
+    this.go(this.step() - 1);
+  }
+
+  next() {
+    if (Object.keys(this.errorsFor(this.step())).length > 0) {
+      this.attempted.set(true);
+      // Foco en lo primero que falta, para que se oiga el error asociado.
+      setTimeout(() => {
+        const first = document.querySelector<HTMLElement>(
+          'app-onboarding fieldset[aria-invalid="true"] input, app-onboarding [aria-invalid="true"]',
+        );
+        first?.focus();
+      });
       return;
     }
-    if (this.step() === 2) this.initEquipment();
-    this.step.update((s) => Math.min(TOTAL_STEPS - 1, s + 1));
+    this.initEquipment();
+    this.go(this.step() + 1);
   }
 
-  private validateStep(step: number): string | null {
+  /** Lo que falta en cada pantalla (mismas reglas y mismos textos que antes del rediseño). */
+  private errorsFor(step: number): StepErrors {
+    const e: StepErrors = {};
     if (step === 0) {
-      if (!this.experience()) return 'Elige tu nivel de experiencia.';
-      if (this.places().length === 0) return 'Elige al menos un lugar donde entrenas.';
+      if (!this.activityLevel()) e.activity = 'Elige qué tan activo/a eres en tu día a día.';
+      if (!this.sleepHours()) e.sleep = 'Indica cuántas horas duermes.';
     }
-    if (step === 1 && !this.goal()) return 'Elige tu objetivo principal.';
-    if (step === 2 && this.styles().length === 0) return 'Elige al menos un tipo de entrenamiento.';
-    if (step === 5) {
-      if (!this.lastTrained()) return 'Cuéntanos cuándo entrenaste por última vez.';
-      if (!this.activityLevel()) return 'Elige qué tan activo/a eres en tu día a día.';
-      if (!this.sleepHours()) return 'Indica cuántas horas duermes.';
+    if (step === 1 && !this.goal()) e.goal = 'Elige tu objetivo principal.';
+    if (step === 2) {
+      if (!this.experience()) e.experience = 'Elige tu nivel de experiencia.';
+      if (!this.lastTrained()) e.last = 'Cuéntanos cuándo entrenaste por última vez.';
     }
-    if (step === 4 && this.hasInjuries() && this.injuries().length === 0) {
-      return 'Agrega al menos una lesión o cirugía, o desactiva esa opción.';
+    if (step === 3 && this.styles().length === 0) e.styles = 'Elige al menos un tipo de entrenamiento.';
+    if (step === 5 && this.places().length === 0) e.places = 'Elige al menos un lugar donde entrenas.';
+    if (step === 6 && this.hasInjuries() && this.injuries().length === 0) {
+      e.injuries = 'Agrega al menos una lesión o cirugía, o elige «No».';
     }
-    return null;
+    return e;
   }
+
+  /** Resumen por pantalla para "Revisa tus respuestas". */
+  readonly reviewRows = computed(() => [
+    {
+      step: 0,
+      title: 'Sobre ti',
+      text: `Actividad: ${this.activityLabel()} · Sueño: ${this.sleepLabel()}`,
+    },
+    { step: 1, title: 'Objetivo', text: this.goalLabel() },
+    { step: 2, title: 'Experiencia', text: `${this.experienceLabel()} · ${this.lastTrainedLabel()}` },
+    { step: 3, title: 'Tipo de entrenamiento', text: this.stylesLabel() },
+    { step: 4, title: 'Días y tiempo', text: `${this.days()} días por semana · ${this.minutes()} min por sesión` },
+    { step: 5, title: 'Lugares', text: this.placesLabel() },
+    {
+      step: 6,
+      title: 'Salud',
+      text:
+        (this.hasInjuries()
+          ? `${count(this.injuries().length, 'registro', 'registros')} de lesiones o cirugías`
+          : 'Sin lesiones ni cirugías') + (this.hasMedical() ? ' · Con condición médica' : ''),
+    },
+  ]);
 
   async finish() {
     if (!this.consent() || this.busy()) return;
-    for (let s = 0; s < TOTAL_STEPS - 1; s++) {
-      const problem = this.validateStep(s);
-      if (problem) {
-        this.step.set(s);
-        await this.toast(problem);
+    for (let st = 0; st < TOTAL_STEPS - 1; st++) {
+      if (Object.keys(this.errorsFor(st)).length > 0) {
+        this.go(st);
+        this.attempted.set(true);
         return;
       }
     }

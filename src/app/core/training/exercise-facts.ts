@@ -45,8 +45,8 @@ const FACTS: Record<string, F> = {
     ['Aísla la parte trasera del muslo', 'Ayuda a proteger la rodilla'],
     ['Calambres si vas muy rápido'],
   ],
-  abductor: ['Glúteo medio y lateral de cadera', ['Estabiliza la cadera'], ['Aporta poco al volumen total']],
-  aductor: ['Cara interna del muslo', ['Estabiliza la cadera'], ['Aporta poco al volumen total']],
+  abductor: ['Glúteo medio y lateral de cadera', ['Estabiliza la cadera'], ['Aporta poco al total de series']],
+  aductor: ['Cara interna del muslo', ['Estabiliza la cadera'], ['Aporta poco al total de series']],
   pantorrilla: [
     'Pantorrillas',
     ['Mejora tobillo y salto', 'Casi no cansa el resto del cuerpo'],
@@ -122,7 +122,7 @@ const CARDIO: F = [
 ];
 const DEFAULT: F = [
   'Fuerza y masa muscular',
-  ['Suma volumen de entrenamiento'],
+  ['Suma series de entrenamiento'],
   ['Cuida la técnica antes de subir peso'],
 ];
 

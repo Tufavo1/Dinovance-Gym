@@ -1,57 +1,141 @@
-import { Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { IonFooter, IonIcon, IonLabel, IonTabBar, IonTabButton } from '@ionic/angular';
+import { Component, inject, input } from '@angular/core';
+import { IonIcon, NavController } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { barbellOutline, createOutline, homeOutline, listOutline, statsChartOutline } from 'ionicons/icons';
+import { barbellOutline, calendarOutline, personCircleOutline, statsChartOutline } from 'ionicons/icons';
 
-export type TabName = 'home' | 'rutina' | 'progreso' | 'crear' | 'rutinas';
+export type TabName = 'home' | 'plan' | 'progreso' | 'tu';
+
+interface Tab {
+  name: TabName;
+  label: string;
+  url: string;
+  icon: string;
+}
+
+const TABS: readonly Tab[] = [
+  { name: 'home', label: 'Hoy', url: '/home', icon: 'calendar-outline' },
+  { name: 'plan', label: 'Plan', url: '/plan', icon: 'barbell-outline' },
+  { name: 'progreso', label: 'Progreso', url: '/progreso', icon: 'stats-chart-outline' },
+  { name: 'tu', label: 'Tú', url: '/tu', icon: 'person-circle-outline' },
+];
 
 /**
  * Barra de navegación inferior (patrón conocido de apps móviles: Ley de Jakob) con botones
- * grandes al alcance del pulgar (Ley de Fitts). Solo 5 destinos (Ley de Hick).
+ * grandes al alcance del pulgar (Ley de Fitts). Solo 4 destinos (Ley de Hick). La pestaña activa
+ * lleva un trazo coral además del color, y la etiqueta es siempre visible.
+ * Es una navegación de enlaces (`nav` + `a`): así `aria-current` marca la página activa.
  */
 @Component({
   selector: 'app-tab-bar',
-  imports: [RouterLink, IonFooter, IonTabBar, IonTabButton, IonIcon, IonLabel],
+  imports: [IonIcon],
   template: `
-    <ion-footer>
-      <ion-tab-bar [selectedTab]="active()">
-        <ion-tab-button tab="home" routerLink="/home" routerDirection="root">
-          <ion-icon name="home-outline" aria-hidden="true"></ion-icon>
-          <ion-label>Inicio</ion-label>
-        </ion-tab-button>
-        <ion-tab-button tab="rutina" routerLink="/rutina" routerDirection="root">
-          <ion-icon name="barbell-outline" aria-hidden="true"></ion-icon>
-          <ion-label>Rutina</ion-label>
-        </ion-tab-button>
-        <ion-tab-button tab="progreso" routerLink="/progreso" routerDirection="root">
-          <ion-icon name="stats-chart-outline" aria-hidden="true"></ion-icon>
-          <ion-label>Progreso</ion-label>
-        </ion-tab-button>
-        <ion-tab-button tab="crear" routerLink="/crear-rutina" routerDirection="root">
-          <ion-icon name="create-outline" aria-hidden="true"></ion-icon>
-          <ion-label>Crear</ion-label>
-        </ion-tab-button>
-        <ion-tab-button tab="rutinas" routerLink="/rutinas" routerDirection="root">
-          <ion-icon name="list-outline" aria-hidden="true"></ion-icon>
-          <ion-label>Rutinas</ion-label>
-        </ion-tab-button>
-      </ion-tab-bar>
-    </ion-footer>
+    <nav aria-label="Navegación principal">
+      @for (t of tabs; track t.name) {
+        <a
+          [href]="t.url"
+          [attr.aria-label]="t.label"
+          [attr.aria-current]="active() === t.name ? 'page' : null"
+          [class.on]="active() === t.name"
+          (click)="go($event, t)"
+        >
+          <ion-icon [name]="t.icon" aria-hidden="true"></ion-icon>
+          <span>{{ t.label }}</span>
+        </a>
+      }
+    </nav>
   `,
   // Ionic ordena los ion-footer con "order: 1"; la navegación va siempre al fondo, debajo de
-  // cualquier barra de acciones de la pantalla.
+  // cualquier barra de acciones de la pantalla. La zona segura inferior la lleva la barra.
   styles: `
     :host {
       display: block;
       order: 2;
+      background: var(--pz-bg);
+      border-top: 1px solid var(--pz-line);
+      padding-bottom: var(--ion-safe-area-bottom, 0px);
+    }
+    nav {
+      display: flex;
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    a {
+      position: relative;
+      flex: 1 1 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      min-height: 60px;
+      padding: var(--pz-space-2) var(--pz-space-1);
+      color: var(--pz-text-2);
+      text-decoration: none;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-sm);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      -webkit-tap-highlight-color: transparent;
+      transition: color var(--pz-dur-1) var(--pz-ease);
+    }
+    a:focus-visible {
+      outline-offset: -4px;
+    }
+    ion-icon {
+      font-size: 1.6rem;
+    }
+    a.on {
+      color: var(--pz-text);
+    }
+    /* Trazo de tiza coral en la pestaña activa (no depende solo del color). */
+    a.on::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 32px;
+      height: 4px;
+      margin-left: -16px;
+      border-radius: 0 0 2px 2px;
+      background: var(--pz-accent);
+    }
+    /* Ancho mínimo (zoom al 200 %): solo iconos; el nombre sigue disponible para lectores de pantalla. */
+    @media (max-width: 260px) {
+      a {
+        min-height: var(--pz-target);
+      }
+      a span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+    a.on span {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-decoration-color: var(--pz-accent);
+      text-underline-offset: 3px;
     }
   `,
 })
 export class TabBarComponent {
+  private readonly nav = inject(NavController);
+
   readonly active = input.required<TabName>();
+  readonly tabs = TABS;
 
   constructor() {
-    addIcons({ homeOutline, barbellOutline, createOutline, listOutline, statsChartOutline });
+    addIcons({ calendarOutline, barbellOutline, personCircleOutline, statsChartOutline });
+  }
+
+  /** Navega como raíz (sin animación de "avanzar") y conserva el comportamiento normal con Ctrl o clic central. */
+  go(ev: MouseEvent, tab: Tab) {
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    void this.nav.navigateRoot(tab.url, { animated: false });
   }
 }

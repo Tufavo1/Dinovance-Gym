@@ -30,7 +30,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Sports Sciences',
     source: 'PubMed',
     takeaway:
-      'Con el mismo volumen semanal, la frecuencia importa poco; lo clave es completar las series. 2 veces por semana es un buen mínimo.',
+      'Con la misma cantidad de series por semana, la frecuencia importa poco; lo clave es completar las series. 2 veces por semana es un buen mínimo.',
   },
   {
     id: 'lesuer1997-1rm',
@@ -41,7 +41,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'El RM estimado con pocas repeticiones (hasta ~10) es confiable; con más repeticiones se vuelve impreciso.',
+      'Tu máximo estimado con pocas repeticiones (hasta ~10) es confiable; con más repeticiones se vuelve impreciso.',
   },
   {
     id: 'rippetoe-standards',
@@ -59,7 +59,7 @@ export const REFERENCES: Reference[] = [
     title: 'Strength testing: predicting a one-rep max from reps-to-fatigue',
     journal: 'Journal of Physical Education, Recreation & Dance',
     source: 'Otra revista',
-    takeaway: 'Fórmula para estimar tu 1RM a partir de las repeticiones que haces con un peso.',
+    takeaway: 'Fórmula para estimar tu máximo a partir de las repeticiones que haces con un peso.',
   },
   {
     id: 'schoenfeld2017-volume',
@@ -70,7 +70,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Sports Sciences',
     source: 'PubMed',
     takeaway:
-      'Más series semanales por músculo dan más hipertrofia; 10 o más series por semana rindieron mejor que menos de 5.',
+      'Más series semanales por músculo dan más aumento de músculo; 10 o más series por semana rindieron mejor que menos de 5.',
   },
   {
     id: 'schoenfeld2016-frequency',
@@ -80,7 +80,7 @@ export const REFERENCES: Reference[] = [
       'Effects of resistance training frequency on measures of muscle hypertrophy: a systematic review and meta-analysis',
     journal: 'Sports Medicine',
     source: 'PubMed',
-    takeaway: 'Entrenar cada músculo al menos 2 veces por semana supera a 1 vez con el mismo volumen.',
+    takeaway: 'Entrenar cada músculo al menos 2 veces por semana supera a 1 vez con la misma cantidad de series.',
   },
   {
     id: 'schoenfeld2017-load',
@@ -91,7 +91,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'La hipertrofia es similar con cargas bajas o altas si las series se acercan al fallo; la fuerza máxima mejora más con cargas altas.',
+      'El aumento de músculo es similar con cargas bajas o altas si las series se acercan al fallo; la fuerza máxima mejora más con cargas altas.',
   },
   {
     id: 'schoenfeld2016-rest',
@@ -111,7 +111,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Sports',
     source: 'PubMed',
     takeaway:
-      'Fuerza: cargas pesadas (≈1 a 5 reps). Hipertrofia: sirve un rango amplio (≈5 a 30 reps) cerca del fallo.',
+      'Fuerza: cargas pesadas (≈1 a 5 reps). Aumento de músculo: sirve un rango amplio (≈5 a 30 reps) cerca del fallo.',
   },
   {
     id: 'krieger2010-sets',
@@ -121,7 +121,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'Una sola serie sí produce resultados, pero varias series dan alrededor de 40 % más hipertrofia. Por eso el enfoque de pocas series es una opción, no la regla.',
+      'Una sola serie sí produce resultados, pero varias series dan alrededor de 40 % más aumento de músculo. Por eso el enfoque de pocas series es una opción, no la regla.',
   },
   {
     id: 'androulakis2020-med',
@@ -131,7 +131,7 @@ export const REFERENCES: Reference[] = [
       'The minimum effective training dose required to increase 1RM strength in resistance-trained men: a systematic review and meta-analysis',
     journal: 'Sports Medicine',
     source: 'PubMed',
-    takeaway: 'Con muy poco volumen (1 a 2 series por ejercicio) se puede ganar fuerza, sobre todo si hay poco tiempo.',
+    takeaway: 'Con muy pocas series (1 a 2 por ejercicio) se puede ganar fuerza, sobre todo si hay poco tiempo.',
   },
   {
     id: 'wolf2023-rom',
@@ -161,7 +161,7 @@ export const REFERENCES: Reference[] = [
     title: 'Application of the repetitions in reserve-based rating of perceived exertion scale for resistance training',
     journal: 'Strength and Conditioning Journal',
     source: 'PubMed',
-    takeaway: 'La escala de repeticiones en reserva (RIR) sirve para elegir el peso y progresar con seguridad.',
+    takeaway: 'Contar las repeticiones que te quedan en reserva sirve para elegir el peso y progresar con seguridad.',
   },
   {
     id: 'zourdos2016-rir',
@@ -170,7 +170,7 @@ export const REFERENCES: Reference[] = [
     title: 'Novel resistance training-specific rating of perceived exertion scale measuring repetitions in reserve',
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
-    takeaway: 'Valida la escala RPE-RIR (RPE = 10 − RIR) que usa la app en cada serie.',
+    takeaway: 'Valida la escala que usa la app en cada serie: esfuerzo de 10 = 10 menos las repeticiones en reserva.',
   },
   {
     id: 'morton2018-protein',
@@ -228,7 +228,7 @@ export const REFERENCES: Reference[] = [
     title: 'Monitoring training in athletes with reference to overtraining syndrome',
     journal: 'Medicine & Science in Sports & Exercise',
     source: 'PubMed',
-    takeaway: 'El esfuerzo percibido de la sesión (sRPE) multiplicado por los minutos mide la carga de entrenamiento.',
+    takeaway: 'El esfuerzo percibido de la sesión multiplicado por los minutos mide la carga de entrenamiento.',
   },
   {
     id: 'bell2022-deload',
@@ -238,7 +238,7 @@ export const REFERENCES: Reference[] = [
       "\"You can't shoot another bullet until you've reloaded the gun\": coaches' perceptions, practices and experiences of deloading",
     journal: 'Frontiers in Sports and Active Living',
     source: 'PubMed',
-    takeaway: 'Las semanas de descarga se usan cada 4 a 8 semanas o cuando el rendimiento y el ánimo caen.',
+    takeaway: 'Las semanas más suaves (descarga) se usan cada 4 a 8 semanas o cuando el rendimiento y el ánimo caen.',
   },
   {
     id: 'israetel-sph',
@@ -248,7 +248,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Renaissance Periodization',
     source: 'Libro / programa',
     takeaway:
-      'Marco de volumen: mínimo efectivo (MEV), volumen óptimo (MAV) y máximo recuperable (MRV), con mesociclos que suben el esfuerzo y terminan en descarga.',
+      'Marco de series por semana: la cantidad mínima que hace progresar, el rango donde más se progresa y el máximo que puedes recuperar, con bloques de entrenamiento que suben el esfuerzo y terminan en una semana más suave (descarga).',
   },
   {
     id: 'helms-pyramids',
@@ -258,7 +258,7 @@ export const REFERENCES: Reference[] = [
     journal: '3DMJ',
     source: 'Libro / programa',
     takeaway:
-      'Orden de prioridades: constancia, luego volumen/intensidad/frecuencia, luego progresión y recién después los detalles.',
+      'Orden de prioridades: constancia, luego cantidad de series, intensidad y frecuencia, luego progresión y recién después los detalles.',
   },
   {
     id: 'mentzer-heavyduty',
@@ -268,7 +268,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Libro',
     source: 'Libro / programa',
     takeaway:
-      'Base del enfoque de "alta intensidad": pocas series, al fallo y con mucho descanso. La evidencia respalda que funciona, pero rinde menos que un volumen moderado (Krieger 2010).',
+      'Base del enfoque de "alta intensidad": pocas series, al fallo y con mucho descanso. La evidencia respalda que funciona, pero rinde menos que una cantidad moderada de series (Krieger 2010).',
   },
   {
     id: 'nippard-programs',

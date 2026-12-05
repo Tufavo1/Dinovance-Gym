@@ -150,7 +150,7 @@ describe('A2 (doble progresión + R-06) subir carga', () => {
     expect(d!.change['load']).toBe(32.5);
     expect(d!.previous['load']).toBe(30);
     expect(d!.justification).toMatch(/12/);
-    expect(d!.justification).toMatch(/RIR/);
+    expect(d!.justification).toMatch(/repeticiones en reserva/);
     expect(d!.justification).toMatch(/2 sesiones|dos sesiones/i);
   });
 
@@ -211,7 +211,7 @@ describe('A3 tope de reps con RIR < mínimo: mantener', () => {
     expectTraceable(d, 'mantener', 'A3', 'proxima');
     expect(d!.change['load']).toBe(30);
     expect(d!.justification).toMatch(/12/);
-    expect(d!.justification).toMatch(/RIR/);
+    expect(d!.justification).toMatch(/repeticiones en reserva/);
     expect(find(ds, 'subir_carga')).toBeUndefined();
   });
 });
@@ -281,7 +281,7 @@ describe('A5 fatiga sostenida', () => {
     const d = find(ds, 'reducir_volumen');
     expectTraceable(d, 'reducir_volumen', 'A5', 'proxima');
     expect(d!.change['sets']).toBe(2);
-    expect(d!.justification).toMatch(/RIR/);
+    expect(d!.justification).toMatch(/repeticiones en reserva/);
     expect(d!.justification).toMatch(/readiness|disposición|preparación/i);
   });
 
@@ -335,7 +335,7 @@ describe('A7 datos insuficientes', () => {
     const ds = adapt([log([12, 12, 12], null), log([12, 12, 12], null)]);
     const d = find(ds, 'pedir_info');
     expectTraceable(d, 'pedir_info', 'A7', 'proxima');
-    expect(d!.justification).toMatch(/RIR/);
+    expect(d!.justification).toMatch(/repeticiones en reserva/);
     expect(find(ds, 'subir_carga')).toBeUndefined();
   });
 });
@@ -380,7 +380,7 @@ describe('adaptWithinSession (scope sesión)', () => {
     expect(load).toBeLessThanOrEqual(28.5);
     expect(load % 2.5).toBe(0);
     expect(d!.previous['load']).toBe(30);
-    expect(d!.justification).toMatch(/RIR/);
+    expect(d!.justification).toMatch(/repeticiones en reserva/);
     expect(d!.justification).toMatch(/8/);
   });
 

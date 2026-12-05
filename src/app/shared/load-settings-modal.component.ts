@@ -20,7 +20,13 @@ import {
   selector: 'app-load-settings-modal',
   imports: [IonModal, IonContent, IonButton, IonInput, IonSelect, IonSelectOption],
   template: `
-    <ion-modal [isOpen]="open()" (didDismiss)="closed.emit()" [initialBreakpoint]="0.95" [breakpoints]="[0, 0.95]">
+    <ion-modal
+      aria-label="Ajustes de carga"
+      [isOpen]="open()"
+      (didDismiss)="closed.emit()"
+      [initialBreakpoint]="0.95"
+      [breakpoints]="[0, 0.95]"
+    >
       <ng-template>
         <ion-content class="ion-padding">
           <h2>Carga de {{ exerciseName() }}</h2>

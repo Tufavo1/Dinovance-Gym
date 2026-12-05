@@ -57,8 +57,8 @@ export interface PrimaryAction {
   styles: `
     .actions {
       display: flex;
-      gap: 8px;
-      padding: 8px 16px;
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-2) var(--pz-space-4);
       max-width: 480px;
       margin: 0 auto;
     }
@@ -84,11 +84,11 @@ export interface PrimaryAction {
       max-width: 480px;
       margin: 8px auto 0;
       padding: 10px 12px;
-      border-radius: var(--dv-radius);
-      background: color-mix(in srgb, var(--ion-color-warning) 18%, var(--ion-card-background));
-      border: 1px solid color-mix(in srgb, var(--ion-color-warning) 60%, transparent);
-      color: var(--ion-text-color);
-      font-size: 0.9rem;
+      border-radius: var(--pz-radius-control);
+      background: color-mix(in srgb, var(--pz-warn) 14%, var(--pz-surface));
+      border: 1px solid var(--pz-warn);
+      color: var(--pz-text);
+      font-size: var(--pz-text-sm);
       line-height: 1.4;
     }
     .save-error p {
@@ -103,6 +103,24 @@ export interface PrimaryAction {
       flex: 1;
       margin: 0;
       min-height: 56px;
+    }
+    .actions ion-button::part(native) {
+      min-height: 56px;
+    }
+    /* Ancho mínimo (zoom al 200 %): la acción principal ocupa toda la fila y las flechas van debajo. */
+    @media (max-width: 260px) {
+      .actions {
+        flex-wrap: wrap;
+        padding-inline: var(--pz-space-2);
+      }
+      .actions .main {
+        flex: 1 1 100%;
+        order: -1;
+      }
+      .actions .nav {
+        flex: 1 1 0;
+        width: auto;
+      }
     }
   `,
 })

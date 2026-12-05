@@ -1,4 +1,15 @@
-import { Component, computed, effect, inject, input, signal, type OnDestroy, type OnInit } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChild,
+  type ElementRef,
+  type OnDestroy,
+  type OnInit,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import {
   AlertController,
@@ -8,7 +19,6 @@ import {
   IonFooter,
   IonHeader,
   IonIcon,
-  IonProgressBar,
   IonSpinner,
   IonModal,
   IonTextarea,
@@ -72,7 +82,7 @@ import {
 import type { ExerciseSession } from '../../core/progression/progression';
 import { adviseSession, type SessionAdvice } from '../../core/progression/session-advice';
 import type { LoadAthlete } from '../../core/training/load-advisor';
-import { rpeFromRir, sessionMetrics } from '../../core/training/strength-math';
+import { sessionMetrics } from '../../core/training/strength-math';
 import { clock, exerciseTimes, secondsBetween } from '../../core/training/session-time';
 import { setupCues, techniqueCues } from '../../core/training/technique';
 import {
@@ -82,6 +92,9 @@ import {
   type SessionSetPayload,
 } from '../../core/workout.service';
 import { ActionBarComponent } from './parts/action-bar.component';
+import { DoneStatsComponent } from './parts/done-stats.component';
+import { ScalePickerComponent } from './parts/scale-picker.component';
+import { SegmentProgressComponent } from './parts/segment-progress.component';
 import { RestPanelComponent } from './parts/rest-panel.component';
 import { RirPickerComponent } from './parts/rir-picker.component';
 import { ExerciseRatingComponent } from './parts/exercise-rating.component';
@@ -139,11 +152,11 @@ const NO_ADVICE: SessionAdvice = {
 const SCALE_5 = [1, 2, 3, 4, 5];
 
 const RIR_OPTIONS = [
-  { rir: 0, label: '0', text: 'No podía ni una más', rpe: 'RPE 10' },
-  { rir: 1, label: '1', text: 'Me quedaba 1', rpe: 'RPE 9' },
-  { rir: 2, label: '2', text: 'Me quedaban 2', rpe: 'RPE 8' },
-  { rir: 3, label: '3', text: 'Me quedaban 3', rpe: 'RPE 7' },
-  { rir: 4, label: '4+', text: 'Me sobraban 4 o más', rpe: 'RPE 6 o menos' },
+  { rir: 0, text: 'No podía ni una más', hint: 'Al máximo' },
+  { rir: 1, text: 'Me quedaba 1', hint: 'Muy duro' },
+  { rir: 2, text: 'Me quedaban 2', hint: 'Duro' },
+  { rir: 3, text: 'Me quedaban 3', hint: 'Moderado' },
+  { rir: 4, text: 'Me quedaban 4 o más', hint: 'Fácil' },
 ];
 
 /** sRPE de Foster (esfuerzo de toda la sesión). */
@@ -180,7 +193,6 @@ const GUIDE_OPTIONS = [
     IonIcon,
     IonContent,
     IonFooter,
-    IonProgressBar,
     IonSpinner,
     IonModal,
     IonTextarea,
@@ -196,6 +208,9 @@ const GUIDE_OPTIONS = [
     RestPanelComponent,
     RirPickerComponent,
     ExerciseRatingComponent,
+    ScalePickerComponent,
+    DoneStatsComponent,
+    SegmentProgressComponent,
   ],
   template: `
     <ion-header>
@@ -212,13 +227,17 @@ const GUIDE_OPTIONS = [
         <ion-buttons slot="end">
           @if (canPause()) {
             <ion-button (click)="pauseWorkout()" aria-label="Pausar entrenamiento">
-              <ion-icon slot="start" name="pause"></ion-icon><span class="pause-label">Pausar</span>
+              <ion-icon slot="icon-only" name="pause"></ion-icon>
             </ion-button>
           }
           <app-help-button></app-help-button>
         </ion-buttons>
       </ion-toolbar>
-      <ion-progress-bar [value]="progressValue()"></ion-progress-bar>
+      <app-segment-progress
+        [total]="items().length"
+        [current]="index()"
+        [complete]="phase() === 'finish' || phase() === 'done'"
+      ></app-segment-progress>
     </ion-header>
 
     <ion-content>
@@ -247,17 +266,7 @@ const GUIDE_OPTIONS = [
           <!-- 1. Presentación del ejercicio: objetivo, cómo colocarse, cómo hacerlo y peso -->
           @case ('exercise') {
             @if (current(); as c) {
-              <figure class="media">
-                @if (frame(); as src) {
-                  <img [src]="src" [alt]="c.name" />
-                } @else {
-                  <div class="no-img">Sin imagen</div>
-                }
-              </figure>
               <h1 class="ex-name">{{ c.name }}</h1>
-              <ion-button fill="clear" size="small" class="swap-btn" (click)="openSwap()">
-                <ion-icon slot="start" name="swap-horizontal"></ion-icon> No me gusta, cambiar ejercicio
-              </ion-button>
 
               <section class="goal">
                 <p class="goal-title"><ion-icon name="flag-outline" aria-hidden="true"></ion-icon> Tu objetivo</p>
@@ -265,6 +274,23 @@ const GUIDE_OPTIONS = [
                   <p class="goal-line">{{ line }}</p>
                 }
               </section>
+
+              @if (frame(); as src) {
+                <button
+                  type="button"
+                  class="media"
+                  [attr.aria-label]="'Toca para ampliar la imagen de ' + c.name"
+                  (click)="zoom.set(true)"
+                >
+                  <img [src]="src" alt="" />
+                  <span class="zoom-hint" aria-hidden="true">Toca para ampliar</span>
+                </button>
+              } @else {
+                <div class="media"><span class="no-img">Sin imagen</span></div>
+              }
+              <ion-button fill="clear" size="small" class="swap-btn" (click)="openSwap()">
+                <ion-icon slot="start" name="swap-horizontal"></ion-icon> No me gusta, cambiar ejercicio
+              </ion-button>
 
               <app-exercise-facts [exercise]="c.ex"></app-exercise-facts>
 
@@ -346,7 +372,8 @@ const GUIDE_OPTIONS = [
                 </p>
               } @else {
                 <p class="todo">
-                  <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Colócate, prepara el peso y toca
+                  <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
+                  {{ c.advice.loadable ? 'Colócate, prepara el peso y toca' : 'Colócate y toca' }}
                   <strong>Empezar</strong>. Con las flechas cambias de ejercicio.
                 </p>
               }
@@ -360,6 +387,8 @@ const GUIDE_OPTIONS = [
                 [name]="c.name"
                 [frame]="frame()"
                 [title]="setTitle()"
+                [kind]="step()?.spec?.kind ?? null"
+                [lastTime]="lastTime()"
                 [showRir]="step()?.spec?.kind !== 'aproximacion'"
                 [repsText]="step() ? repsOf(step()!.spec.reps) : repsWords(c.item)"
                 [withLoad]="
@@ -374,6 +403,7 @@ const GUIDE_OPTIONS = [
                 (weightChange)="weight.set($event)"
                 (configure)="settingsOpen.set(true)"
                 (bump)="bumpReps($event)"
+                (setReps)="reps.set($event)"
               ></app-set-entry>
             }
           }
@@ -426,6 +456,9 @@ const GUIDE_OPTIONS = [
           @case ('rest') {
             <app-rest-panel
               [timeText]="fmt(timerLeft() ?? 0)"
+              [secondsLeft]="timerLeft() ?? 0"
+              [totalSeconds]="restTotal()"
+              [exerciseName]="current()?.name ?? ''"
               [setNumber]="setNumber()"
               [totalSets]="current()?.totalSets"
               [nextTitle]="step()?.title ?? null"
@@ -438,9 +471,23 @@ const GUIDE_OPTIONS = [
             ></app-rest-panel>
           }
 
-          <!-- 5. Fin del día: esfuerzo y opinión de la guía -->
+          <!-- 5. Fin del día: primero la celebración, después la única pregunta obligatoria; el resto, plegado -->
           @case ('finish') {
-            <h1 class="center-text">{{ incomplete() ? 'Fin del día' : '¡Terminaste!' }}</h1>
+            <h1 class="celebrate">{{ incomplete() ? 'Fin del día' : '¡Terminaste!' }}</h1>
+            <div class="big-stats">
+              <div>
+                <strong>{{ summary().minutes }}</strong>
+                <span>{{ summary().minutes === 1 ? 'minuto' : 'minutos' }}</span>
+              </div>
+              <div>
+                <strong>{{ sets().length }}</strong>
+                <span>{{ sets().length === 1 ? 'serie hecha' : 'series hechas' }}</span>
+              </div>
+              <div>
+                <strong>{{ exercisesDone() }}</strong>
+                <span>{{ exercisesDone() === 1 ? 'ejercicio' : 'ejercicios' }}</span>
+              </div>
+            </div>
             @if (incomplete()) {
               <p class="done-note">Hiciste {{ exercisesDone() }} de {{ items().length }} ejercicios.</p>
               <p class="q">¿Por qué terminaste antes? (puedes elegir varios)</p>
@@ -468,136 +515,114 @@ const GUIDE_OPTIONS = [
               >
             }
             <p class="q">¿Qué tan duro fue el entrenamiento de hoy?</p>
-            <p class="hint">1 = muy suave, como caminar · 10 = lo más duro que puedes.</p>
-            <div class="scale">
-              @for (n of srpeScale; track n) {
-                <button class="dot" [class.on]="sessionRpe() === n" (click)="sessionRpe.set(n)">{{ n }}</button>
-              }
-            </div>
-            <p class="hint center-text">{{ sessionRpe() ? srpeLabel(sessionRpe()!) : '' }}</p>
+            <p class="hint">Elige un número: 1 es muy suave, como caminar; 10 es lo más duro que puedes.</p>
+            <app-scale-picker
+              label="¿Qué tan duro fue el entrenamiento de hoy?"
+              low="Muy fácil"
+              high="Al límite"
+              [values]="srpeScale"
+              [value]="sessionRpe()"
+              (picked)="sessionRpe.set($event)"
+            ></app-scale-picker>
+            <p class="hint center-text effort">{{ sessionRpe() ? srpeLabel(sessionRpe()!) : '' }}</p>
 
-            <p class="q">¿Cómo llegaste hoy? (recuperación)</p>
-            <p class="hint">1 = muy cansado/a o adolorido/a · 5 = totalmente recuperado/a. Opcional.</p>
-            <div class="scale">
-              @for (n of scale5; track n) {
-                <button
-                  class="dot"
-                  [class.on]="readiness() === n"
-                  (click)="readiness.set(readiness() === n ? null : n)"
-                >
-                  {{ n }}
-                </button>
+            <details class="more">
+              <summary>Contar más (opcional)</summary>
+              <p class="q">¿Cómo llegaste hoy?</p>
+              <p class="hint">Recuperación: 1 = muy cansado/a o adolorido/a · 5 = totalmente recuperado/a.</p>
+              <app-scale-picker
+                label="¿Cómo llegaste hoy? (recuperación)"
+                low="Muy cansado/a"
+                high="Recuperado/a"
+                [clearable]="true"
+                [values]="scale5"
+                [value]="readiness()"
+                (picked)="readiness.set($event)"
+              ></app-scale-picker>
+              <p class="q">¿Qué tan fatigado/a quedaste?</p>
+              <app-scale-picker
+                label="¿Qué tan fatigado/a quedaste?"
+                low="Nada"
+                high="Agotado/a"
+                [clearable]="true"
+                [values]="scale5"
+                [value]="fatigue()"
+                (picked)="fatigue.set($event)"
+              ></app-scale-picker>
+              <p class="q">¿Sentiste dolor o molestia en alguna zona?</p>
+              <p class="hint">
+                Si no marcas nada, no se asume nada. Con molestias no se recomiendan aumentos de carga.
+              </p>
+              <div class="reasons">
+                @for (a of bodyAreas; track a.value) {
+                  <button
+                    class="reason"
+                    [class.on]="discomfort().includes(a.value)"
+                    (click)="toggleDiscomfort(a.value)"
+                  >
+                    {{ a.label }}
+                  </button>
+                }
+              </div>
+              @if (discomfort().length > 0) {
+                <app-discomfort-intensity
+                  [value]="discomfortScore()"
+                  (picked)="setDiscomfortScore($event)"
+                ></app-discomfort-intensity>
+                <ion-textarea
+                  label="¿Qué sentiste? (opcional)"
+                  labelPlacement="floating"
+                  fill="outline"
+                  [maxlength]="300"
+                  [autoGrow]="true"
+                  [value]="discomfortNote()"
+                  (ionInput)="discomfortNote.set($event.detail.value ?? '')"
+                ></ion-textarea>
               }
-            </div>
-            <p class="q">¿Qué tan fatigado/a quedaste?</p>
-            <p class="hint">1 = nada · 5 = agotado/a. Opcional.</p>
-            <div class="scale">
-              @for (n of scale5; track n) {
-                <button class="dot" [class.on]="fatigue() === n" (click)="fatigue.set(fatigue() === n ? null : n)">
-                  {{ n }}
-                </button>
-              }
-            </div>
-            <p class="q">¿Sentiste dolor o molestia en alguna zona?</p>
-            <p class="hint">Si no marcas nada, no se asume nada. Con molestias no se recomiendan aumentos de carga.</p>
-            <div class="reasons">
-              @for (a of bodyAreas; track a.value) {
-                <button class="reason" [class.on]="discomfort().includes(a.value)" (click)="toggleDiscomfort(a.value)">
-                  {{ a.label }}
-                </button>
-              }
-            </div>
-            @if (discomfort().length > 0) {
-              <app-discomfort-intensity
-                [value]="discomfortScore()"
-                (picked)="setDiscomfortScore($event)"
-              ></app-discomfort-intensity>
+
+              <p class="q">¿Te sirvió la guía de hoy?</p>
+              <p class="hint">Las indicaciones, el peso recomendado y el orden de los ejercicios.</p>
+              <div class="grid5">
+                @for (g of guideOptions; track g.value) {
+                  <button class="pick" [class.on]="guideRating() === g.value" (click)="guideRating.set(g.value)">
+                    <ion-icon class="pick-main" [name]="g.icon" aria-hidden="true"></ion-icon>
+                    <span class="pick-sub">{{ g.label }}</span>
+                  </button>
+                }
+              </div>
               <ion-textarea
-                label="¿Qué sentiste? (opcional)"
+                class="ion-margin-top"
+                label="¿Algo que mejorar? (opcional)"
                 labelPlacement="floating"
                 fill="outline"
                 [maxlength]="300"
                 [autoGrow]="true"
-                [value]="discomfortNote()"
-                (ionInput)="discomfortNote.set($event.detail.value ?? '')"
+                [value]="feedback()"
+                (ionInput)="feedback.set($event.detail.value ?? '')"
               ></ion-textarea>
-            }
-
-            <p class="q">¿Te sirvió la guía de hoy?</p>
-            <p class="hint">Las indicaciones, el peso recomendado y el orden de los ejercicios.</p>
-            <div class="grid5">
-              @for (g of guideOptions; track g.value) {
-                <button class="pick" [class.on]="guideRating() === g.value" (click)="guideRating.set(g.value)">
-                  <ion-icon class="pick-main" [name]="g.icon" aria-hidden="true"></ion-icon>
-                  <span class="pick-sub">{{ g.label }}</span>
-                </button>
-              }
-            </div>
-            <ion-textarea
-              class="ion-margin-top"
-              label="¿Algo que mejorar? (opcional)"
-              labelPlacement="floating"
-              fill="outline"
-              [maxlength]="300"
-              [autoGrow]="true"
-              [value]="feedback()"
-              (ionInput)="feedback.set($event.detail.value ?? '')"
-            ></ion-textarea>
-            <p class="todo">
-              <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Toca <strong>Guardar</strong>: así
-              mejoramos tu próxima rutina.
-            </p>
+            </details>
+            <p class="hint center-text save-hint">Toca <strong>Guardar</strong>: así mejoramos tu próxima rutina.</p>
           }
 
           <!-- 6. Resumen: cada número con su explicación -->
           @case ('done') {
-            <h1 class="center-text">¡Buen trabajo!</h1>
+            <h1 class="celebrate">¡Buen trabajo!</h1>
+            <p class="center-text motive">
+              Cada sesión suma. Descansa, come bien y vuelve fuerte para el próximo entrenamiento.
+            </p>
             @if (incomplete()) {
               <p class="done-note">Hiciste {{ exercisesDone() }} de {{ items().length }} ejercicios. ¡Igual suma!</p>
             }
-            <div class="stats">
-              <div>
-                <strong>{{ summary().minutes }} min</strong>
-                <span>de entrenamiento</span>
-              </div>
-              <div>
-                <strong>{{ summary().effectiveSets }}</strong>
-                <span>series efectivas</span>
-                <small>Hechas cerca de tu límite (te quedaban 3 o menos). Son las que más te hacen progresar.</small>
-              </div>
-              <div>
-                <strong>{{ summary().tonnage }} kg</strong>
-                <span>movidos</span>
-                <small
-                  >Peso × repeticiones de todo el día. Si sube con las semanas, progresas.
-                  @if (summary().nonMassSets > 0) {
-                    No incluye {{ summary().nonMassSets }} series registradas en niveles o placas: no tienen
-                    equivalencia en kilos.
-                  }
-                </small>
-              </div>
-              @if (sessionRpe(); as r) {
-                <div>
-                  <strong>{{ r }}/10</strong>
-                  <span>esfuerzo: {{ srpeLabel(r).toLowerCase() }}</span>
-                  <small>Cómo sentiste el día completo.</small>
-                </div>
-              }
-            </div>
-            @if (summary().times.length > 0) {
-              <p class="block-title">⏱ Tiempo por ejercicio</p>
-              <div class="times">
-                @for (t of summary().times; track t.exercise_id) {
-                  <div class="time-row">
-                    <div>
-                      <strong>{{ t.name }}</strong>
-                      <small>{{ t.sets }} series · trabajo {{ clock(t.workS) }} · descanso {{ clock(t.restS) }}</small>
-                    </div>
-                    <span class="time-total">{{ clock(t.totalS) }}</span>
-                  </div>
-                }
-              </div>
-            }
+            <app-done-stats
+              [minutes]="summary().minutes"
+              [effectiveSets]="summary().effectiveSets"
+              [tonnage]="summary().tonnage"
+              [nonMassSets]="summary().nonMassSets"
+              [effort]="sessionRpe()"
+              [effortText]="sessionRpe() ? srpeLabel(sessionRpe()!) : ''"
+              [times]="summary().times"
+            />
+            <ion-button expand="block" fill="outline" (click)="goProgress()">Ver mi progreso</ion-button>
             <p class="hint center-text">
               {{
                 saved() === 'pending'
@@ -627,6 +652,20 @@ const GUIDE_OPTIONS = [
       </div>
     }
 
+    <!-- Imagen ampliada: se cierra con el botón, tocando fuera o con Escape -->
+    @if (zoom() && frame(); as src) {
+      <div
+        class="zoomed"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Imagen ampliada"
+        (keydown.escape)="zoom.set(false)"
+      >
+        <img [src]="src" [alt]="current()?.name ?? ''" />
+        <button type="button" class="zoom-close" #zoomClose (click)="zoom.set(false)">Cerrar</button>
+      </div>
+    }
+
     <!-- Pausa: congela todos los cronómetros -->
     @if (paused()) {
       <div class="paused" role="dialog" aria-label="Entrenamiento en pausa">
@@ -644,6 +683,7 @@ const GUIDE_OPTIONS = [
 
     <!-- Cambiar ejercicio: alternativas seguras del mismo músculo -->
     <ion-modal
+      aria-label="Cambiar ejercicio"
       [isOpen]="swapOpen()"
       (didDismiss)="swapOpen.set(false)"
       [initialBreakpoint]="0.9"
@@ -717,103 +757,127 @@ const GUIDE_OPTIONS = [
     }
   `,
   styles: `
+    ion-toolbar {
+      --min-height: 56px;
+    }
+    ion-buttons[slot='start'],
+    ion-buttons[slot='end'] {
+      min-width: 104px;
+    }
+    ion-buttons[slot='start'] {
+      justify-content: flex-start;
+    }
+    @media (max-width: 260px) {
+      ion-buttons[slot='start'],
+      ion-buttons[slot='end'] {
+        min-width: 0;
+      }
+    }
+    ion-buttons[slot='end'] {
+      justify-content: flex-end;
+    }
+    ion-title {
+      padding-inline: 0;
+      text-align: center;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    /* "Ejercicio 1 de 6" queda solo para lectores de pantalla; a la vista va "1 / 6". */
+    .t-long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     .center {
       display: flex;
       justify-content: center;
-      padding: 48px 0;
-    }
-    .t-short {
-      display: none;
-    }
-    @media (max-width: 360px) {
-      .pause-label {
-        display: none;
-      }
-      /* El título completo sigue leyéndose (solo oculto a la vista); se muestra el abreviado. */
-      .t-long {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-      }
-      .t-short {
-        display: inline;
-      }
+      padding: var(--pz-space-7) 0;
     }
     .center-text {
       text-align: center;
     }
     .media {
-      margin: 0 0 12px;
-      background: #fff;
-      border-radius: 16px;
-      overflow: hidden;
-      aspect-ratio: 4 / 3;
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
-    }
-    .media.small {
-      aspect-ratio: 16 / 9;
+      width: 100%;
+      max-height: 35vh;
+      margin: var(--pz-space-3) 0;
+      padding: 0;
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      overflow: hidden;
     }
     .media img {
       width: 100%;
-      height: 100%;
+      max-height: 35vh;
       object-fit: contain;
     }
+    .zoom-hint {
+      position: absolute;
+      right: var(--pz-space-2);
+      bottom: var(--pz-space-2);
+      padding: 2px var(--pz-space-2);
+      border-radius: 4px;
+      background: var(--pz-board);
+      color: var(--pz-chalk);
+      font-size: var(--pz-text-xs);
+    }
     .no-img {
-      color: var(--ion-color-medium);
+      padding: var(--pz-space-5);
+      color: var(--pz-text-2);
     }
     .ex-name {
-      font-size: 1.4rem;
-      margin: 4px 0 8px;
-    }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-    .chip {
-      background: var(--ion-color-light);
-      color: var(--ion-color-dark);
-      border: 0;
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 0.9rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .info {
-      font-size: 0.85rem;
-      background: var(--ion-color-light);
-      padding: 10px 12px;
-      border-radius: 12px;
+      font-size: var(--pz-display-2);
+      line-height: 1.05;
+      margin: var(--pz-space-2) 0 var(--pz-space-3);
     }
     .cues {
       padding-left: 18px;
-      margin: 8px 0 16px;
+      margin: var(--pz-space-2) 0 var(--pz-space-4);
     }
     .cues li {
-      margin: 4px 0;
+      margin: var(--pz-space-1) 0;
     }
     .why {
-      margin: 8px 0;
-      font-size: 0.9rem;
+      margin: var(--pz-space-2) 0;
+      font-size: var(--pz-text-sm);
     }
-    .why summary {
-      color: var(--ion-color-primary);
-      min-height: 44px;
+    .why summary,
+    .more summary {
+      color: var(--pz-accent-text);
+      min-height: var(--pz-target);
       display: flex;
       align-items: center;
       cursor: pointer;
+      font-weight: 700;
+    }
+    .more {
+      margin: var(--pz-space-5) 0 var(--pz-space-2);
+      padding: 0 var(--pz-space-4);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+    }
+    .more summary {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .more[open] {
+      padding-bottom: var(--pz-space-4);
     }
     .why p {
-      margin: 0 0 8px;
+      margin: 0 0 var(--pz-space-2);
     }
     .ref {
       font-style: italic;
@@ -822,53 +886,30 @@ const GUIDE_OPTIONS = [
       background: transparent;
       border: 0;
       padding: 0;
-      min-height: 44px;
-      color: var(--ion-color-primary);
+      min-height: var(--pz-target);
+      color: var(--pz-accent-text);
       text-align: left;
+      text-decoration: underline;
     }
     .alt-why {
       display: block;
-      opacity: 0.85;
     }
     .load {
-      border-top: 1px solid var(--ion-color-light);
-      padding-top: 12px;
-    }
-    .mini {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .mini img {
-      width: 64px;
-      height: 48px;
-      object-fit: contain;
-      background: #fff;
-      border-radius: 8px;
-    }
-    .big {
-      text-align: center;
-      font-size: 1.5rem;
-      margin: 20px 0 6px;
-    }
-    .timer {
-      text-align: center;
-      font-size: 4rem;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      margin: 16px 0;
+      border-top: 1px solid var(--pz-line);
+      padding-top: var(--pz-space-3);
+      margin-top: var(--pz-space-3);
     }
     .grid5 {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
-      margin: 16px 0;
+      gap: var(--pz-space-2);
+      margin: var(--pz-space-4) 0;
     }
     .pick {
-      border: 2px solid var(--ion-color-light-shade);
-      background: var(--ion-background-color, #fff);
-      color: inherit;
-      border-radius: 14px;
+      border: 2px solid var(--pz-line-strong);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      border-radius: var(--pz-radius-control);
       min-height: 72px;
       display: flex;
       flex-direction: column;
@@ -876,102 +917,137 @@ const GUIDE_OPTIONS = [
       justify-content: center;
       gap: 2px;
     }
-    .pick.on,
-    .dot.on {
-      border-color: var(--ion-color-primary);
-      background: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+    .pick.on {
+      border-color: var(--pz-accent);
+      background: var(--pz-accent);
+      color: var(--pz-on-accent);
     }
     .pick-main {
       font-size: 1.5rem;
-      font-weight: 700;
     }
     .pick-sub {
-      font-size: 0.7rem;
+      font-size: var(--pz-text-xs);
     }
     .q {
-      font-weight: 600;
-      margin: 24px 0 8px;
-    }
-    .scale {
-      display: grid;
-      grid-template-columns: repeat(10, 1fr);
-      gap: 4px;
-    }
-    .dot {
-      border: 2px solid var(--ion-color-light-shade);
-      background: transparent;
-      color: inherit;
-      border-radius: 10px;
-      min-height: 44px;
       font-weight: 700;
+      margin: var(--pz-space-5) 0 var(--pz-space-1);
     }
-    .stats {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin: 20px 0;
+    .effort {
+      margin: var(--pz-space-2) 0 0;
+      min-height: 1.5em;
+      font-weight: 700;
+      color: var(--pz-text);
     }
-    .stats div {
-      background: var(--ion-color-light);
-      border-radius: 14px;
-      padding: 14px;
+    .celebrate {
+      font-size: var(--pz-display-3);
       text-align: center;
+      margin: var(--pz-space-4) 0 var(--pz-space-2);
+    }
+    .motive {
+      margin: 0 0 var(--pz-space-3);
+    }
+    .big-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--pz-space-2);
+      margin: var(--pz-space-3) 0 var(--pz-space-4);
+    }
+    .big-stats div {
       display: flex;
       flex-direction: column;
+      align-items: center;
+      padding: var(--pz-space-3) var(--pz-space-2);
+      border: 2px solid var(--pz-text);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
     }
-    .stats strong {
-      font-size: 1.6rem;
+    .big-stats strong {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
+      line-height: 1;
+    }
+    .big-stats span {
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
+      text-align: center;
     }
     .goal {
-      background: color-mix(in srgb, var(--ion-color-primary) 12%, transparent);
-      border: 2px solid var(--ion-color-primary);
-      border-radius: 16px;
-      padding: 12px 16px;
-      margin: 12px 0 16px;
+      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
+      border: 2px solid var(--pz-accent);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      margin: var(--pz-space-3) 0;
     }
     .goal-title {
+      font-family: var(--pz-font-display);
       font-weight: 700;
-      font-size: 1.05rem;
-      margin: 0 0 6px;
+      font-size: var(--pz-text-lg);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin: 0 0 var(--pz-space-2);
     }
     .goal-line {
-      font-size: 1.05rem;
-      margin: 4px 0;
+      font-size: var(--pz-text-md);
+      margin: var(--pz-space-1) 0;
       line-height: 1.35;
-    }
-    .goal-line.strong {
-      font-size: 1.2rem;
-      font-weight: 700;
     }
     .block-title {
       font-weight: 700;
-      margin: 16px 0 4px;
+      margin: var(--pz-space-4) 0 var(--pz-space-1);
     }
     .todo {
-      margin: 20px 0 8px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
+      margin: var(--pz-space-5) 0 var(--pz-space-2);
+      padding: var(--pz-space-3);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
       text-align: center;
     }
-    .stats small {
-      display: block;
-      margin-top: 6px;
-      font-size: 0.75rem;
-      color: var(--ion-color-medium);
-      line-height: 1.3;
-    }
     .swap-btn {
-      margin: -4px 0 4px -8px;
-      font-size: 0.85rem;
+      margin: 0 0 var(--pz-space-1) calc(var(--pz-space-2) * -1);
+    }
+    .save-hint {
+      margin-top: var(--pz-space-3);
+    }
+    .zoomed {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--pz-space-4);
+      padding: var(--pz-space-4);
+      background: var(--pz-board);
+    }
+    .zoomed img {
+      width: 100%;
+      max-width: 640px;
+      max-height: 70vh;
+      object-fit: contain;
+      background: var(--pz-surface);
+      border-radius: var(--pz-radius-card);
+    }
+    .zoom-close {
+      min-height: 56px;
+      min-width: 160px;
+      border: 2px solid var(--pz-chalk);
+      border-radius: var(--pz-radius-control);
+      background: transparent;
+      color: var(--pz-chalk);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
     }
     .cd-media {
       width: min(80vw, 360px);
       aspect-ratio: 4 / 3;
-      margin: 0 0 8px;
-      background: #fff;
-      border-radius: 16px;
+      margin: 0 0 var(--pz-space-2);
+      background: var(--pz-surface);
+      border-radius: var(--pz-radius-card);
       overflow: hidden;
     }
     .cd-media img {
@@ -980,9 +1056,10 @@ const GUIDE_OPTIONS = [
       object-fit: contain;
     }
     .cd-name {
-      font-size: 1.2rem;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
       font-weight: 700;
-      margin: 0 0 8px;
+      margin: 0 0 var(--pz-space-2);
       text-align: center;
     }
     .paused {
@@ -993,76 +1070,84 @@ const GUIDE_OPTIONS = [
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 24px;
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-5);
       text-align: center;
-      background: var(--ion-color-dark);
-      color: var(--ion-color-dark-contrast);
+      background: var(--pz-board);
+      color: var(--pz-chalk);
+    }
+    .paused h2,
+    .paused p {
+      color: var(--pz-chalk);
     }
     .paused-icon {
       font-size: 4rem;
       margin: 0;
     }
     .paused-time {
-      font-size: 2.5rem;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
       font-weight: 700;
       font-variant-numeric: tabular-nums;
     }
     .sheet-title {
-      margin-top: 8px;
+      margin-top: var(--pz-space-2);
     }
     .reasons {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 8px;
+      gap: var(--pz-space-2);
+      margin-bottom: var(--pz-space-2);
     }
     .reason {
-      border: 2px solid var(--ion-color-light-shade);
-      background: transparent;
-      color: inherit;
+      border: 2px solid var(--pz-line-strong);
+      background: var(--pz-surface);
+      color: var(--pz-text);
       border-radius: 999px;
-      padding: 8px 14px;
-      min-height: 44px;
+      padding: var(--pz-space-2) var(--pz-space-4);
+      min-height: var(--pz-target);
     }
     .reason.on {
-      border-color: var(--ion-color-primary);
-      background: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+      border-color: var(--pz-accent);
+      background: var(--pz-accent);
+      color: var(--pz-on-accent);
     }
     .alt {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: var(--pz-space-3);
       width: 100%;
       min-height: 72px;
-      margin: 8px 0;
-      padding: 8px;
-      border: 2px solid var(--ion-color-light-shade);
-      border-radius: 14px;
-      background: transparent;
-      color: inherit;
+      margin: var(--pz-space-2) 0;
+      padding: var(--pz-space-2);
+      border: 2px solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      color: var(--pz-text);
       text-align: left;
     }
     .alt img {
       width: 72px;
       height: 54px;
       object-fit: contain;
-      background: #fff;
+      background: var(--pz-surface);
       border-radius: 8px;
     }
     .alt small {
       display: block;
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-xs);
     }
     .clock-bar {
       display: flex;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 12px;
-      margin-bottom: 8px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-2) var(--pz-space-3);
+      margin-bottom: var(--pz-space-2);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      font-size: var(--pz-text-sm);
       font-variant-numeric: tabular-nums;
     }
     .countdown {
@@ -1073,12 +1158,13 @@ const GUIDE_OPTIONS = [
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+      background: var(--pz-accent);
+      color: var(--pz-on-accent);
     }
     .cd-num {
+      font-family: var(--pz-font-display);
       font-size: 9rem;
-      font-weight: 800;
+      font-weight: 700;
       line-height: 1;
       animation: pop 1s ease-out;
     }
@@ -1086,8 +1172,11 @@ const GUIDE_OPTIONS = [
       font-size: 4.5rem;
     }
     .cd-sub {
-      font-size: 1.4rem;
-      margin-bottom: 12px;
+      font-size: var(--pz-text-lg);
+      margin-bottom: var(--pz-space-3);
+    }
+    .countdown .cd-name {
+      color: var(--pz-on-accent);
     }
     @keyframes pop {
       from {
@@ -1104,32 +1193,9 @@ const GUIDE_OPTIONS = [
         animation: none;
       }
     }
-    .times {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .time-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
-    }
-    .time-row small {
-      display: block;
-      color: var(--ion-color-medium);
-    }
-    .time-total {
-      font-size: 1.2rem;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-    }
     .done-note {
       text-align: center;
-      font-weight: 600;
+      font-weight: 700;
     }
   `,
 })
@@ -1179,6 +1245,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly ratings = signal<Record<string, number>>({});
   /** Cambio de ejercicio. */
   readonly swapOpen = signal(false);
+  /** Imagen del ejercicio ampliada. */
+  readonly zoom = signal(false);
+  private readonly zoomClose = viewChild<ElementRef<HTMLElement>>('zoomClose');
+  /** Duración total del descanso en curso (el anillo se vacía respecto a ella). */
+  readonly restTotal = signal(0);
   readonly swapReason = signal<SwapReason>('no_me_gusta');
   readonly alternatives = signal<Alternative[]>([]);
   readonly alternativesLoading = signal(false);
@@ -1281,6 +1352,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
       remove,
       swapHorizontal,
     });
+    // La imagen ampliada recibe el foco para poder cerrarla con teclado.
+    effect(() => {
+      if (this.zoom()) setTimeout(() => this.zoomClose()?.nativeElement.focus());
+    });
     // Guarda el avance en cada cambio para poder retomarlo si se cierra la app.
     effect(() => {
       const phase = this.phase();
@@ -1352,17 +1427,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return total ? `Ejercicio ${Math.min(this.index() + 1, total)} de ${total}` : 'Entrenamiento';
   });
 
-  /** Título abreviado para pantallas muy angostas ("1 de 2"); el completo sigue disponible para lectores. */
+  /** Título visible en la cabecera ("1 / 6"); el completo ("Ejercicio 1 de 6") queda para lectores de pantalla. */
   readonly shortTitle = computed(() => {
     const total = this.items().length;
     if (this.phase() === 'finish' || this.phase() === 'done') return 'Resumen';
-    return total ? `${Math.min(this.index() + 1, total)} de ${total}` : 'Entrenamiento';
-  });
-
-  readonly progressValue = computed(() => {
-    const total = this.items().length || 1;
-    if (this.phase() === 'finish' || this.phase() === 'done') return 1;
-    return this.index() / total;
+    return total ? `${Math.min(this.index() + 1, total)} / ${total}` : 'Entrenamiento';
   });
 
   /** Serie estructurada actual según el plan del motor (null sin plan o fuera de él: serie extra). */
@@ -1376,15 +1445,15 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const total = specs.filter((x) => x.kind === spec.kind).length;
     switch (spec.kind) {
       case 'aproximacion':
-        return { spec, title: `Aproximación ${nth} de ${total}`, short: `Aproximación ${nth}` };
+        return { spec, title: `Calentamiento ${nth} de ${total}`, short: `Calentamiento ${nth}` };
       case 'top':
-        return { spec, title: 'Serie top', short: 'Serie top' };
+        return { spec, title: 'Serie principal', short: 'Serie principal' };
       case 'backoff': {
-        const t = total > 1 ? `Back-off ${nth} de ${total}` : 'Back-off';
+        const t = total > 1 ? `Serie más liviana ${nth} de ${total}` : 'Serie más liviana';
         return { spec, title: t, short: t };
       }
       case 'drop':
-        return { spec, title: 'Drop set', short: 'Drop set' };
+        return { spec, title: 'Bajada de peso', short: 'Bajada de peso' };
       default:
         return { spec, title: `Serie ${nth} de ${total}`, short: `Serie ${nth}` };
     }
@@ -1401,6 +1470,34 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly setTitle = computed(() => {
     const c = this.current();
     return this.step()?.title ?? `Serie ${this.setNumber()} de ${c?.totalSets ?? ''}`;
+  });
+
+  /**
+   * "8 × 40 kg": la serie equivalente de la sesión anterior (mismo tipo de serie y misma posición dentro de ese tipo:
+   * calentamiento con calentamiento, principal con principal). Sin equivalente no se muestra nada.
+   * Sin plan del motor (serie extra) se usa la última serie de trabajo.
+   */
+  readonly lastTime = computed<string | null>(() => {
+    const c = this.current();
+    if (!c || c.timed) return null;
+    const sessions = this.history().get(c.item.exercise_id) ?? [];
+    const last = sessions[sessions.length - 1];
+    if (!last) return null;
+    const valid = last.sets.filter((x) => typeof x.reps === 'number' && x.reps > 0);
+    const st = this.step();
+    let set: (typeof valid)[number] | undefined;
+    if (st) {
+      const kindOf = (x: (typeof valid)[number]) => x.kind ?? 'efectiva';
+      const nth = c.plan!.set_plan.slice(0, this.setNumber() - 1).filter((x) => x.kind === st.spec.kind).length;
+      set = valid.filter((x) => kindOf(x) === st.spec.kind)[nth];
+    } else {
+      const work = valid.filter((x) => x.kind !== 'aproximacion');
+      set = work[work.length - 1];
+    }
+    if (!set) return null;
+    return set.load === null
+      ? `${set.reps} repeticiones`
+      : `${set.reps} × ${formatLoad(set.load, last.unit, c.advice.settings.unitLabel)}`;
   });
 
   readonly nextItem = computed(() => {
@@ -1479,7 +1576,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
           disabled: this.saving(),
         };
       case 'done':
-        return { label: 'Volver al inicio', run: () => void this.router.navigateByUrl('/home', { replaceUrl: true }) };
+        return { label: 'Volver a Hoy', run: () => void this.router.navigateByUrl('/home', { replaceUrl: true }) };
       default:
         return null;
     }
@@ -1724,8 +1821,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
             label: formatLoad(next, settings.unit, settings.unitLabel),
             text:
               rir > hi
-                ? `Te sobraron ${rir >= 4 ? '4 o más' : rir}: si quieres, haz la siguiente serie más exigente (RPE ${rpeFromRir(rir)}).`
-                : `Fue muy pesado (te quedaban ${rir}): si quieres, haz la siguiente serie más liviana (RPE ${rpeFromRir(rir)}).`,
+                ? `Te sobraron ${rir >= 4 ? '4 o más' : rir}: si quieres, haz la siguiente serie más exigente.`
+                : `Fue muy pesado (te quedaban ${rir}): si quieres, haz la siguiente serie más liviana.`,
           },
     );
     const prevSpec = this.step()?.spec;
@@ -1894,7 +1991,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
   }
 
   addRest(seconds: number) {
-    this.timerEndsAt.update((t) => (t ?? Date.now()) + seconds * 1000);
+    const now = Date.now();
+    // Restar nunca deja el final en el pasado: como mucho el descanso termina ahora.
+    this.timerEndsAt.update((t) => Math.max(now, (t ?? now) + seconds * 1000));
+    this.restTotal.update((total) => Math.max(1, total + seconds));
   }
 
   endRest() {
@@ -2085,6 +2185,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
     }
   }
 
+  goProgress() {
+    void this.router.navigateByUrl('/progreso', { replaceUrl: true });
+  }
+
   async exit() {
     if (this.phase() === 'done' || this.phase() === 'error') {
       await this.router.navigateByUrl('/rutina', { replaceUrl: true });
@@ -2196,7 +2300,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return [
       `Haz ${item.sets} series de ${this.repsWords(item)} repeticiones.`,
       ...(rest ? [rest] : []),
-      `Para cada serie cuando sientas que te quedan ${lo} o ${hi} repeticiones más (RIR ${lo}-${hi}).`,
+      lo === hi
+        ? `Termina cada serie cuando te queden ${lo} repeticiones más.`
+        : `Termina cada serie cuando te queden ${lo} o ${hi} repeticiones más.`,
     ];
   }
 
@@ -2289,6 +2395,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       return;
     }
     this.restStartedAt = Date.now();
+    this.restTotal.set(seconds);
     this.startTimer(seconds);
     this.phase.set('rest');
   }

@@ -2,6 +2,7 @@ import type { Exercise } from '../models';
 import type { AthleteProfile } from '../routine/athlete-profile';
 import type { StoredRoutine } from '../routine.service';
 import { MUSCLE_LABEL_ES, TRACKED_MUSCLES, weeklyRange } from './programming';
+import { plural } from '../format-number';
 
 export interface VolumeRow {
   muscle: string;
@@ -62,7 +63,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
   const freqOk = rows.length > 0 && rows.every((r) => r.frequency >= 2);
 
   out.push({
-    title: 'Volumen semanal',
+    title: 'Series por semana',
     text: `${pg.weeklySets[0]}–${pg.weeklySets[1]} series por semana por músculo. Menos casi no avanza; más no se recupera.`,
     refs: ['schoenfeld2017-volume', 'israetel-sph'],
   });
@@ -95,7 +96,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
     refs: ['wolf2023-rom', 'nippard-programs'],
   });
   out.push({
-    title: `Descarga cada ${pg.mesocycleWeeks} semanas`,
+    title: `Semana más suave (descarga) cada ${pg.mesocycleWeeks} ${plural(pg.mesocycleWeeks, 'semana', 'semanas')}`,
     text: 'Subes el esfuerzo y luego una semana más suave para recuperarte.',
     refs: ['israetel-sph', 'bell2022-deload', 'helms-pyramids'],
   });
@@ -116,14 +117,14 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
   if (p.strength || Object.keys(p.marks).length > 0) {
     out.push({
       title: 'Tus marcas de fuerza',
-      text: 'Tu RM se estima con pocas repeticiones (fiable hasta ~10) y define tus cargas de partida.',
+      text: 'Tu máximo se estima con pocas repeticiones (fiable hasta ~10) y define tus cargas de partida.',
       refs: ['lesuer1997-1rm', 'brzycki1993-1rm', 'rippetoe-standards'],
     });
   }
   if (Object.keys(p.frequency.target).length > 0) {
     out.push({
       title: 'Frecuencia a tu medida',
-      text: 'Respetamos las veces por semana que pediste. Con el mismo volumen, 2 veces basta.',
+      text: 'Respetamos las veces por semana que pediste. Con la misma cantidad de series, 2 veces basta.',
       refs: ['schoenfeld2016-frequency', 'schoenfeld2019-frequency'],
     });
   }

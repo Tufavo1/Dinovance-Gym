@@ -17,7 +17,7 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
     <div class="head">
       <span class="label">{{ label() }}</span>
       <button type="button" class="config" (click)="configure.emit()">
-        <ion-icon name="settings-outline" aria-hidden="true"></ion-icon> Unidad y saltos
+        <ion-icon name="settings-outline" aria-hidden="true"></ion-icon> Ajustar kg / lb
       </button>
     </div>
     <div class="row">
@@ -57,69 +57,105 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 6px;
+      gap: var(--pz-space-2);
+      margin-bottom: var(--pz-space-1);
     }
     .label {
-      font-weight: 600;
+      font-weight: 700;
     }
     .config {
       background: transparent;
       border: 0;
-      color: var(--ion-color-primary);
-      font-size: 0.85rem;
-      min-height: 44px;
+      color: var(--pz-accent-text);
+      font-size: var(--pz-text-sm);
+      min-height: var(--pz-target);
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-    }
-    .row ion-button {
-      min-height: 48px;
-      min-width: 48px;
+      gap: var(--pz-space-1);
     }
     .row {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: var(--pz-space-3);
+    }
+    .row ion-button {
+      width: 64px;
+      height: 64px;
+      margin: 0;
+      --padding-start: 0;
+      --padding-end: 0;
+    }
+    .row ion-button::part(native) {
+      min-height: 64px;
+    }
+    .row ion-icon {
+      font-size: 2rem;
+    }
+    @media (max-width: 260px) {
+      .row {
+        gap: var(--pz-space-1);
+      }
+      .row ion-button {
+        width: var(--pz-target);
+        height: var(--pz-target);
+      }
+      .row ion-button::part(native) {
+        min-height: var(--pz-target);
+      }
+      .field {
+        min-width: 0;
+        padding-inline: var(--pz-space-1);
+      }
+      input {
+        width: 100%;
+        flex: 1 1 0;
+      }
     }
     .field {
       display: flex;
       justify-content: center;
-      gap: 6px;
-      min-width: 150px;
-      min-height: 48px;
+      gap: var(--pz-space-2);
+      flex: 1;
+      max-width: 220px;
+      min-height: 64px;
       box-sizing: border-box;
       align-items: center;
-      padding: 6px 10px;
-      border: 2px solid var(--ion-color-medium);
-      border-radius: 12px;
-      background: var(--ion-background-color, #fff);
+      padding: var(--pz-space-1) var(--pz-space-3);
+      border: 2px solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
     }
     .field:focus-within {
-      border-color: var(--ion-color-primary);
+      border-color: var(--pz-accent);
+      outline: 3px solid var(--pz-accent-text);
+      outline-offset: 2px;
     }
     input {
-      min-height: 44px;
+      min-height: var(--pz-target);
       box-sizing: border-box;
       width: 5ch;
+      min-width: 0;
       border: 0;
       outline: 0;
       background: transparent;
-      color: inherit;
-      font-size: 1.9rem;
+      color: var(--pz-text);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
       font-weight: 700;
+      line-height: 1;
       text-align: center;
+      font-variant-numeric: tabular-nums;
     }
     .unit {
-      font-size: 0.95rem;
-      color: var(--ion-color-medium-shade);
+      font-size: var(--pz-text-md);
+      color: var(--pz-text-2);
     }
     .warn {
-      margin: 6px 0 0;
-      font-size: 0.85rem;
+      margin: var(--pz-space-2) 0 0;
+      font-size: var(--pz-text-sm);
       text-align: center;
-      color: var(--ion-color-warning-shade);
+      color: var(--pz-warn);
     }
   `,
 })

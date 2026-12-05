@@ -1,12 +1,9 @@
 <ion-header>
   <ion-toolbar>
-    <img slot="start" class="mark" src="assets/icon/icon-192.png" alt="" width="30" height="30" />
+    <img slot="start" class="mark" src="assets/icon/icon-mark.png" alt="" width="30" height="30" />
     <ion-title>Dinovance</ion-title>
     <ion-buttons slot="end">
       <app-header-actions></app-header-actions>
-      <ion-button aria-label="Cerrar sesión" (click)="logout()">
-        <ion-icon slot="icon-only" name="log-out-outline"></ion-icon>
-      </ion-button>
     </ion-buttons>
   </ion-toolbar>
 </ion-header>
@@ -16,33 +13,40 @@
     <p class="hint">{{ greeting() }}</p>
     <h1>{{ firstName() || 'Atleta' }}</h1>
     @if (week(); as w) {
-      <div class="week-head">
-        <span>Esta semana</span>
-        <strong>{{ w.done }} de {{ w.goal }}</strong>
+      <!-- La tira se lee como una sola frase; sus partes son decorativas. -->
+      <div class="week" role="img" [attr.aria-label]="w.label">
+        <ol class="days">
+          @for (d of w.days; track $index) {
+            <li class="day" [class.today]="d.today" [class.done]="d.done">
+              <span class="letter">{{ d.letter }}</span>
+              <span class="mark-slot">
+                @if (d.done) {
+                  <ion-icon name="checkmark" aria-hidden="true"></ion-icon>
+                } @else if (d.today) {
+                  <span class="dot"></span>
+                }
+              </span>
+            </li>
+          }
+        </ol>
+        <p class="count">
+          <strong>{{ w.done }} de {{ w.goal }}</strong> esta semana
+          <span class="ticks">
+            @for (m of w.marks; track $index) {
+              @if (m) {
+                <ion-icon class="tick" name="checkmark" aria-hidden="true"></ion-icon>
+              } @else {
+                <span class="dot"></span>
+              }
+            }
+          </span>
+        </p>
       </div>
-      <ion-progress-bar [value]="w.done / w.goal" color="secondary"></ion-progress-bar>
-      <p class="hint">{{ w.message }}</p>
+      <p class="hint msg">{{ w.message }}</p>
     }
   </div>
   <div class="page sheet">
-    <!-- Una sola acción principal: lo que toca hoy (Hick + Fitts) -->
-    <ion-card class="cta">
-      <ion-card-header>
-        <ion-card-subtitle>Hoy te toca</ion-card-subtitle>
-        <ion-card-title>{{ todayTitle() }}</ion-card-title>
-      </ion-card-header>
-      <ion-card-content>
-        <p>{{ todayDetail() }}</p>
-        @if (today(); as t) {
-          <ion-button expand="block" size="large" [routerLink]="['/entrenar', t.id]">Empezar</ion-button>
-          <ion-button expand="block" fill="clear" routerLink="/rutina">Ver la rutina completa</ion-button>
-        } @else {
-          <ion-button expand="block" size="large" color="light" routerLink="/rutina">Generar mi rutina</ion-button>
-        }
-      </ion-card-content>
-    </ion-card>
-
-    <!-- Estado de envío: discreto, debajo de la acción principal -->
+    <!-- Avisos de envío: arriba, con icono, texto llano y la acción que corresponde -->
     <div role="status">
       @if (pendingText(); as p) {
         <div class="notice">
@@ -67,36 +71,69 @@
       </div>
     }
 
-    @if (summary(); as s) {
-      <ion-card>
+    @if (today(); as t) {
+      <!-- Una sola acción principal: lo que toca hoy (Hick + Fitts) -->
+      <ion-card class="cta">
         <ion-card-header>
-          <ion-card-subtitle>Tu plan</ion-card-subtitle>
-          <ion-card-title>{{ s.goal }}</ion-card-title>
+          <span class="pz-ribbon">Hoy</span>
+          <ion-card-title role="heading" aria-level="2">{{ t.title }}</ion-card-title>
+          <p class="detail">Día {{ t.day_index }} · {{ todayDetail() }}</p>
         </ion-card-header>
         <ion-card-content>
-          <ion-list lines="none">
-            <ion-item>
-              <ion-label>
-                <p>Tipo</p>
-                <h3>{{ s.styles }}</h3>
-              </ion-label>
-            </ion-item>
-            <ion-item>
-              <ion-label>
-                <p>Frecuencia</p>
-                <h3>{{ s.days }} días por semana · {{ s.minutes }} min</h3>
-              </ion-label>
-            </ion-item>
-            <ion-item>
-              <ion-label>
-                <p>Lugar</p>
-                <h3>{{ s.places }}</h3>
-              </ion-label>
-            </ion-item>
-          </ion-list>
-          <ion-button expand="block" fill="outline" routerLink="/perfil">Editar mis respuestas</ion-button>
+          <ion-button expand="block" size="large" [routerLink]="['/entrenar', t.id]">Empezar</ion-button>
+          @if (t.preview.length > 0) {
+            <ul class="preview">
+              @for (e of t.preview; track e.id) {
+                <li>
+                  <span class="name">{{ e.name }}</span>
+                  <span class="sets">{{ e.sets }}</span>
+                </li>
+              }
+            </ul>
+            @if (t.more > 0) {
+              <p class="more">y {{ t.more }} más</p>
+            }
+          }
+          <ion-button class="full" expand="block" fill="clear" routerLink="/rutina">Ver la rutina completa</ion-button>
         </ion-card-content>
       </ion-card>
+    } @else {
+      <ion-card class="cta empty">
+        <ion-card-content>
+          @if (loading()) {
+            <p class="loading">Cargando…</p>
+          } @else {
+            <svg class="art" viewBox="0 0 160 100" aria-hidden="true" focusable="false">
+              <rect x="10" y="8" width="140" height="74" rx="6" class="board" />
+              <rect x="10" y="76" width="140" height="6" class="ledge" />
+              <path d="M30 30h44M30 44h30M30 58h38" class="chalk" />
+              <rect x="88" y="34" width="8" height="26" rx="2" class="plate" />
+              <rect x="96" y="44" width="30" height="6" class="bar" />
+              <rect x="126" y="34" width="8" height="26" rx="2" class="plate" />
+            </svg>
+            <h2 class="empty-title">Todavía no tienes rutina</h2>
+            <p class="detail">La armamos en segundos con tus respuestas.</p>
+            <ion-button expand="block" size="large" routerLink="/rutina">Crear mi rutina</ion-button>
+          }
+        </ion-card-content>
+      </ion-card>
+    }
+
+    @if (summary(); as s) {
+      <p class="plan">
+        @if (s.goal) {
+          <span
+            >Objetivo: <strong>{{ s.goal }}</strong></span
+          >
+        }
+        @if (s.goal && s.days) {
+          <span aria-hidden="true"> · </span>
+        }
+        @if (s.days) {
+          <span>{{ s.days }}</span>
+        }
+      </p>
+      <ion-button expand="block" fill="outline" routerLink="/perfil">Editar mis respuestas</ion-button>
     }
   </div>
 </ion-content>

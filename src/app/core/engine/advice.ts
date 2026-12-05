@@ -144,7 +144,7 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
         start !== null
           ? `Aún no hay registros tuyos de este ejercicio. Parte de la carga inicial que configuraste (${formatLoad(start, settings.unit, settings.unitLabel)}).`
           : 'Aún no hay registros tuyos de este ejercicio, así que no hay base para recomendar una carga.',
-      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin}-${target.rirMax} en reserva y regístrala: con eso se calculará la siguiente.`,
+      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin} o ${target.rirMax} repeticiones en reserva y regístrala: con eso se calculará la siguiente.`,
       flags: [],
       evidence: { rule: 'sin_registros', target, sessions: [] },
     };
@@ -200,7 +200,7 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
       ? `Con ${show(suggested)} parte desde ${target.repsMin} repeticiones y vuelve a subir hasta ${target.repsMax}.`
       : action === 'bajar'
         ? `Con ${show(suggested)} busca ${target.sets} × ${target.repsMin}-${target.repsMax} con buena técnica.`
-        : `Mantén ${show(current)}: ${target.sets} × ${target.repsMin}-${target.repsMax} con RIR ${target.rirMin}-${target.rirMax}; suma repeticiones antes de subir.`;
+        : `Mantén ${show(current)}: ${target.sets} × ${target.repsMin}-${target.repsMax} cuando te queden ${target.rirMin} o ${target.rirMax} repeticiones en reserva; suma repeticiones antes de subir.`;
 
   return {
     action,

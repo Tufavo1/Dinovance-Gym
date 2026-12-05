@@ -316,7 +316,7 @@ describe('planSessionExercise', () => {
       const p = plan([]);
       expect(p.load_explanation).toBeNull();
       expect(p.explanation).toEqual([
-        'Primera sesión de este ejercicio: calibración de la carga con un RIR conservador.',
+        'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.',
       ]);
       expect(p.load).toBeNull();
     });
@@ -324,7 +324,7 @@ describe('planSessionExercise', () => {
       const p = plan([lg([9, 9, 9])]);
       expect(p.explanation).toEqual([...new Set(p.decisions.map((d) => d.justification))]);
       expect(p.explanation).not.toContain(
-        'Primera sesión de este ejercicio: calibración de la carga con un RIR conservador.',
+        'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.',
       );
     });
   });

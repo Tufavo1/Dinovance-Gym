@@ -156,7 +156,7 @@ describe('M4 descarga reactiva', () => {
     expect(p.volume_delta_sets).toBe(-1);
     expect(p.rir_offset).toBe(0);
     expect(p.evidence).toContain('R-01');
-    expect(p.justification).toMatch(/descarga/i);
+    expect(p.justification).toMatch(/semana más suave/i);
     expect(p.justification).toMatch(/fatiga/i);
   });
 

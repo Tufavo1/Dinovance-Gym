@@ -82,7 +82,10 @@ import { ProfileService } from '../core/profile.service';
     <ion-footer>
       <ion-toolbar>
         <div class="actions">
-          <p class="count">{{ sel().length }} de {{ total() }} implementos · {{ unlocked() }} ejercicios disponibles</p>
+          <p class="count">
+            {{ sel().length }} de {{ total() }} implementos · {{ unlocked() }}
+            {{ unlocked() === 1 ? 'ejercicio disponible' : 'ejercicios disponibles' }}
+          </p>
           <ion-button color="primary" expand="block" size="large" [disabled]="saving()" (click)="confirm()">
             @if (saving()) {
               <ion-spinner name="dots"></ion-spinner>
@@ -111,7 +114,7 @@ import { ProfileService } from '../core/profile.service';
     }
     .grp {
       margin: 16px 0 4px;
-      font-size: 0.75rem;
+      font-size: var(--pz-text-xs);
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
@@ -119,7 +122,7 @@ import { ProfileService } from '../core/profile.service';
     }
     .n {
       color: var(--ion-color-medium);
-      font-size: 0.8rem;
+      font-size: var(--pz-text-xs);
     }
     .actions {
       padding: 8px 16px;
@@ -207,6 +210,7 @@ export async function askGear(modal: ModalController, place: string): Promise<bo
     component: GearModalComponent,
     componentProps: { place },
     backdropDismiss: false,
+    htmlAttributes: { 'aria-label': 'Tu equipo' },
   });
   await m.present();
   return (await m.onDidDismiss()).role === 'confirm';

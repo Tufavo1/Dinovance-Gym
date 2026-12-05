@@ -896,7 +896,7 @@ describe('Caracterización · salud · embarazo y posparto', () => {
         if (e.rir_min !== null && e.rir_min !== undefined) expect(e.rir_min).toBeGreaterThanOrEqual(2);
       }
       expect(r.notes).not.toContain('Pocas series muy exigentes y descansos largos entre días.');
-      expect(r.notes).not.toContain('Alto volumen: si no te recuperas, baja una serie.');
+      expect(r.notes).not.toContain('Muchas series: si no te recuperas, baja una serie.');
     }
   });
 

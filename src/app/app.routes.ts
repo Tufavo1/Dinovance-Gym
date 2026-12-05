@@ -31,6 +31,18 @@ export const routes: Routes = [
     loadComponent: () => import('./home/home.page').then((m) => m.HomePage),
   },
   {
+    // Pestaña Plan: el segmento compartido (Mi rutina, Mis rutinas, Crear) vive en cada pantalla.
+    path: 'plan',
+    redirectTo: 'rutina',
+    pathMatch: 'full',
+  },
+  {
+    // Pestaña Tú: perfil, pareja, mensajes, datos, ciencia y cierre de sesión.
+    path: 'tu',
+    canActivate: [authGuard, onboardedGuard],
+    loadComponent: () => import('./pages/me/me.page').then((m) => m.MePage),
+  },
+  {
     path: 'rutina',
     canActivate: [authGuard, onboardedGuard],
     loadComponent: () => import('./pages/routine/routine.page').then((m) => m.RoutinePage),

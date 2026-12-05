@@ -4,60 +4,230 @@ ion-card {
 }
 
 .mark {
-  border-radius: 8px;
-  margin-left: 12px;
+  margin-left: var(--pz-space-3);
 }
 
-.hero .week-head {
+/* Marca de trazo oscuro: sobre pizarra se aclara conservando el tono. */
+@media (prefers-color-scheme: dark) {
+  .mark {
+    filter: invert(1) hue-rotate(180deg);
+  }
+}
+
+/* Compacta para que EMPEZAR quede a la vista sin desplazarse. */
+.hero {
+  padding-top: var(--pz-space-3);
+  padding-bottom: var(--pz-space-4);
+}
+
+/* Tira de la semana: siete días en pizarra, el de hoy resaltado en tiza. */
+.hero .week {
+  margin-top: var(--pz-space-2);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--pz-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day {
   display: flex;
-  justify-content: space-between;
-  margin: 18px 0 8px;
-  font-size: 0.9rem;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pz-space-1);
+  padding: var(--pz-space-1) 0;
+  border-radius: var(--pz-radius-control);
+  border: 2px solid transparent;
+  color: var(--pz-chalk-2);
 }
 
-.hero ion-progress-bar {
+.day.today {
+  border-color: var(--pz-board-accent);
+  color: var(--pz-chalk);
+}
+
+.day .letter {
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-1);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  font-size: 1.1rem;
+  color: var(--pz-board-accent);
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
   height: 8px;
-  border-radius: 6px;
-  --background: rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.hero .count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pz-space-3);
+  margin: var(--pz-space-2) 0 0;
+  font-size: var(--pz-text-md);
+}
+
+.hero .count strong {
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-1);
+  line-height: 1;
+}
+
+.ticks {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pz-space-2);
+  color: var(--pz-board-accent);
+}
+
+.ticks .tick {
+  font-size: 1.4rem;
 }
 
 .hero .hint {
-  margin: 6px 0 0;
+  margin: var(--pz-space-2) 0 0;
 }
 
 .hero h1 {
-  font-size: 1.8rem;
+  font-size: var(--pz-display-1);
   margin: 0;
 }
 
+/* Acción principal del día: tarjeta con borde de tinta y cinta "Hoy". */
 .cta {
-  --background: linear-gradient(135deg, #0e7490 0%, #0f4c5c 100%);
-  color: #fff;
-  border: none;
+  border: 2px solid var(--pz-text);
+  box-shadow: none;
 }
 
-.cta ion-card-title,
-.cta ion-card-subtitle {
-  color: #fff;
+.cta ion-card-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pz-space-2);
 }
 
-.cta ion-card-subtitle {
-  opacity: 0.8;
+.cta ion-card-title {
+  font-size: var(--pz-display-2);
+  line-height: 1.05;
 }
 
-.cta ion-button {
-  --background: #fff;
-  --color: #0f172a;
+.cta .detail {
+  margin: 0;
+  color: var(--pz-text-2);
 }
 
-.cta ion-button[fill='clear'] {
-  --background: transparent;
-  --color: #fff;
+.cta ion-card-content {
+  padding-bottom: var(--pz-space-2);
 }
 
-.cta p {
-  color: rgba(255, 255, 255, 0.9);
-  margin-bottom: 8px;
+.preview {
+  margin: var(--pz-space-3) 0 var(--pz-space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.preview li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--pz-space-3);
+  padding: var(--pz-space-2) 0;
+  border-bottom: 1px solid var(--pz-line);
+}
+
+.preview .sets {
+  flex: none;
+  color: var(--pz-text-2);
+}
+
+.cta .more {
+  margin: var(--pz-space-2) 0 var(--pz-space-1);
+  color: var(--pz-text-2);
+}
+
+.cta ion-button.full {
+  margin-bottom: 0;
+}
+
+/* Sin rutina: estado vacío con ilustración de pizarra. */
+.empty ion-card-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: var(--pz-space-5);
+}
+
+.empty ion-button {
+  align-self: stretch;
+}
+
+.art {
+  width: min(60%, 220px);
+  margin-bottom: var(--pz-space-3);
+}
+
+.art .board {
+  fill: var(--pz-board);
+}
+
+.art .ledge {
+  fill: var(--pz-line-strong);
+}
+
+.art .chalk {
+  fill: none;
+  stroke: var(--pz-chalk-2);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.art .plate {
+  fill: var(--pz-board-accent);
+}
+
+.art .bar {
+  fill: var(--pz-chalk);
+}
+
+.empty-title {
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-display-1);
+  text-transform: uppercase;
+  margin: 0 0 var(--pz-space-1);
+}
+
+.empty .detail {
+  margin: 0 0 var(--pz-space-3);
+}
+
+.empty .loading {
+  margin: var(--pz-space-4) 0;
+}
+
+.plan {
+  margin: var(--pz-space-4) 0 var(--pz-space-1);
+  text-align: center;
+  color: var(--pz-text-2);
+}
+
+.plan strong {
+  color: var(--pz-text);
 }
 
 /* Avisos de envío: discretos, con el mismo lenguaje de tarjeta y texto del sistema. */
@@ -67,11 +237,11 @@ ion-card {
   align-items: flex-start;
   margin: 12px 0;
   padding: 12px 14px;
-  border-radius: var(--dv-radius);
-  border: 1px solid var(--dv-border);
-  background: var(--ion-card-background);
-  color: var(--ion-text-color);
-  font-size: 0.9rem;
+  border-radius: var(--pz-radius-card);
+  border: 1px solid var(--pz-line);
+  background: var(--pz-surface);
+  color: var(--pz-text);
+  font-size: var(--pz-text-sm);
   line-height: 1.4;
 }
 
@@ -79,7 +249,7 @@ ion-card {
   flex: none;
   font-size: 1.3rem;
   margin-top: 1px;
-  color: var(--ion-color-medium);
+  color: var(--pz-text-2);
 }
 
 .notice p {
@@ -87,15 +257,14 @@ ion-card {
 }
 
 .notice.warn {
-  background: color-mix(in srgb, var(--ion-color-warning) 18%, var(--ion-card-background));
-  border-color: color-mix(in srgb, var(--ion-color-warning) 60%, transparent);
+  background: color-mix(in srgb, var(--pz-warn) 14%, var(--pz-surface));
+  border-color: var(--pz-warn);
 }
 
 .notice.warn ion-icon {
-  color: var(--ion-text-color);
+  color: var(--pz-warn);
 }
 
 .notice ion-button {
   margin: 10px 0 0;
-  min-height: 44px;
 }

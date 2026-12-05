@@ -1,0 +1,336 @@
+import { Component, computed, inject, type OnInit } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { AlertController, IonContent, IonHeader, IonIcon, IonTitle, IonToolbar, ModalController } from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import {
+  barbellOutline,
+  chatbubbleEllipsesOutline,
+  chevronForwardOutline,
+  folderOpenOutline,
+  heartOutline,
+  logOutOutline,
+  personOutline,
+  schoolOutline,
+} from 'ionicons/icons';
+
+import { AuthService } from '../../core/auth.service';
+import { MessageService } from '../../core/message.service';
+import { PLACE_OPTIONS, labelOf } from '../../core/models';
+import { ProfileService } from '../../core/profile.service';
+import { goalLabel } from '../../shared/goal-label';
+import { askGear } from '../../shared/gear-modal.component';
+import { TabBarComponent } from '../../shared/tab-bar.component';
+
+interface MeLink {
+  url: string;
+  icon: string;
+  title: string;
+  detail: string;
+  badge?: boolean;
+}
+
+interface MeGroup {
+  title: string;
+  links: readonly MeLink[];
+}
+
+/** Pestaña "Tú": tu nombre y tu objetivo arriba y, debajo, tus ajustes agrupados por tema. */
+@Component({
+  selector: 'app-me',
+  imports: [RouterLink, IonHeader, IonToolbar, IonTitle, IonContent, IonIcon, TabBarComponent],
+  template: `
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Tú</ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content>
+      <div class="page">
+        <section class="who" aria-labelledby="me-name">
+          <h1 id="me-name">{{ firstName() || 'Tu cuenta' }}</h1>
+          @if (goal()) {
+            <p class="goal">
+              Tu objetivo: <strong>{{ goal() }}</strong>
+            </p>
+          }
+        </section>
+
+        <section class="grp" aria-labelledby="g-perfil">
+          <h2 id="g-perfil">Tu perfil y objetivo</h2>
+          <div class="rows">
+            <a class="row" routerLink="/perfil">
+              <ion-icon name="person-outline" aria-hidden="true"></ion-icon>
+              <span class="txt"
+                ><span class="t">Mi perfil</span><span class="d">Tus respuestas, objetivo y salud</span></span
+              >
+              <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+            </a>
+          </div>
+        </section>
+
+        <section class="grp" aria-labelledby="g-equipo">
+          <h2 id="g-equipo">Tu equipo</h2>
+          <div class="rows">
+            <button type="button" class="row" (click)="openGear()">
+              <ion-icon name="barbell-outline" aria-hidden="true"></ion-icon>
+              <span class="txt"
+                ><span class="t">Equipo de entrenamiento</span><span class="d">{{ gearDetail() }}</span></span
+              >
+              <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+            </button>
+          </div>
+        </section>
+
+        @for (g of groups; track g.title) {
+          <section class="grp" [attr.aria-labelledby]="'g-' + $index">
+            <h2 [id]="'g-' + $index">{{ g.title }}</h2>
+            <div class="rows">
+              @for (l of g.links; track l.url) {
+                <a class="row" [routerLink]="l.url">
+                  <ion-icon [name]="l.icon" aria-hidden="true"></ion-icon>
+                  <span class="txt">
+                    <span class="t">{{ l.title }}</span>
+                    <span class="d">{{
+                      l.badge && msgs.unread() > 0
+                        ? msgs.unread() + (msgs.unread() === 1 ? ' mensaje sin leer' : ' mensajes sin leer')
+                        : l.detail
+                    }}</span>
+                  </span>
+                  @if (l.badge && msgs.unread() > 0) {
+                    <span class="count" aria-hidden="true">{{ msgs.unread() > 9 ? '9+' : msgs.unread() }}</span>
+                  }
+                  <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+                </a>
+              }
+            </div>
+          </section>
+        }
+
+        <section class="grp out" aria-label="Sesión">
+          <div class="rows">
+            <button type="button" class="row" (click)="logout()">
+              <ion-icon name="log-out-outline" aria-hidden="true"></ion-icon>
+              <span class="txt"
+                ><span class="t">Cerrar sesión</span><span class="d">Salir de tu cuenta en este dispositivo</span></span
+              >
+            </button>
+          </div>
+        </section>
+      </div>
+    </ion-content>
+
+    <app-tab-bar active="tu"></app-tab-bar>
+  `,
+  styles: `
+    .who h1 {
+      margin: var(--pz-space-2) 0 var(--pz-space-1);
+      font-size: var(--pz-display-1);
+    }
+    .goal {
+      margin: 0 0 var(--pz-space-4);
+      font-size: var(--pz-text-md);
+      color: var(--pz-text-2);
+    }
+    .goal strong {
+      color: var(--pz-text);
+    }
+    .grp {
+      margin-top: var(--pz-space-5);
+    }
+    .grp h2 {
+      margin: 0 0 var(--pz-space-2);
+      font-size: var(--pz-text-lg);
+    }
+    .grp.out {
+      margin-top: var(--pz-space-7);
+    }
+    .rows {
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      overflow: hidden;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: var(--pz-space-3);
+      width: 100%;
+      min-height: 64px;
+      box-sizing: border-box;
+      padding: var(--pz-space-2) var(--pz-space-4);
+      border: 0;
+      border-top: 1px solid var(--pz-line);
+      background: transparent;
+      color: var(--pz-text);
+      font: inherit;
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .row:first-child {
+      border-top: 0;
+    }
+    .row ion-icon:first-child {
+      flex: none;
+      font-size: 1.7rem;
+      color: var(--pz-accent-text);
+    }
+    .txt {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-width: 0;
+    }
+    .t {
+      font-size: var(--pz-text-md);
+      font-weight: 700;
+    }
+    .d {
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    .chev {
+      flex: none;
+      font-size: 1.2rem;
+      color: var(--pz-text-2);
+    }
+    .count {
+      flex: none;
+      min-width: 28px;
+      padding: 2px 8px;
+      border-radius: 14px;
+      background: var(--pz-danger);
+      color: var(--pz-on-accent);
+      font-size: var(--pz-text-sm);
+      font-weight: 700;
+      text-align: center;
+    }
+  `,
+})
+export class MePage implements OnInit {
+  private readonly auth = inject(AuthService);
+  private readonly profiles = inject(ProfileService);
+  private readonly router = inject(Router);
+  private readonly alerts = inject(AlertController);
+  private readonly modals = inject(ModalController);
+  readonly msgs = inject(MessageService);
+
+  readonly groups: readonly MeGroup[] = [
+    {
+      title: 'Entrenar en pareja',
+      links: [{ url: '/pareja', icon: 'heart-outline', title: 'Mi pareja', detail: 'Compartir rutina y comparar' }],
+    },
+    {
+      title: 'Mensajes',
+      links: [
+        {
+          url: '/mensajes',
+          icon: 'chatbubble-ellipses-outline',
+          title: 'Mensajes',
+          detail: 'Avisos y recomendaciones',
+          badge: true,
+        },
+      ],
+    },
+    {
+      title: 'Tus datos',
+      links: [
+        {
+          url: '/mis-datos',
+          icon: 'folder-open-outline',
+          title: 'Mis datos',
+          detail: 'Descargar una copia, importar o borrar',
+        },
+      ],
+    },
+    {
+      title: 'Cómo funciona la app',
+      links: [{ url: '/ciencia', icon: 'school-outline', title: 'La ciencia', detail: 'Estudios detrás de tu rutina' }],
+    },
+  ];
+
+  readonly goal = computed(() => goalLabel(this.profiles.health()?.goal));
+  readonly places = computed(() => this.profiles.health()?.places ?? []);
+  readonly gearDetail = computed(() => {
+    const p = this.places();
+    if (p.length === 0) return 'Lo que tienes a mano para entrenar';
+    return p
+      .map((v) => {
+        const l = labelOf(PLACE_OPTIONS, v);
+        const t = l === v ? v.replace(/_/g, ' ') : l;
+        return t.charAt(0).toUpperCase() + t.slice(1);
+      })
+      .join(' · ');
+  });
+
+  constructor() {
+    addIcons({
+      personOutline,
+      heartOutline,
+      barbellOutline,
+      chatbubbleEllipsesOutline,
+      folderOpenOutline,
+      schoolOutline,
+      logOutOutline,
+      chevronForwardOutline,
+    });
+  }
+
+  ngOnInit() {
+    void this.msgs.refresh();
+  }
+
+  firstName(): string {
+    const name = this.profiles.profile()?.full_name?.trim();
+    return name ? name.split(/\s+/)[0] : '';
+  }
+
+  /** Abre el equipo del lugar de entrenamiento; con varios lugares, primero pregunta cuál. */
+  async openGear() {
+    const places = this.places();
+    if (places.length === 0) {
+      await this.router.navigateByUrl('/perfil');
+      return;
+    }
+    let place = places[0];
+    if (places.length > 1) {
+      const alert = await this.alerts.create({
+        header: '¿De qué lugar?',
+        inputs: places.map((v, i) => ({
+          type: 'radio' as const,
+          label: labelOf(PLACE_OPTIONS, v),
+          value: v,
+          checked: i === 0,
+        })),
+        buttons: [
+          { text: 'Cancelar', role: 'cancel' },
+          { text: 'Elegir', role: 'confirm' },
+        ],
+      });
+      await alert.present();
+      const res = await alert.onDidDismiss();
+      if (res.role !== 'confirm' || !res.data?.values) return;
+      place = res.data.values as string;
+    }
+    await askGear(this.modals, place);
+  }
+
+  async logout() {
+    const alert = await this.alerts.create({
+      header: 'Cerrar sesión',
+      message: '¿Quieres salir de tu cuenta en este dispositivo?',
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Salir', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role !== 'confirm') return;
+    await this.auth.signOut();
+    this.profiles.reset();
+    this.msgs.reset();
+    await this.router.navigateByUrl('/login', { replaceUrl: true });
+  }
+}

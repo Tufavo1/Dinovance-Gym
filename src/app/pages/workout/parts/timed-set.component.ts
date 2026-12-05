@@ -6,83 +6,80 @@ import { IonButton, IonIcon } from '@ionic/angular';
   selector: 'app-timed-set',
   imports: [IonButton, IonIcon],
   template: `
-    <figure class="media small">
+    <div class="head">
       @if (frame(); as src) {
-        <img [src]="src" [alt]="name()" />
+        <img class="thumb" [src]="src" [alt]="name()" />
       }
-    </figure>
-    <h2 class="big">{{ name() }}</h2>
-    @if (totalSets() > 1) {
-      <p class="hint center-text">Serie {{ setNumber() }} de {{ totalSets() }}</p>
-    }
+      <div>
+        @if (totalSets() > 1) {
+          <p class="set-name">Serie {{ setNumber() }} de {{ totalSets() }}</p>
+        }
+        <h2 class="big">{{ name() }}</h2>
+      </div>
+    </div>
     <section class="goal">
       @for (line of objective(); track line) {
         <p class="goal-line">{{ line }}</p>
       }
     </section>
-    <p class="timer">{{ timeText() }}</p>
+    <p class="timer" role="timer" aria-label="Tiempo">{{ timeText() }}</p>
     @if (!running()) {
       <ion-button expand="block" fill="outline" (click)="start.emit()">
         <ion-icon slot="start" name="play"></ion-icon> Iniciar cronómetro
       </ion-button>
     }
-    <p class="todo">
-      <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Inicia el cronómetro, mantén hasta que
-      termine y toca <strong>Listo</strong>.
-    </p>
+    <p class="hint center-text">Inicia el cronómetro, mantén hasta que termine y toca Listo.</p>
   `,
   styles: `
     .center-text {
       text-align: center;
     }
-    .media {
-      margin: 0 0 12px;
-      background: #fff;
-      border-radius: 16px;
-      overflow: hidden;
-      aspect-ratio: 4 / 3;
+    .head {
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: var(--pz-space-3);
     }
-    .media.small {
-      aspect-ratio: 16 / 9;
-    }
-    .media img {
-      width: 100%;
-      height: 100%;
+    .thumb {
+      flex: none;
+      width: 84px;
+      height: 63px;
       object-fit: contain;
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-control);
     }
-    .big {
-      text-align: center;
-      font-size: 1.5rem;
-      margin: 20px 0 6px;
+    .set-name {
+      font-weight: 700;
+      margin: 0;
+    }
+    .head .big {
+      margin: var(--pz-space-1) 0 0;
+      text-align: left;
+    }
+    .head .big::after {
+      left: 0;
+      margin-left: 0;
     }
     .goal {
-      background: color-mix(in srgb, var(--ion-color-primary) 12%, transparent);
-      border: 2px solid var(--ion-color-primary);
-      border-radius: 16px;
-      padding: 12px 16px;
-      margin: 12px 0 16px;
+      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
+      border: 2px solid var(--pz-accent);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      margin: var(--pz-space-3) 0 var(--pz-space-4);
     }
     .goal-line {
-      font-size: 1.05rem;
-      margin: 4px 0;
+      font-size: var(--pz-text-md);
+      margin: var(--pz-space-1) 0;
       line-height: 1.35;
     }
     .timer {
       text-align: center;
-      font-size: 4rem;
+      font-family: var(--pz-font-display);
+      font-size: 5rem;
       font-weight: 700;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
-      margin: 16px 0;
-    }
-    .todo {
-      margin: 20px 0 8px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
-      text-align: center;
+      margin: var(--pz-space-4) 0;
     }
   `,
 })

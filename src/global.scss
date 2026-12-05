@@ -9,6 +9,8 @@
  * https://ionicframework.com/docs/layout/global-stylesheets
  */
 
+@use 'theme/tokens';
+
 /* Core CSS required for Ionic components to work properly */
 @import '@ionic/angular/css/core.css';
 
@@ -36,11 +38,159 @@
 /* @import "@ionic/angular/css/palettes/dark.class.css"; */
 @import '@ionic/angular/css/palettes/dark.system.css';
 
+/* Tipografías autoalojadas (SIL OFL, ver src/assets/fonts). Sin recursos externos. */
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-400-italic.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/assets/fonts/barlow-condensed-latin-600-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/atkinson-hyperlegible-latin-ext-400-italic.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/assets/fonts/barlow-condensed-latin-ext-600-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/barlow-condensed-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* ---------------------------------------------------------------------------
+ * Base: tipografía legible y escala en rem (respeta el tamaño de texto del sistema).
+ * 106.25 % = 17 px con el tamaño por defecto.
+ * ------------------------------------------------------------------------ */
+html {
+  font-size: 106.25%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  font-family: var(--pz-font-text);
+  font-size: var(--pz-text-md);
+  line-height: var(--pz-leading);
+}
+small {
+  font-size: var(--pz-text-xs);
+}
+button {
+  font-family: inherit;
+  font-size: var(--pz-text-md);
+}
+h1,
+h2,
+h3 {
+  font-family: var(--pz-font-display);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* Foco visible en todo el sitio: anillo de 3 px en coral con separación. */
+:focus-visible,
+.ion-focused,
+ion-input:focus-within,
+ion-textarea:focus-within,
+ion-select:focus-within {
+  outline: 3px solid var(--pz-accent-text);
+  outline-offset: 2px;
+}
+ion-button.ion-focused,
+ion-item.ion-focused,
+ion-segment-button.ion-focused,
+ion-back-button.ion-focused {
+  --background-focused: transparent;
+  --background-focused-opacity: 0;
+}
+
 /* Contenedor centrado para formularios (se ve bien en móvil y en pantallas grandes) */
 .page {
   max-width: 480px;
   margin: 0 auto;
-  padding: 16px;
+  padding: var(--pz-space-4);
 }
 
 .page ion-input,
@@ -58,58 +208,79 @@ ion-radio::part(label) {
 
 .opt small {
   display: block;
-  color: var(--ion-color-medium);
-  font-size: 0.8rem;
+  color: var(--pz-text-2);
+  font-size: var(--pz-text-sm);
   margin-top: 2px;
 }
 
-.section-title {
+/* Título de sección: Barlow Condensed en mayúsculas con trazo de tiza en coral.
+   Es el rasgo de identidad que se repite en toda la app. */
+.section-title,
+.page h2 {
+  position: relative;
   margin: 20px 0 8px;
-  font-size: 1.05rem;
-  font-weight: 600;
+  padding-bottom: 10px;
+  font-family: var(--pz-font-display);
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.section-title::after,
+.page h2::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--pz-accent);
 }
 
 .hint {
-  font-size: 0.85rem;
-  color: var(--ion-color-medium);
+  font-size: var(--pz-text-sm);
+  color: var(--pz-text-2);
   margin: 0 0 12px;
 }
 
 /* ---------------------------------------------------------------------------
  * UX
- * Fitts: objetivos táctiles grandes. Proximidad: lo relacionado va agrupado.
+ * Fitts: objetivos táctiles grandes (≥48 px). Proximidad: lo relacionado va agrupado.
  * ------------------------------------------------------------------------ */
-ion-button {
-  --border-radius: 12px;
-  min-height: 48px;
-  font-weight: 600;
-}
-
-ion-button[expand='block'] {
-  margin: 12px 0;
-}
-
 ion-checkbox,
-ion-radio {
+ion-radio,
+ion-toggle {
   --size: 26px;
-  min-height: 56px;
+  min-height: var(--pz-target);
   width: 100%;
 }
-
-ion-tab-button {
-  min-height: 56px;
+ion-checkbox {
+  --border-color: var(--pz-line-strong);
+  --border-radius: 6px;
+  --checkbox-background-checked: var(--pz-accent);
+  --border-color-checked: var(--pz-accent);
+  --checkmark-color: var(--pz-on-accent);
+}
+ion-radio {
+  --color: var(--pz-line-strong);
+  --color-checked: var(--pz-accent);
 }
 
 .page ion-item {
   --min-height: 56px;
 }
+ion-item {
+  --border-color: var(--pz-line);
+}
 
 /* Grupo de opciones: una "región común" visual para respuestas de una misma pregunta */
 ion-list.group {
   margin: 0 0 8px;
-  border-radius: 12px;
+  border-radius: var(--pz-radius-control);
   overflow: hidden;
   background: var(--ion-item-background, var(--ion-background-color));
+  border: 1px solid var(--pz-line);
 }
 
 /* Más espacio ENTRE preguntas, menos entre una pregunta y sus respuestas */
@@ -128,162 +299,590 @@ ion-list.group {
 }
 .optional ion-accordion ion-item[slot='header'] {
   --background: transparent;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* ---------------------------------------------------------------------------
- * Identidad Dinovance: tarjetas limpias, botones legibles (sin mayúsculas), barra
- * superior azul noche y tipografía más ordenada.
+ * Identidad "Pizarra de entrenador"
  * ------------------------------------------------------------------------ */
+
+/* Cabecera: papel o pizarra, título en tinta o tiza, filo inferior de línea. */
 ion-header ion-toolbar {
-  --background: var(--ion-toolbar-background);
-  --color: var(--ion-toolbar-color);
-  --border-width: 0;
+  --background: var(--pz-bg);
+  --color: var(--pz-text);
+  --border-color: var(--pz-line);
+  --border-width: 0 0 1px 0;
+  --min-height: 56px;
+}
+ion-header,
+ion-header.header-md,
+ion-header.header-ios {
+  box-shadow: none;
+}
+ion-header::after,
+ion-header.header-md::after,
+ion-footer.footer-md::before {
+  display: none;
 }
 ion-footer ion-toolbar {
-  --background: var(--ion-card-background);
-  --border-color: var(--dv-border);
+  --background: var(--pz-bg);
+  --border-color: var(--pz-line);
+  --border-width: 1px 0 0 0;
+  // Zonas seguras: el último footer respeta la muesca inferior; mínimo 12 px.
+  --padding-bottom: max(var(--ion-safe-area-bottom, 0px), 12px);
+}
+// Si el footer propio va encima de la barra de pestañas, la zona segura la lleva la barra.
+ion-footer:has(+ app-tab-bar) ion-toolbar {
+  --padding-bottom: 12px;
 }
 ion-toolbar ion-title {
+  font-family: var(--pz-font-display);
   font-weight: 700;
-  font-size: 1.1rem;
+  font-size: var(--pz-text-lg);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 ion-header ion-toolbar ion-button,
 ion-header ion-toolbar ion-back-button {
-  --color: #fff;
-  min-height: 40px;
+  --color: var(--pz-text);
 }
 ion-header ion-progress-bar {
-  --background: rgba(255, 255, 255, 0.15);
-}
-ion-header::after {
-  display: none;
+  --background: var(--pz-line);
 }
 
+/* Botones: primario coral sólido, secundario contorno de tinta, terciario texto. */
 ion-button {
+  --border-radius: var(--pz-radius-control);
   --box-shadow: none;
-  text-transform: none;
-  letter-spacing: 0;
-  font-size: 1rem;
+  --padding-top: 10px;
+  --padding-bottom: 10px;
+  min-height: 52px;
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-text-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+ion-button::part(native) {
+  min-height: 52px;
+  transition:
+    background-color var(--pz-dur-1) var(--pz-ease),
+    transform var(--pz-dur-1) var(--pz-ease);
+}
+ion-button:active::part(native) {
+  transform: translateY(1px);
+}
+ion-button[expand='block'] {
+  margin: 12px 0;
 }
 ion-button[size='small'] {
-  min-height: 36px;
-  font-size: 0.85rem;
+  min-height: var(--pz-target);
+  font-size: var(--pz-text-md);
+}
+ion-button[size='small']::part(native) {
+  min-height: var(--pz-target);
 }
 ion-button[fill='outline'] {
-  --border-width: 1.5px;
+  --border-width: 2px;
+}
+ion-button[fill='outline']:not([color]),
+ion-button[fill='outline'][color='light'] {
+  --color: var(--pz-text);
+  --border-color: var(--pz-text);
+  --background: transparent;
+}
+ion-button[fill='clear'] {
+  --color: var(--pz-accent-text);
+  --background: transparent;
+  letter-spacing: 0.04em;
+}
+ion-button[fill='clear']:focus-visible::part(native),
+ion-button[fill='clear'].ion-focused::part(native) {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+ion-button[color='light'][fill='solid'],
+ion-button[color='light']:not([fill]) {
+  --background: var(--pz-surface);
+  --color: var(--pz-text);
+  border: 2px solid var(--pz-text);
+  border-radius: var(--pz-radius-control);
+}
+// Botones de cabecera y barras: objetivo táctil de 48 × 48 también en modo iOS.
+ion-buttons ion-button,
+ion-header ion-toolbar ion-button,
+ion-back-button {
+  min-height: var(--pz-target);
+  min-width: var(--pz-target);
+  font-size: var(--pz-text-md);
+  letter-spacing: 0.04em;
+}
+ion-buttons ion-button::part(native),
+ion-back-button::part(native) {
+  min-height: var(--pz-target);
+  min-width: var(--pz-target);
+  padding-inline: var(--pz-space-3);
+}
+ion-back-button {
+  --min-height: var(--pz-target);
+  --color: var(--pz-text);
+  font-family: var(--pz-font-display);
+  text-transform: uppercase;
 }
 
-ion-card {
-  --background: var(--ion-card-background);
-  margin: 12px 0;
-  border-radius: var(--dv-radius);
-  box-shadow: var(--dv-shadow);
-  border: 1px solid var(--dv-border);
-}
-ion-card-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-ion-card-header {
-  padding-bottom: 4px;
-}
-
-ion-list.group {
-  border: 1px solid var(--dv-border);
-  box-shadow: var(--dv-shadow);
-  border-radius: var(--dv-radius);
-}
-
-.page h1 {
-  font-size: 1.5rem;
-  font-weight: 800;
-  line-height: 1.2;
-  margin: 8px 0 6px;
-}
-.page h2 {
-  font-size: 1.1rem;
-  font-weight: 700;
-}
-ion-segment {
-  --background: var(--ion-color-light);
-  border-radius: 12px;
-  padding: 3px;
-}
-ion-segment-button {
-  --border-radius: 10px;
-  --indicator-color: var(--ion-card-background);
-  --color: var(--ion-color-medium);
-  --color-checked: var(--ion-color-primary);
-  text-transform: none;
-  font-weight: 600;
-  min-height: 40px;
-}
-ion-segment-button::part(indicator-background) {
-  box-shadow: var(--dv-shadow);
-}
-ion-tab-bar {
-  border-top: 1px solid var(--dv-border);
-  --border: none;
-  padding-top: 4px;
-}
-ion-tab-button {
-  font-size: 0.7rem;
-  --color-selected: var(--ion-color-primary);
-}
-ion-input,
-ion-select,
-ion-textarea {
-  --border-radius: 12px;
-  --background: var(--ion-card-background);
-}
-ion-badge {
-  border-radius: 8px;
-  font-weight: 700;
-}
-
-/* Cabecera de marca con degradado, para Inicio y pantallas de acceso */
-.hero {
-  background: radial-gradient(120% 140% at 85% -10%, #155e75 0%, #0f172a 60%);
-  color: #fff;
-  padding: 20px 20px 56px;
-}
-.hero h1,
-.hero p {
-  color: #fff;
-}
-.hero .hint {
-  color: rgba(255, 255, 255, 0.72);
-}
-.sheet {
-  position: relative;
-  margin-top: -28px;
-  background: var(--ion-background-color);
-  border-radius: 24px 24px 0 0;
-  padding-top: 24px;
-}
-
-/* Botones dentro de barras inferiores: la barra es clara, no azul noche. */
+/* Botones dentro de barras inferiores: el footer es papel, no tinta (Ionic invierte el color). */
 ion-footer ion-toolbar ion-button {
   --color: var(--ion-color-primary-contrast);
   --background: var(--ion-color-primary);
 }
 ion-footer ion-toolbar ion-button[fill='outline'] {
-  --color: var(--ion-color-primary);
+  --color: var(--pz-text);
   --background: transparent;
-  --border-color: var(--ion-color-primary);
+  --border-color: var(--pz-text);
 }
 ion-footer ion-toolbar ion-button[fill='clear'] {
-  --color: var(--ion-color-primary);
+  --color: var(--pz-accent-text);
   --background: transparent;
 }
 
-// Objetivos táctiles de al menos 44 px (WCAG 2.5.5 / guías móviles).
-ion-button {
-  min-height: 44px;
-  --padding-top: 10px;
-  --padding-bottom: 10px;
+/* Tarjetas: superficie, borde de línea de 1 px, sin sombras duras. */
+ion-card {
+  --background: var(--pz-surface);
+  margin: 12px 0;
+  border-radius: var(--pz-radius-card);
+  box-shadow: var(--pz-shadow);
+  border: 1px solid var(--pz-line);
 }
-ion-button::part(native) {
-  min-height: 44px;
+ion-card-title {
+  font-family: var(--pz-font-display);
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+ion-card-subtitle {
+  font-size: var(--pz-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--pz-text-2);
+}
+ion-card-header {
+  padding-bottom: 4px;
+}
+ion-card-content {
+  font-size: var(--pz-text-md);
+  line-height: var(--pz-leading);
+}
+
+.page h1 {
+  font-size: var(--pz-display-1);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  margin: 8px 0 6px;
+}
+
+/* Segmento: tablero de dos tonos; el elegido va en tinta con texto papel. */
+ion-segment {
+  --background: transparent;
+  border: 2px solid var(--pz-text);
+  border-radius: var(--pz-radius-control);
+  padding: 0;
+  min-height: var(--pz-target);
+}
+ion-segment-button {
+  --border-radius: 8px;
+  --indicator-color: var(--pz-text);
+  --indicator-height: 100%;
+  --indicator-box-shadow: none;
+  --color: var(--pz-text);
+  --color-checked: var(--pz-bg);
+  --color-focused: var(--pz-text);
+  --padding-top: 0;
+  --padding-bottom: 0;
+  min-height: var(--pz-target);
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-text-md);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+ion-segment-button::part(indicator) {
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  padding: 0;
+}
+ion-segment-button::part(indicator-background) {
+  height: 100%;
+  background: var(--pz-text);
+  border-radius: 8px;
+  box-shadow: none;
+}
+ion-segment-button::part(native) {
+  min-height: var(--pz-target);
+}
+
+/* Campos: borde de control (≥3:1), radio de 10 px y alto táctil de 48 px o más. */
+ion-input,
+ion-select,
+ion-textarea {
+  --border-radius: var(--pz-radius-control);
+  --border-color: var(--pz-line-strong);
+  --background: var(--pz-surface);
+  --color: var(--pz-text);
+  --placeholder-color: var(--pz-text-2);
+  --placeholder-opacity: 1;
+  min-height: var(--pz-target);
+}
+/* En iOS el contenedor del campo rellena de 35 a 40 px: se fija el alto táctil también ahí. */
+ion-input .native-wrapper,
+ion-input input.native-input,
+ion-textarea .native-wrapper {
+  min-height: var(--pz-target);
+}
+ion-badge {
+  border-radius: 4px;
+  font-size: var(--pz-text-xs);
+  font-weight: 700;
+}
+
+/* Cinta "Hoy": etiqueta rectangular en tinta con texto papel (estilo cinta de pizarra). */
+.pz-ribbon {
+  display: inline-block;
+  padding: 2px var(--pz-space-2);
+  border-radius: 2px;
+  background: var(--pz-text);
+  color: var(--pz-bg);
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* Cabecera de marca: pizarra con texto de tiza, igual en claro y oscuro. */
+.hero {
+  background: var(--pz-board);
+  color: var(--pz-chalk);
+  padding: 20px 20px 32px;
+  border-bottom: 4px solid var(--pz-accent);
+}
+.hero h1,
+.hero p {
+  color: var(--pz-chalk);
+}
+.hero .hint {
+  color: var(--pz-chalk-2);
+}
+.sheet {
+  position: relative;
+  background: var(--pz-bg);
+  padding-top: var(--pz-space-4);
+}
+
+ion-note {
+  font-size: var(--pz-text-sm);
+}
+ion-label p {
+  font-size: var(--pz-text-sm);
+}
+
+/* Titular centrado de una fase de entrenamiento (Descansa, ¡Listo!, ¿Cuántas repeticiones más...?). */
+.page h2.big {
+  margin: var(--pz-space-4) 0 var(--pz-space-2);
+  font-size: var(--pz-display-1);
+  text-align: center;
+}
+.page h2.big::after {
+  left: 50%;
+  margin-left: -18px;
+}
+
+/* Mensaje de error de un campo: texto propio (el de Ionic mide 12 px y no se puede ampliar). */
+.field-error {
+  margin: var(--pz-space-1) 0 var(--pz-space-3);
+  padding: 0 var(--pz-space-1);
+  color: var(--pz-danger);
+  font-size: var(--pz-text-sm);
+  line-height: 1.4;
+}
+
+/* Texto secundario de las listas: en modo iOS Ionic lo atenúa por debajo del contraste mínimo. */
+ion-label p,
+ion-item ion-note {
+  color: var(--pz-text-2);
+}
+
+/* Texto solo para lectores de pantalla (alternativa accesible de un gráfico, etc.). */
+.pz-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Sección plegable (details): título en Barlow, objetivo táctil de 48 px y flecha que gira. */
+.pz-fold {
+  margin: var(--pz-space-3) 0 0;
+  padding: 0 var(--pz-space-4);
+  border: 1px solid var(--pz-line);
+  border-radius: var(--pz-radius-card);
+  background: var(--pz-surface);
+}
+.pz-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pz-space-3);
+  min-height: 56px;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--pz-font-display);
+  font-size: var(--pz-text-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pz-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.pz-fold > summary::after {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-right: 3px solid var(--pz-text-2);
+  border-bottom: 3px solid var(--pz-text-2);
+  transform: rotate(45deg);
+  transition: transform var(--pz-dur-2) var(--pz-ease);
+}
+.pz-fold[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.pz-fold[open] {
+  padding-bottom: var(--pz-space-3);
+}
+.pz-fold .pz-fold-sub {
+  margin: calc(var(--pz-space-1) * -1) 0 var(--pz-space-3);
+  color: var(--pz-text-2);
+  font-size: var(--pz-text-sm);
+}
+
+/* Confirmaciones (ion-alert): texto de 15 px, botones de 48 px y contraste de tinta/coral en ambos modos. */
+ion-alert {
+  --background: var(--pz-surface);
+  --max-width: 360px;
+  .alert-wrapper {
+    .alert-title {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--pz-text);
+    }
+    .alert-message,
+    .alert-input-group {
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text);
+    }
+    .alert-button {
+      min-height: var(--pz-target);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--pz-accent-text);
+    }
+    .alert-button-inner {
+      color: var(--pz-accent-text);
+    }
+    .alert-radio-label,
+    .alert-input {
+      color: var(--pz-text);
+      font-size: var(--pz-text-md);
+    }
+  }
+}
+
+/* Selectores: caja con borde de control (≥3:1) y alto táctil; la etiqueta flotante se escala a 0,75, así que
+   parte de 20 px para quedar en 15 px y no bajar de 14. */
+ion-select {
+  min-height: var(--pz-target);
+}
+/* En modo md Ionic ya dibuja el contorno (con --border-color); en ios no, así que se lo damos aquí. */
+ion-select.ios::part(wrapper) {
+  border: 2px solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-control);
+  background: var(--pz-surface);
+  padding-inline: var(--pz-space-3);
+}
+ion-select::part(label) {
+  font-size: var(--pz-text-lg);
+}
+
+/* Los conmutadores de pantalla (Plan / Progreso) llenan la barra también en ios, donde el contenido de la
+   barra se ajusta a su texto. */
+ion-toolbar.toolbar-segment > * {
+  width: 100%;
+}
+
+/* Campos de texto propios: etiqueta siempre visible encima, borde de control y alto táctil de 48 px.
+   Sustituyen al campo flotante de Ionic, cuya etiqueta se reduce a menos de 14 px. */
+.pz-field {
+  margin: 0 0 var(--pz-space-4);
+}
+.pz-label {
+  display: block;
+  margin: 0 0 var(--pz-space-1);
+  font-weight: 700;
+  font-size: var(--pz-text-md);
+  color: var(--pz-text);
+}
+.pz-label small {
+  font-weight: 400;
+  font-size: var(--pz-text-sm);
+  color: var(--pz-text-2);
+}
+.pz-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--pz-target);
+  padding: var(--pz-space-2) var(--pz-space-3);
+  border: 2px solid var(--pz-line-strong);
+  border-radius: var(--pz-radius-control);
+  background: var(--pz-surface);
+  color: var(--pz-text);
+  font: inherit;
+  font-size: var(--pz-text-md);
+}
+textarea.pz-input {
+  min-height: 96px;
+  resize: vertical;
+}
+.pz-input[aria-invalid='true'] {
+  border-color: var(--pz-danger);
+}
+.pz-input::placeholder {
+  color: var(--pz-text-2);
+  opacity: 1;
+}
+/* Campo de contraseña: el botón de mostrar u ocultar va dentro, a la derecha. */
+.pz-pass {
+  position: relative;
+}
+.pz-pass .pz-input {
+  padding-right: calc(var(--pz-target) + var(--pz-space-2));
+}
+.pz-pass button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--pz-target);
+  height: var(--pz-target);
+  border: 0;
+  border-radius: var(--pz-radius-control);
+  background: transparent;
+  color: var(--pz-text);
+  font-size: 1.4rem;
+}
+/* Dos campos lado a lado (marcas de fuerza). */
+.pz-row2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--pz-space-3);
+}
+.submit-error {
+  margin: var(--pz-space-2) 0 var(--pz-space-3);
+  text-align: center;
+  font-weight: 700;
+}
+.pz-field .field-error {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * Reflow (WCAG 1.4.10): con zoom al 200 % en un teléfono el ancho útil baja a ~196 px.
+ * Nada se recorta ni queda fuera de pantalla: los pies de página y los segmentos se apilan,
+ * los títulos se ajustan y la barra de pestañas muestra solo los iconos (con su nombre accesible).
+ * ------------------------------------------------------------------------ */
+@media (max-width: 260px) {
+  :root {
+    --pz-display-1: 1.35rem;
+    --pz-display-2: 1.6rem;
+    --pz-display-3: 2rem;
+  }
+  h1,
+  h2,
+  h3,
+  .section-title,
+  ion-title,
+  ion-card-title {
+    overflow-wrap: anywhere;
+  }
+  ion-toolbar ion-title {
+    font-size: var(--pz-text-md);
+  }
+  ion-buttons ion-button {
+    --padding-start: 0;
+    --padding-end: 0;
+    min-width: var(--pz-target);
+  }
+  /* Segmentos: una opción debajo de otra, la elegida en tinta. */
+  ion-segment {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+  ion-segment-button {
+    width: 100%;
+    min-width: 0;
+  }
+  ion-segment-button::part(indicator) {
+    display: none;
+  }
+  ion-segment-button.segment-button-checked::part(native) {
+    background: var(--pz-text);
+    color: var(--pz-bg);
+  }
+  /* Botones de los pies de página: el texto envuelve y se apilan. */
+  ion-footer ion-button {
+    height: auto;
+    min-height: var(--pz-target);
+  }
+  ion-footer ion-button::part(native) {
+    white-space: normal;
+    text-align: center;
+  }
+  ion-button {
+    --white-space: normal;
+  }
+}
+
+@media (max-width: 360px) {
+  /* Cabeceras: el título pasa al flujo normal, entre los botones, y se trunca con puntos suspensivos
+     sin reservar el ancho de los botones ni superponerse con ellos (también en iOS). */
+  ion-toolbar ion-title {
+    position: static;
+    flex: 1 1 0;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    padding-inline: var(--pz-space-1);
+    text-align: start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

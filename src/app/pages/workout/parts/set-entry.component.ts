@@ -1,27 +1,43 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output, signal, viewChild, type ElementRef } from '@angular/core';
 import { IonButton, IonIcon } from '@ionic/angular';
 
 import type { LoadSettings } from '../../../core/progression/load-units';
 import { LoadInputComponent } from '../../../shared/load-input.component';
+import { ExplainComponent } from './explain.component';
 
-/** Serie en curso: qué hacer, con qué carga y registro de las repeticiones hechas. */
+const KIND_HELP: Record<string, string> = {
+  aproximacion: 'Series ligeras para entrar en calor. No cuentan como trabajo del día.',
+  top: 'Es la serie más pesada del ejercicio: con la que más trabajas. Las siguientes serán más livianas.',
+  backoff: 'Bajas un poco el peso para sumar más repeticiones con buena técnica.',
+  drop: 'Bajas el peso y sigues sin descansar para terminar de cansar el músculo.',
+};
+
+/** Serie en curso: qué hacer, con qué carga y registro rápido de las repeticiones hechas. */
 @Component({
   selector: 'app-set-entry',
-  imports: [IonButton, IonIcon, LoadInputComponent],
+  imports: [IonButton, IonIcon, LoadInputComponent, ExplainComponent],
   template: `
-    <figure class="media small">
+    <div class="head">
       @if (frame(); as src) {
-        <img [src]="src" [alt]="name()" />
+        <img class="thumb" [src]="src" [alt]="name()" />
       }
-    </figure>
-    <p class="set-name">{{ name() }}</p>
-    <h2 class="big">{{ title() }}</h2>
+      <div>
+        <p class="set-name">{{ name() }}</p>
+        <h2 class="big">{{ title() }}</h2>
+      </div>
+    </div>
     <section class="goal">
       <p class="goal-line strong">Haz {{ repsText() }} repeticiones{{ withLoad() }}.</p>
       @if (showRir()) {
         <p class="goal-line">Para cuando sientas que te quedan {{ target()[0] }} o {{ target()[1] }} más.</p>
       }
+      @if (lastTime(); as last) {
+        <p class="goal-line last">La vez pasada: {{ last }}</p>
+      }
     </section>
+    @if (help(); as h) {
+      <app-explain>{{ h }}</app-explain>
+    }
     @if (loadable()) {
       <app-load-input
         [value]="weight()"
@@ -32,112 +48,173 @@ import { LoadInputComponent } from '../../../shared/load-input.component';
       ></app-load-input>
       <p class="hint center-text">Puedes usar una carga distinta en cada serie.</p>
     }
-    <p class="load-label">¿Cuántas repeticiones hiciste?</p>
+    <p class="load-label" id="reps-label">¿Cuántas repeticiones hiciste?</p>
     <div class="stepper">
       <ion-button fill="outline" (click)="bump.emit(-1)" aria-label="Menos repeticiones">
         <ion-icon slot="icon-only" name="remove"></ion-icon>
       </ion-button>
-      <span class="value">{{ reps() }}</span>
+      @if (editing()) {
+        <input
+          #field
+          class="value field"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          aria-label="Repeticiones hechas"
+          [value]="reps()"
+          (input)="typed($any($event.target).value)"
+          (blur)="editing.set(false)"
+          (keydown.enter)="$any($event.target).blur()"
+        />
+      } @else {
+        <button
+          type="button"
+          class="value"
+          [attr.aria-label]="'Repeticiones hechas: ' + reps() + '. Toca para escribir otro número'"
+          (click)="edit()"
+        >
+          {{ reps() }}
+        </button>
+      }
       <ion-button fill="outline" (click)="bump.emit(1)" aria-label="Más repeticiones">
         <ion-icon slot="icon-only" name="add"></ion-icon>
       </ion-button>
     </div>
-    <p class="todo">
-      <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Al terminar la serie, ajusta el número si
-      hiciste otra cantidad y toca <strong>Serie lista</strong>.
-    </p>
+    <p class="hint center-text tap">Toca el número para escribirlo.</p>
   `,
   styles: `
     .center-text {
       text-align: center;
     }
-    .media {
-      margin: 0 0 12px;
-      background: #fff;
-      border-radius: 16px;
-      overflow: hidden;
-      aspect-ratio: 4 / 3;
+    .head {
       display: flex;
       align-items: center;
-      justify-content: center;
+      gap: var(--pz-space-3);
     }
-    .media.small {
-      aspect-ratio: 16 / 9;
-    }
-    .media img {
-      width: 100%;
-      height: 100%;
+    .thumb {
+      flex: none;
+      width: 84px;
+      height: 63px;
       object-fit: contain;
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-control);
     }
     .set-name {
-      text-align: center;
       font-weight: 700;
-      font-size: 1.1rem;
-      margin: 4px 0 0;
+      font-size: var(--pz-text-md);
+      margin: 0;
     }
-    .big {
-      text-align: center;
-      font-size: 1.5rem;
-      margin: 20px 0 6px;
+    .head .big {
+      margin: var(--pz-space-1) 0 0;
+      text-align: left;
+    }
+    .head .big::after {
+      left: 0;
+      margin-left: 0;
     }
     .goal {
-      background: color-mix(in srgb, var(--ion-color-primary) 12%, transparent);
-      border: 2px solid var(--ion-color-primary);
-      border-radius: 16px;
-      padding: 12px 16px;
-      margin: 12px 0 16px;
+      background: color-mix(in srgb, var(--pz-accent) 10%, var(--pz-surface));
+      border: 2px solid var(--pz-accent);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      margin: var(--pz-space-3) 0;
     }
     .goal-line {
-      font-size: 1.05rem;
-      margin: 4px 0;
+      font-size: var(--pz-text-md);
+      margin: var(--pz-space-1) 0;
       line-height: 1.35;
     }
     .goal-line.strong {
-      font-size: 1.2rem;
+      font-size: var(--pz-text-lg);
       font-weight: 700;
+    }
+    .goal-line.last {
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
     }
     .load-label {
       text-align: center;
-      font-weight: 600;
-      margin: 16px 0 4px;
+      font-weight: 700;
+      margin: var(--pz-space-4) 0 var(--pz-space-2);
     }
     .stepper {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 16px;
+      gap: var(--pz-space-3);
     }
     .stepper ion-button {
-      width: 56px;
-      height: 56px;
-      --border-radius: 50%;
+      width: 64px;
+      height: 64px;
+      margin: 0;
+      --padding-start: 0;
+      --padding-end: 0;
+    }
+    .stepper ion-button::part(native) {
+      min-height: 64px;
+    }
+    .stepper ion-icon {
+      font-size: 2rem;
     }
     .stepper .value {
-      font-size: 2.4rem;
+      min-width: 120px;
+      min-height: 64px;
+      border: 0;
+      border-bottom: 3px solid var(--pz-line-strong);
+      border-radius: 0;
+      background: transparent;
+      color: var(--pz-text);
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
       font-weight: 700;
-      min-width: 110px;
+      line-height: 1;
       text-align: center;
+      font-variant-numeric: tabular-nums;
     }
-    .todo {
-      margin: 20px 0 8px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
-      text-align: center;
+    .stepper input.value {
+      width: 120px;
+      border-bottom-color: var(--pz-accent);
+    }
+    .tap {
+      margin-top: var(--pz-space-1);
+    }
+    /* Ancho mínimo (zoom al 200 %): botones de 48 px y el valor ocupa el resto. */
+    @media (max-width: 260px) {
+      .stepper {
+        gap: var(--pz-space-1);
+      }
+      .stepper ion-button {
+        width: var(--pz-target);
+        height: var(--pz-target);
+      }
+      .stepper ion-button::part(native) {
+        min-height: var(--pz-target);
+      }
+      .stepper .value,
+      .stepper input.value {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto;
+      }
     }
   `,
 })
 export class SetEntryComponent {
   readonly name = input.required<string>();
   readonly frame = input<string | null>(null);
-  /** Encabezado de la serie ('Serie 1 de 3', 'Aproximación 1 de 2'...). */
+  /** Encabezado de la serie ('Serie 1 de 3', 'Calentamiento 1 de 2'...). */
   readonly title = input.required<string>();
-  /** Las aproximaciones no piden RIR. */
+  /** Tipo de serie del plan (aproximacion, top, backoff, drop) para explicarlo en palabras simples. */
+  readonly kind = input<string | null>(null);
+  /** Las aproximaciones no piden el esfuerzo. */
   readonly showRir = input(true);
   /** Repeticiones objetivo ya redactadas ("8 a 10"). */
   readonly repsText = input.required<string>();
   /** " con 80 kg" o vacío. */
   readonly withLoad = input('');
+  /** "8 × 40 kg" de la última vez, si hay historial. */
+  readonly lastTime = input<string | null>(null);
   readonly target = input.required<readonly [number, number]>();
   readonly loadable = input(false);
   readonly weight = input<number | null>(null);
@@ -147,4 +224,24 @@ export class SetEntryComponent {
   readonly weightChange = output<number | null>();
   readonly configure = output();
   readonly bump = output<number>();
+  /** Número escrito a mano. */
+  readonly setReps = output<number>();
+
+  readonly editing = signal(false);
+  private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
+  readonly help = computed(() => KIND_HELP[this.kind() ?? ''] ?? null);
+
+  edit() {
+    this.editing.set(true);
+    setTimeout(() => {
+      const el = this.field()?.nativeElement;
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  typed(raw: string) {
+    const n = Number.parseInt(raw.replace(/\D/g, ''), 10);
+    if (Number.isFinite(n)) this.setReps.emit(Math.min(100, n));
+  }
 }

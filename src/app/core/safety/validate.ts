@@ -22,6 +22,7 @@ import {
   pregnancyBlocks,
   type InjuryLite,
 } from './contraindications';
+import { plural } from '../format-number';
 
 export type SafetyLevel = 'bloqueo' | 'advertencia' | 'recomendacion';
 
@@ -274,13 +275,13 @@ export function validatePlan(days: PlanDayLite[], ctx: SafetyContext, catalog: M
       out.push({
         level: 'advertencia',
         code: 'VOLUMEN_ALTO',
-        message: `${sets} series semanales de ${name}: sobre ${hi} cuesta recuperarse.`,
+        message: `${sets} ${plural(sets, 'serie semanal', 'series semanales')} de ${name}: sobre ${hi} cuesta recuperarse.`,
       });
     } else if (sets > 0 && sets < lo) {
       out.push({
         level: 'advertencia',
         code: 'VOLUMEN_BAJO',
-        message: `${sets} series semanales de ${name}: bajo ${lo} el estímulo es escaso.`,
+        message: `${sets} ${plural(sets, 'serie semanal', 'series semanales')} de ${name}: bajo ${lo} el estímulo es escaso.`,
       });
     } else if (sets === 0) {
       missing.push(name);

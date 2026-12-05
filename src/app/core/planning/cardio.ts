@@ -109,7 +109,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
       'C2',
       s.km,
       s.min,
-      `El volumen de fuerza está subiendo: la carrera no aumenta; máximo igual a tu más larga (${longestText}).`,
+      `La cantidad de series de fuerza está subiendo: la carrera no aumenta; máximo igual a tu más larga (${longestText}).`,
     );
   }
   const s = scale(MAX_INCREASE_PCT);

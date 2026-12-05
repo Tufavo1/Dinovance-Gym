@@ -9,11 +9,9 @@ import {
   IonCardTitle,
   IonContent,
   IonHeader,
-  IonInput,
-  IonNote,
-  IonSpinner,
   IonTitle,
   IonToolbar,
+  AlertController,
   ToastController,
   type ViewDidEnter,
 } from '@ionic/angular';
@@ -24,12 +22,16 @@ import { ProfileService } from '../../core/profile.service';
 import { ProgressionService } from '../../core/progression.service';
 import {
   DEFAULT_LOAD_SETTINGS,
+  LOAD_KIND_OPTIONS,
   formatLoad,
   parseLoad,
   unitSuffix,
   type LoadSettings,
 } from '../../core/progression/load-units';
 import { exerciseName } from '../../core/routine/exercise-names';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
+import { formatDay } from '../../shared/format';
 import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
@@ -43,6 +45,12 @@ const TABLE_LABEL: Record<string, string> = {
   load_recommendations: 'Recomendación',
   health_profiles: 'Cuestionario',
   profiles: 'Datos personales',
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  weight_kg: 'peso (kg)',
+  height_cm: 'estatura (cm)',
+  birth_date: 'fecha de nacimiento',
 };
 
 /** Mis datos: datos personales, máquinas configuradas, exportar/importar e historial de cambios. */
@@ -60,18 +68,15 @@ const TABLE_LABEL: Record<string, string> = {
     IonCardTitle,
     IonCardContent,
     IonButton,
-    IonInput,
-    IonNote,
-    IonSpinner,
+    SkeletonComponent,
+    StateMessageComponent,
     LoadSettingsModalComponent,
     TabBarComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"
-          ><ion-back-button defaultHref="/progreso" text="Volver"></ion-back-button
-        ></ion-buttons>
+        <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Volver"></ion-back-button></ion-buttons>
         <ion-title>Mis datos</ion-title>
       </ion-toolbar>
     </ion-header>
@@ -79,42 +84,54 @@ const TABLE_LABEL: Record<string, string> = {
     <ion-content>
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="4"></app-skeleton>
         } @else if (error()) {
-          <ion-note color="danger">{{ error() }}</ion-note>
-          <ion-button expand="block" (click)="load()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No se pudieron cargar tus datos"
+            text="Revisa tu internet e inténtalo de nuevo."
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else {
           <ion-card>
             <ion-card-header><ion-card-title>Datos personales</ion-card-title></ion-card-header>
             <ion-card-content>
               <p class="hint">
-                La edad ajusta las precauciones de tu rutina; el peso y la estatura, tu IMC y proteína.
+                La edad ajusta las precauciones de tu rutina; el peso y la estatura, tu IMC (índice de masa corporal) y
+                proteína.
               </p>
-              <ion-input
-                label="Fecha de nacimiento"
-                labelPlacement="stacked"
-                fill="outline"
-                type="date"
-                [value]="birth()"
-                (ionChange)="birth.set(text($event.detail.value))"
-              ></ion-input>
+              <div class="pz-field">
+                <label class="pz-label" for="d-birth">Fecha de nacimiento</label>
+                <input
+                  id="d-birth"
+                  class="pz-input"
+                  type="date"
+                  [value]="birth()"
+                  (change)="birth.set(text($any($event.target).value))"
+                />
+              </div>
               <div class="pair">
-                <ion-input
-                  label="Peso (kg)"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  inputmode="decimal"
-                  [value]="weight()"
-                  (ionInput)="weight.set($event.detail.value ?? '')"
-                ></ion-input>
-                <ion-input
-                  label="Estatura (cm)"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  inputmode="decimal"
-                  [value]="height()"
-                  (ionInput)="height.set($event.detail.value ?? '')"
-                ></ion-input>
+                <div class="pz-field">
+                  <label class="pz-label" for="d-weight">Peso (kg)</label>
+                  <input
+                    id="d-weight"
+                    class="pz-input"
+                    inputmode="decimal"
+                    [value]="weight()"
+                    (input)="weight.set($any($event.target).value)"
+                  />
+                </div>
+                <div class="pz-field">
+                  <label class="pz-label" for="d-height">Estatura (cm)</label>
+                  <input
+                    id="d-height"
+                    class="pz-input"
+                    inputmode="decimal"
+                    [value]="height()"
+                    (input)="height.set($any($event.target).value)"
+                  />
+                </div>
               </div>
               <ion-button expand="block" [disabled]="busy()" (click)="savePersonal()">Guardar</ion-button>
             </ion-card-content>
@@ -125,7 +142,7 @@ const TABLE_LABEL: Record<string, string> = {
             <ion-card-content>
               <p class="hint">
                 Unidad, salto mínimo y rango de cada ejercicio que configuraste. También puedes hacerlo durante el
-                entrenamiento con "Unidad y saltos".
+                entrenamiento con "Ajustar kg / lb".
               </p>
               @if (machines().length === 0) {
                 <p>Aún no configuras ninguna. Sin configuración se usan kilogramos y escritura libre.</p>
@@ -137,8 +154,8 @@ const TABLE_LABEL: Record<string, string> = {
                   </p>
                   <p class="small">{{ m.detail }}</p>
                   <div class="row">
-                    <ion-button size="small" fill="outline" (click)="edit(m.id)">Editar</ion-button>
-                    <ion-button size="small" fill="clear" (click)="reset(m.id)">Quitar configuración</ion-button>
+                    <ion-button fill="outline" (click)="edit(m.id)">Editar</ion-button>
+                    <ion-button fill="clear" (click)="reset(m.id)">Quitar configuración</ion-button>
                   </div>
                 </div>
               }
@@ -152,10 +169,10 @@ const TABLE_LABEL: Record<string, string> = {
                 Descarga una copia de tus datos. Contiene información personal y de salud: guárdala en un lugar seguro.
               </p>
               <ion-button expand="block" [disabled]="busy()" (click)="exportJson()"
-                >Respaldo completo (JSON)</ion-button
+                >Descargar todo mi respaldo</ion-button
               >
               <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="exportCsv()"
-                >Series registradas (CSV)</ion-button
+                >Descargar mis series (para planilla)</ion-button
               >
             </ion-card-content>
           </ion-card>
@@ -164,11 +181,12 @@ const TABLE_LABEL: Record<string, string> = {
             <ion-card-header><ion-card-title>Importar entrenamientos</ion-card-title></ion-card-header>
             <ion-card-content>
               <p>
-                Desde un respaldo JSON de esta app o un CSV con el mismo formato del exportado. Los entrenamientos que
-                ya existen no se duplican y los que traen datos inválidos se rechazan completos.
+                Desde un respaldo de esta app (archivo .json) o una planilla con el mismo formato que la que descargas
+                (archivo .csv). Los entrenamientos que ya existen no se duplican y los que traen datos inválidos se
+                rechazan completos.
               </p>
               <label class="file">
-                <span>Elegir archivo (.json o .csv)</span>
+                <span>Elegir archivo</span>
                 <input type="file" accept=".json,.csv,application/json,text/csv" (change)="importFile($event)" />
               </label>
               @if (importResult(); as r) {
@@ -182,7 +200,10 @@ const TABLE_LABEL: Record<string, string> = {
                       <li>{{ e }}</li>
                     }
                     @for (e of r.rejected.slice(0, 10); track e.index) {
-                      <li>Entrenamiento {{ e.index }} ({{ e.started_at ?? 'sin fecha' }}): {{ e.error }}</li>
+                      <li>
+                        Entrenamiento {{ e.index }} ({{ e.started_at ? day(e.started_at) : 'sin fecha' }}):
+                        {{ e.error }}
+                      </li>
                     }
                   </ul>
                 }
@@ -221,7 +242,7 @@ const TABLE_LABEL: Record<string, string> = {
       (closed)="editing.set(null)"
     ></app-load-settings-modal>
 
-    <app-tab-bar active="progreso"></app-tab-bar>
+    <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
     .center {
@@ -232,7 +253,6 @@ const TABLE_LABEL: Record<string, string> = {
     ion-card {
       margin: 12px 0;
     }
-    ion-input,
     ion-button {
       margin-top: 10px;
     }
@@ -250,10 +270,11 @@ const TABLE_LABEL: Record<string, string> = {
     }
     .row {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
     }
     .small {
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
     }
     .file {
       display: block;
@@ -266,11 +287,11 @@ const TABLE_LABEL: Record<string, string> = {
     }
     .file input {
       width: 100%;
-      min-height: 44px;
+      min-height: var(--pz-target);
     }
     ul {
       padding-left: 18px;
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
     }
     .audit {
       display: grid;
@@ -292,6 +313,7 @@ export class DataPage implements ViewDidEnter {
   private readonly progression = inject(ProgressionService);
   private readonly catalog = inject(ExerciseService);
   private readonly toasts = inject(ToastController);
+  private readonly alerts = inject(AlertController);
 
   readonly loading = signal(true);
   readonly error = signal('');
@@ -310,12 +332,12 @@ export class DataPage implements ViewDidEnter {
       name: this.nameOf(id) + (s.machineName ? ` · ${s.machineName}` : ''),
       detail: [
         `Unidad: ${unitSuffix(s.unit, s.unitLabel)}`,
-        `tipo: ${s.kind.replace('_', ' ')}`,
-        s.minIncrement !== null ? `salto: ${s.minIncrement}` : 'salto sin definir',
+        `tipo: ${(LOAD_KIND_OPTIONS.find((k) => k.value === s.kind)?.label ?? s.kind).toLowerCase()}`,
+        s.minIncrement !== null ? `sube de a ${s.minIncrement}` : 'sin salto definido',
         s.scaleMin !== null || s.scaleMax !== null
           ? `rango: ${s.scaleMin ?? '–'} a ${s.scaleMax ?? '–'}`
-          : 'rango sin definir',
-        s.startLoad !== null ? `inicial: ${formatLoad(s.startLoad, s.unit, s.unitLabel)}` : 'carga inicial sin definir',
+          : 'sin rango definido',
+        s.startLoad !== null ? `inicial: ${formatLoad(s.startLoad, s.unit, s.unitLabel)}` : 'sin carga inicial',
       ].join(' · '),
     })),
   );
@@ -397,6 +419,14 @@ export class DataPage implements ViewDidEnter {
   }
 
   async reset(id: string) {
+    if (
+      !(await this.confirm(
+        'Quitar la configuración',
+        'Esta máquina volverá a usar kilogramos y escritura libre, sin salto mínimo ni rango. Tu historial de entrenamientos no cambia.',
+        'Quitar',
+      ))
+    )
+      return;
     try {
       await this.progression.resetSettings(id);
       this.settings.update((m) => {
@@ -441,6 +471,14 @@ export class DataPage implements ViewDidEnter {
       await this.toast('El archivo es demasiado grande (máximo 5 MB).');
       return;
     }
+    if (
+      !(await this.confirm(
+        'Importar entrenamientos',
+        `Se van a agregar a tu historial los entrenamientos de «${file.name}». Los que ya tienes no se duplican y los que traen datos inválidos se rechazan. No se puede deshacer en bloque.`,
+        'Importar',
+      ))
+    )
+      return;
     this.busy.set(true);
     this.importResult.set(null);
     try {
@@ -450,6 +488,20 @@ export class DataPage implements ViewDidEnter {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Pide confirmar una acción que cambia datos, explicando la consecuencia. */
+  private async confirm(header: string, message: string, ok: string): Promise<boolean> {
+    const alert = await this.alerts.create({
+      header,
+      message,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: ok, role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    return (await alert.onDidDismiss()).role === 'confirm';
   }
 
   private fileName(ext: string): string {
@@ -471,7 +523,10 @@ export class DataPage implements ViewDidEnter {
     const skip = new Set(['updated_at', 'created_at']);
     const changes = Object.keys(a.new_data)
       .filter((k) => !skip.has(k) && JSON.stringify(a.old_data[k]) !== JSON.stringify(a.new_data![k]))
-      .map((k) => `${k}: ${this.short(a.old_data[k])} → ${this.short(a.new_data![k])}`);
+      .map(
+        (k) =>
+          `${FIELD_LABEL[k] ?? k.replace(/_/g, ' ')}: ${this.short(a.old_data[k])} → ${this.short(a.new_data![k])}`,
+      );
     return changes.slice(0, 4).join(' · ') || 'Sin cambios visibles.';
   }
 
@@ -481,6 +536,7 @@ export class DataPage implements ViewDidEnter {
     return s.length > 40 ? s.slice(0, 40) + '…' : s;
   }
 
+  day = (iso: string) => formatDay(iso, true);
   text = (v: unknown): string => (typeof v === 'string' ? v : '');
   when = (iso: string) => new Date(iso).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
 

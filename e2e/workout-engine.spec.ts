@@ -452,22 +452,22 @@ async function skipRest(page: Page) {
 
 /** Recorre el día completo con series "limpias" y llega a la pantalla de cierre. */
 async function playWholeDay(page: Page, opts: { stopBefore?: 'top-rir' | 'backoff-rir' } = {}) {
-  await begin(page, 'Aproximación 1 de 2');
-  await main(page).click(); // Aproximación 1 lista
+  await begin(page, 'Calentamiento 1 de 2');
+  await main(page).click(); // Calentamiento 1 lista
   await skipRest(page);
-  await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+  await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
   await main(page).click();
   await skipRest(page);
-  await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+  await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
   await main(page).click();
   if (opts.stopBefore === 'top-rir') return;
   await pickRir(page, /Me quedaba 1/);
   await skipRest(page);
-  await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+  await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
   await main(page).click();
   if (opts.stopBefore === 'backoff-rir') return;
   await pickRir(page, /Me quedaban 2/);
-  await page.getByRole('button', { name: '8', exact: true }).click(); // calificación del ejercicio
+  await page.getByRole('radio', { name: '8', exact: true }).click(); // calificación del ejercicio
   await main(page).click(); // Siguiente ejercicio
   await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
   await begin(page, 'Serie 1 de 2');
@@ -478,10 +478,10 @@ async function playWholeDay(page: Page, opts: { stopBefore?: 'top-rir' | 'backof
   await main(page).click();
   await pickRir(page, /Me quedaba 1/);
   // Antes del drop no hay descanso.
-  await expect(heading(page, 'Drop set')).toBeVisible(WAIT);
+  await expect(heading(page, 'Bajada de peso')).toBeVisible(WAIT);
   await main(page).click();
   await pickRir(page, /No podía ni una más/);
-  await page.getByRole('button', { name: '9', exact: true }).click();
+  await page.getByRole('radio', { name: '9', exact: true }).click();
   await main(page).click(); // Terminar el día
   await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
 }
@@ -504,14 +504,14 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.screenshot({ path: shot('01-presentacion'), fullPage: true });
 
     // --- Aproximaciones: sin RIR, directo al descanso
-    await begin(page, 'Aproximación 1 de 2');
-    await expect(main(page)).toHaveText('Aproximación 1 lista');
+    await begin(page, 'Calentamiento 1 de 2');
+    await expect(main(page)).toHaveText('Calentamiento 1 lista');
     await expect(page.getByText(/te quedan 1 o 2 más/)).toHaveCount(0); // aproximación: sin RIR objetivo
     await main(page).click();
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
     await expect(page.getByTestId('rest-reason')).toHaveCount(0); // antes de una aproximación: sin motivo de carga
     await skipRest(page);
-    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+    await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
     await main(page).click();
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
     // Descanso previo a la serie top: aquí SÍ se explica la carga.
@@ -519,7 +519,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await skipRest(page);
 
     // --- Top set corto: pregunta "¿Qué pasó?"
-    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
     await expect(page.getByText(/te quedan 1 o 2 más/)).toBeVisible();
     const topLoad = await loadValue(page);
     await setReps(page, 4); // por debajo del mínimo (6)
@@ -537,13 +537,13 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     expect(topLoad).toBe('62.5');
     await page.getByRole('button', { name: 'Saltar descanso' }).click();
 
-    // --- Back-off a % del top set realmente usado
-    await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+    // --- Serie más liviana a % del top set realmente usado
+    await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
     const backoffLoad = Number(await loadValue(page));
     expect(Math.abs(backoffLoad - Number(topLoad) * 0.9)).toBeLessThanOrEqual(1.25); // redondeo al salto de 2,5
     await main(page).click();
     await pickRir(page, /Me quedaban 2/);
-    await page.getByRole('button', { name: '8', exact: true }).click();
+    await page.getByRole('radio', { name: '8', exact: true }).click();
     await main(page).click();
 
     // --- Ejercicio 2 con drop set sobre la carga REAL de la serie anterior
@@ -556,18 +556,19 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await setLoad(page, 40);
     await main(page).click();
     await pickRir(page, /Me quedaba 1/);
-    await expect(heading(page, 'Drop set')).toBeVisible(WAIT); // sin descanso previo
+    await expect(heading(page, 'Bajada de peso')).toBeVisible(WAIT); // sin descanso previo
     const dropLoad = Number(await loadValue(page));
     expect(dropLoad).toBeGreaterThanOrEqual(27.5);
     expect(dropLoad).toBeLessThanOrEqual(28.5); // 40 kg x 0,7 = 28
     await main(page).click();
     await pickRir(page, /No podía ni una más/);
-    await page.getByRole('button', { name: '9', exact: true }).click();
+    await page.getByRole('radio', { name: '9', exact: true }).click();
     await main(page).click();
 
     // --- Cierre: esfuerzo, molestia con intensidad y guardado
     await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
-    await page.getByRole('button', { name: '8', exact: true }).click(); // sRPE
+    await page.getByRole('radio', { name: '8', exact: true }).click(); // sRPE
+    await page.getByText('Contar más (opcional)').click(); // las preguntas opcionales van plegadas
     await page.getByRole('button', { name: 'Hombro' }).click();
     await expect(page.getByText('Intensidad de la molestia')).toBeVisible();
     await page
@@ -650,14 +651,14 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await boot(page, backend);
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
-    await begin(page, 'Aproximación 1 de 2');
+    await begin(page, 'Calentamiento 1 de 2');
     await main(page).click(); // aproximación 1 hecha -> descanso
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
     const before = await lsGet(page, draftKey);
     expect(before.sets).toHaveLength(1);
 
     await page.reload(); // la app se cierra y se reabre en pleno descanso: se retoma en la serie que falta
-    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible({ timeout: 20_000 });
+    await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible({ timeout: 20_000 });
     await autoplay(page);
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
@@ -671,7 +672,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     expect(await lsGet(page, draftKey)).toBeNull();
   });
 
-  test('DEFECTO D2: recargar justo tras "Serie top lista" (antes de elegir RIR) no debe duplicar la serie', async ({
+  test('DEFECTO D2: recargar justo tras "Serie principal lista" (antes de elegir RIR) no debe duplicar la serie', async ({
     page,
   }) => {
     const backend = new Backend();
@@ -681,7 +682,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await playWholeDay(page, { stopBefore: 'top-rir' });
     await expect(heading(page, '¿Cuántas repeticiones más podías hacer?')).toBeVisible();
     await page.reload();
-    await expect(heading(page, /Serie top|Back-off/)).toBeVisible({ timeout: 20_000 });
+    await expect(heading(page, /Serie principal|Serie más liviana/)).toBeVisible({ timeout: 20_000 });
     await autoplay(page);
     await page.getByRole('button', { name: 'Guardar' }).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
@@ -734,7 +735,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     expect(backend.logCalls).toHaveLength(1);
 
     backend.offline = false; // vuelve la red
-    await page.getByRole('button', { name: 'Volver al inicio' }).click();
+    await page.getByRole('button', { name: 'Volver a Hoy' }).click();
     await expect.poll(() => backend.logCalls.length, { timeout: 20_000 }).toBe(2);
     expect(backend.logCalls.map((c) => c['client_id'])).toEqual([cid, cid]);
     await expect.poll(() => lsGet(page, pendingKey), { timeout: 10_000 }).toBeNull();
@@ -757,7 +758,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await main(page).click();
     await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
     expect(await lsGet(page, pendingKey)).toHaveLength(1);
-    await page.getByRole('button', { name: 'Volver al inicio' }).click();
+    await page.getByRole('button', { name: 'Volver a Hoy' }).click();
     await expect.poll(() => backend.logCalls.length, { timeout: 20_000 }).toBe(2);
     await expect.poll(() => lsGet(page, pendingKey), { timeout: 10_000 }).toBeNull();
     expect(backend.stored.size).toBe(1);
@@ -784,8 +785,8 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await main(page).dblclick(); // Empezar
-    await expect(heading(page, 'Aproximación 1 de 2')).toBeVisible(WAIT);
-    await main(page).dblclick(); // Aproximación 1 lista
+    await expect(heading(page, 'Calentamiento 1 de 2')).toBeVisible(WAIT);
+    await main(page).dblclick(); // Calentamiento 1 lista
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
     const draft = await lsGet(page, draftKey);
     expect(draft.sets).toHaveLength(1);
@@ -797,7 +798,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await main(page).dblclick();
-    await expect(heading(page, 'Aproximación 1 de 2')).toBeVisible(WAIT);
+    await expect(heading(page, 'Calentamiento 1 de 2')).toBeVisible(WAIT);
     expect((await lsGet(page, draftKey)).sets).toHaveLength(0);
   });
 
@@ -809,13 +810,13 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await boot(page, backend);
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
-    await begin(page, 'Aproximación 1 de 2');
+    await begin(page, 'Calentamiento 1 de 2');
     await main(page).click();
     await skipRest(page);
-    await expect(heading(page, 'Aproximación 2 de 2')).toBeVisible(WAIT);
+    await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
     await main(page).click();
     await skipRest(page);
-    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
     await setReps(page, 4);
 
     const report: string[] = [];
@@ -885,7 +886,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await boot(page, backend);
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
-    await begin(page, 'Aproximación 1 de 2');
+    await begin(page, 'Calentamiento 1 de 2');
     const report: string[] = [];
     for (const [vp, size] of [
       ['pixel7', { width: 412, height: 915 }],
@@ -916,7 +917,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
       });
       report.push(`${vp}: ${JSON.stringify(m)}`);
       expect(m.scrollW, `${vp}: título recortado`).toBeLessThanOrEqual(m.clientW);
-      expect(m.visibleText, `${vp}: título visible`).toMatch(/^(Ejercicio )?1 de 2$/);
+      expect(m.visibleText, `${vp}: título visible`).toMatch(/^1 \/ 2$/);
       for (const k of ['input', 'field', 'minus', 'plus'] as const) {
         expect(m[k], `${vp}: ${k}`).toBeTruthy();
         expect(m[k]!.h, `${vp}: alto de ${k}`).toBeGreaterThanOrEqual(44);
@@ -941,14 +942,14 @@ async function autoplay(page: Page) {
     } else if (await heading(page, '¿Cuántas repeticiones más podías hacer?').isVisible()) {
       await page.getByRole('button', { name: /Me quedaban 2/ }).click();
     } else if (await heading(page, '¡Listo!').isVisible()) {
-      await page.getByRole('button', { name: '8', exact: true }).click();
+      await page.getByRole('radio', { name: '8', exact: true }).click();
       await main(page).click();
     } else if (await main(page).isVisible()) {
       const label = (await main(page).innerText()).trim();
-      if (/^(Empezar|Continuar|Serie extra)/.test(label)) {
+      if (/^(Empezar|Continuar|Serie extra)/i.test(label)) {
         await main(page).click();
         await page.waitForTimeout(4500); // cuenta regresiva
-      } else if (/lista$|^Listo$|^Terminar el día$|^Siguiente ejercicio$/.test(label)) {
+      } else if (/lista$|^Listo$|^Terminar el día$|^Siguiente ejercicio$/i.test(label)) {
         await main(page).click();
       }
     }
@@ -986,7 +987,7 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
 
   test('registro', async ({ page }) => {
     await page.goto('/registro');
-    await expect(page.locator('ion-input[formcontrolname=password]')).toBeVisible();
+    await expect(page.locator('input[formcontrolname=password]')).toBeVisible();
     await axeScan(page, 'registro');
   });
 
@@ -1007,12 +1008,12 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     };
     await scan('presentación del ejercicio');
 
-    await begin(page, 'Aproximación 1 de 2');
+    await begin(page, 'Calentamiento 1 de 2');
     await main(page).click();
     await skipRest(page);
     await main(page).click();
     await skipRest(page);
-    await expect(heading(page, 'Serie top')).toBeVisible(WAIT);
+    await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
     await scan('serie (top)');
 
     await setReps(page, 4);
@@ -1028,10 +1029,10 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     await page.getByRole('button', { name: 'Saltar descanso' }).click();
 
     // Resto del día con respuestas limpias (igual que playWholeDay, desde el back-off).
-    await expect(heading(page, 'Back-off')).toBeVisible(WAIT);
+    await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
     await main(page).click();
     await pickRir(page, /Me quedaban 2/);
-    await page.getByRole('button', { name: '8', exact: true }).click();
+    await page.getByRole('radio', { name: '8', exact: true }).click();
     await main(page).click();
     await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
     await begin(page, 'Serie 1 de 2');
@@ -1041,10 +1042,10 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
     await main(page).click();
     await pickRir(page, /Me quedaba 1/);
-    await expect(heading(page, 'Drop set')).toBeVisible(WAIT);
+    await expect(heading(page, 'Bajada de peso')).toBeVisible(WAIT);
     await main(page).click();
     await pickRir(page, /No podía ni una más/);
-    await page.getByRole('button', { name: '9', exact: true }).click();
+    await page.getByRole('radio', { name: '9', exact: true }).click();
     await main(page).click();
     await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
     await scan('fin del día');

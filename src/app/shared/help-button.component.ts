@@ -18,12 +18,12 @@ const TERMS = [
     text: 'Haz al menos 8. Si llegas a 12 y aún te sobran fuerzas, el peso está liviano: la próxima vez subirás.',
   },
   {
-    term: 'RIR',
-    text: 'Repeticiones en reserva: cuántas más podrías haber hecho, con buena técnica, al terminar la serie. RIR 2 = te quedaban 2. RIR 0 = no podías ni una más.',
+    term: 'Repeticiones en reserva',
+    text: 'Cuántas repeticiones más podrías haber hecho, con buena técnica, al terminar la serie. Si te quedaban 2, tenías 2 en reserva. Si no podías ni una más, 0: llegaste al máximo.',
   },
   {
-    term: 'RPE',
-    text: 'Qué tan duro fue, de 1 a 10. Va de la mano con el RIR: RPE 8 = te quedaban 2, RPE 10 = al límite.',
+    term: 'Qué tan duro fue',
+    text: 'Una forma de contar el esfuerzo, de 1 a 10. Va de la mano con las repeticiones en reserva: si te quedaban 2, fue duro (8 de 10); si no podías más, fue al máximo (10).',
   },
   {
     term: '¿Por qué no ir al límite?',
@@ -59,7 +59,13 @@ const TERMS = [
       <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
     </ion-button>
 
-    <ion-modal [isOpen]="open()" (didDismiss)="open.set(false)" [initialBreakpoint]="0.85" [breakpoints]="[0, 0.85, 1]">
+    <ion-modal
+      aria-label="Ayuda"
+      [isOpen]="open()"
+      (didDismiss)="open.set(false)"
+      [initialBreakpoint]="0.85"
+      [breakpoints]="[0, 0.85, 1]"
+    >
       <ng-template>
         <ion-header>
           <ion-toolbar>

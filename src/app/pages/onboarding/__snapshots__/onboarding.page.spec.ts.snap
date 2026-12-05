@@ -1,0 +1,81 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`OnboardingPage: lo guardado es idéntico al del cuestionario anterior > guarda el mismo objeto de salud y las mismas lesiones 1`] = `
+[
+  {
+    "activity_level": "activo",
+    "consent_health_data": true,
+    "days_per_week": 4,
+    "experience": "intermedio",
+    "focus_areas": [
+      "gluteos",
+    ],
+    "goal": "ganar_musculo",
+    "goal_detail": "subir mi sentadilla",
+    "has_medical_condition": true,
+    "last_trained": "entre_1_y_6_meses",
+    "medical_notes": "asma",
+    "muscle_frequency": {
+      "pecho": 2,
+    },
+    "nutrition_phase": "mantenimiento",
+    "past_activities": [
+      "pesas",
+    ],
+    "place_equipment": {
+      "casa": [
+        "mancuernas",
+      ],
+      "smartfit": [
+        "barra",
+        "mancuernas",
+        "banco",
+        "rack",
+        "smith",
+        "poleas",
+        "maquinas",
+        "cardio",
+        "hip_thrust",
+        "dominadas_asistidas",
+        "multifuncional",
+        "barra_dominadas",
+      ],
+    },
+    "places": [
+      "smartfit",
+      "casa",
+    ],
+    "pregnancy_status": "no",
+    "secondary_goals": [
+      "fuerza",
+    ],
+    "session_minutes": 75,
+    "sleep_hours": "entre_7_y_8",
+    "sports": [
+      "running",
+    ],
+    "strength_marks": {
+      "sentadilla": {
+        "kg": 80,
+        "reps": 5,
+      },
+    },
+    "stress_level": "medio",
+    "training_approach": "equilibrado",
+    "training_styles": [
+      "pesas",
+      "otro",
+    ],
+    "training_styles_other": "natación",
+  },
+  [
+    {
+      "body_area": "rodilla",
+      "description": " menisco ",
+      "kind": "lesion",
+      "status": "activa",
+      "year": 2022,
+    },
+  ],
+]
+`;

@@ -31,7 +31,7 @@ import { MessageService } from '../core/message.service';
       right: 2px;
       min-width: 16px;
       height: 16px;
-      font-size: 0.65rem;
+      font-size: var(--pz-text-xs);
       line-height: 16px;
       padding: 0 4px;
       border-radius: 8px;
