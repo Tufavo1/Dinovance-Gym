@@ -11,7 +11,10 @@
           "/index.html",
           "/manifest.webmanifest",
           "/*.css",
-          "/*.js"
+          "/*.js",
+          "/assets/fonts/**",
+          "/assets/icon/icon-mark.png",
+          "/assets/wordmark.png"
         ]
       }
     },
@@ -20,19 +23,14 @@
       "installMode": "lazy",
       "updateMode": "prefetch",
       "resources": {
-        "files": [
-          "/assets/**",
-          "/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)"
-        ]
+        "files": ["/assets/**", "!/assets/splash/**", "/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|otf|ttf|woff|woff2)"]
       }
     }
   ],
   "dataGroups": [
     {
       "name": "exercise-images",
-      "urls": [
-        "https://raw.githubusercontent.com/yuhonas/free-exercise-db/**"
-      ],
+      "urls": ["https://raw.githubusercontent.com/yuhonas/free-exercise-db/**"],
       "cacheConfig": {
         "strategy": "performance",
         "maxSize": 400,

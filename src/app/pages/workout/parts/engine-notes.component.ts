@@ -30,20 +30,20 @@ import { IonButton } from '@ionic/angular';
     .notice {
       margin: 8px 0;
       padding: 10px 12px;
-      border-radius: var(--dv-radius);
-      background: color-mix(in srgb, var(--ion-color-warning) 18%, var(--ion-card-background));
-      border: 1px solid color-mix(in srgb, var(--ion-color-warning) 60%, transparent);
+      border-radius: var(--pz-radius-control);
+      background: color-mix(in srgb, var(--pz-warn) 14%, var(--pz-surface));
+      border: 1px solid var(--pz-warn);
     }
     .notice p {
       margin: 0 0 6px;
     }
     .why {
       margin: 8px 0;
-      font-size: 0.9rem;
+      font-size: var(--pz-text-sm);
     }
     .why summary {
-      color: var(--ion-color-primary);
-      min-height: 44px;
+      color: var(--pz-accent-text);
+      min-height: var(--pz-target);
       display: flex;
       align-items: center;
       cursor: pointer;

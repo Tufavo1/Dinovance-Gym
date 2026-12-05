@@ -1,0 +1,109 @@
+/*
+ * Sistema de diseño "Pizarra de entrenador".
+ * Claro = papel cálido y tinta; oscuro = pizarra y tiza.
+ * Los colores salen de src/theme/palette.ts (contrast.spec.ts comprueba que coinciden
+ * y que cumplen WCAG 2.2 AA). Usa siempre estas variables, nunca colores sueltos.
+ */
+:root {
+  /* Color (claro) */
+  --pz-bg: #f6f1e8;
+  --pz-surface: #fffdf8;
+  --pz-text: #1b1a17;
+  --pz-text-2: #4a463f;
+  --pz-line: #d9d1c3;
+  --pz-line-strong: #8c8373;
+  --pz-accent: #c23e1b;
+  --pz-on-accent: #ffffff;
+  --pz-accent-text: #b83a18;
+  --pz-ok: #3f5a1f;
+  --pz-warn: #8a5a00;
+  --pz-danger: #a8321e;
+  --pz-accent-rgb: 194, 62, 27;
+  --pz-ok-rgb: 63, 90, 31;
+  --pz-warn-rgb: 138, 90, 0;
+  --pz-danger-rgb: 168, 50, 30;
+
+  /* Pizarra fija para cabeceras de marca (hero) en ambos temas */
+  --pz-board: #161a17;
+  --pz-chalk: #ede8dc;
+  --pz-chalk-2: #b9b3a6;
+  --pz-board-accent: #ff7a52;
+
+  /* Elevación: sombras sutiles y cálidas */
+  --pz-shadow: 0 1px 2px rgba(60, 40, 10, 0.06), 0 4px 12px rgba(60, 40, 10, 0.05);
+
+  /* Tipografía. html usa 106.25 % (17 px con el tamaño por defecto del sistema); todo en rem
+     para respetar el tamaño de texto que elija la persona. */
+  --pz-font-text:
+    'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pz-font-display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', system-ui, sans-serif;
+  --pz-text-xs: 0.83rem; /* 14 px: mínimo absoluto */
+  --pz-text-sm: 0.8824rem; /* 15 px */
+  --pz-text-md: 1rem; /* 17 px */
+  --pz-text-lg: 1.1765rem; /* 20 px */
+  --pz-display-1: clamp(1.647rem, 1.4rem + 1vw, 1.882rem); /* 28-32 px */
+  --pz-display-2: clamp(2.118rem, 1.8rem + 1.4vw, 2.5rem); /* 36-42 px */
+  --pz-display-3: clamp(2.824rem, 2.3rem + 2.2vw, 3.294rem); /* 48-56 px */
+  --pz-leading: 1.5;
+
+  /* Espaciado (base 4) */
+  --pz-space-1: 4px;
+  --pz-space-2: 8px;
+  --pz-space-3: 12px;
+  --pz-space-4: 16px;
+  --pz-space-5: 24px;
+  --pz-space-6: 32px;
+  --pz-space-7: 48px;
+  --pz-space-8: 64px;
+
+  /* Radios: controles 10, tarjetas 16 */
+  --pz-radius-control: 10px;
+  --pz-radius-card: 16px;
+
+  /* Objetivo táctil mínimo */
+  --pz-target: 48px;
+
+  /* Movimiento */
+  --pz-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --pz-dur-1: 120ms;
+  --pz-dur-2: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  :root.md,
+  :root.ios {
+    --pz-bg: #161a17;
+    --pz-surface: #1f2420;
+    --pz-text: #ede8dc;
+    --pz-text-2: #b9b3a6;
+    --pz-line: #2e342f;
+    --pz-line-strong: #7a8479;
+    --pz-accent: #ff7a52;
+    --pz-on-accent: #161a17;
+    --pz-accent-text: #ff7a52;
+    --pz-ok: #a3c46a;
+    --pz-warn: #e3b04b;
+    --pz-danger: #ff8a75;
+    --pz-accent-rgb: 255, 122, 82;
+    --pz-ok-rgb: 163, 196, 106;
+    --pz-warn-rgb: 227, 176, 75;
+    --pz-danger-rgb: 255, 138, 117;
+
+    --pz-board: #1f2420;
+
+    /* En oscuro la elevación la da el borde de línea, no la sombra */
+    --pz-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

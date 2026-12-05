@@ -1,22 +1,16 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, type OnDestroy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { IonButton, IonContent, IonInput, IonInputPasswordToggle, ToastController } from '@ionic/angular';
+import { IonButton, IonContent, IonIcon } from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { AuthService, translateAuthError } from '../../core/auth.service';
 
 @Component({
   selector: 'app-login',
-  imports: [
-    ReactiveFormsModule,
-    RouterLink,
-    IonContent,
-    IonInput,
-    IonInputPasswordToggle,
-    IonButton,
-    BrandLogoComponent,
-  ],
+  imports: [ReactiveFormsModule, RouterLink, IonContent, IonButton, IonIcon, BrandLogoComponent],
   template: `
     <ion-content>
       <app-brand-logo tagline="Entrena con ciencia, no con suerte"></app-brand-logo>
@@ -24,28 +18,50 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
         <h1>Bienvenido/a</h1>
         <p class="hint">Inicia sesión para ver tu rutina.</p>
 
-        <ion-input
-          label="Correo"
-          labelPlacement="floating"
-          fill="outline"
-          type="email"
-          inputmode="email"
-          autocomplete="email"
-          formControlName="email"
-        ></ion-input>
+        <div class="pz-field">
+          <label class="pz-label" for="login-email">Correo</label>
+          <input
+            id="login-email"
+            class="pz-input"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            formControlName="email"
+            [attr.aria-invalid]="errors().email ? 'true' : null"
+            [attr.aria-describedby]="errors().email ? 'login-email-error' : null"
+          />
+          @if (errors().email) {
+            <p class="field-error" id="login-email-error" role="alert">{{ errors().email }}</p>
+          }
+        </div>
 
-        <ion-input
-          label="Contraseña"
-          labelPlacement="floating"
-          fill="outline"
-          type="password"
-          autocomplete="current-password"
-          formControlName="password"
-        >
-          <ion-input-password-toggle slot="end"></ion-input-password-toggle>
-        </ion-input>
+        <div class="pz-field">
+          <label class="pz-label" for="login-password">Contraseña</label>
+          <div class="pz-pass">
+            <input
+              id="login-password"
+              class="pz-input"
+              [type]="showPassword() ? 'text' : 'password'"
+              autocomplete="current-password"
+              formControlName="password"
+              [attr.aria-invalid]="errors().password ? 'true' : null"
+              [attr.aria-describedby]="errors().password ? 'login-password-error' : null"
+            />
+            <button
+              type="button"
+              aria-label="Mostrar contraseña"
+              [attr.aria-pressed]="showPassword()"
+              (click)="showPassword.set(!showPassword())"
+            >
+              <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
+            </button>
+          </div>
+          @if (errors().password) {
+            <p class="field-error" id="login-password-error" role="alert">{{ errors().password }}</p>
+          }
+        </div>
 
-        <ion-button type="submit" expand="block" [disabled]="busy()">
+        <ion-button type="submit" expand="block" size="large" [disabled]="busy()" [attr.aria-busy]="busy()">
           {{ busy() ? 'Entrando...' : 'Entrar' }}
         </ion-button>
 
@@ -54,42 +70,63 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
     </ion-content>
   `,
 })
-export class LoginPage {
+export class LoginPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
-  private readonly toasts = inject(ToastController);
 
   readonly busy = signal(false);
+  readonly showPassword = signal(false);
+  /** Errores en llano, cada uno junto a su campo. */
+  readonly errors = signal<{ email?: string; password?: string }>({});
 
   readonly form = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required]],
   });
 
+  constructor() {
+    addIcons({ eyeOutline, eyeOffOutline });
+  }
+
+  ionViewWillLeave() {
+    this.showPassword.set(false);
+  }
+
+  ngOnDestroy() {
+    this.showPassword.set(false);
+  }
+
   async submit() {
-    if (this.form.invalid || this.busy()) {
-      await this.toast('Escribe tu correo y contraseña.');
+    if (this.busy()) return;
+    const c = this.form.controls;
+    if (this.form.invalid) {
+      this.errors.set({
+        email: c.email.invalid
+          ? c.email.hasError('required')
+            ? 'Escribe tu correo.'
+            : 'Revisa tu correo: parece que le falta algo.'
+          : undefined,
+        password: c.password.invalid ? 'Escribe tu contraseña.' : undefined,
+      });
       return;
     }
+    this.errors.set({});
+    // La contraseña no queda a la vista al enviar el formulario.
+    this.showPassword.set(false);
     this.busy.set(true);
     try {
       const { email, password } = this.form.getRawValue();
       const { error } = await this.auth.signIn(email!.trim().toLowerCase(), password!);
       if (error) {
-        await this.toast(translateAuthError(error.message));
+        this.errors.set({ password: translateAuthError(error.message) });
         return;
       }
       await this.router.navigateByUrl('/home', { replaceUrl: true });
     } catch {
-      await this.toast('No se pudo conectar. Revisa tu internet.');
+      this.errors.set({ password: 'No se pudo conectar. Revisa tu internet.' });
     } finally {
       this.busy.set(false);
     }
-  }
-
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3500, position: 'top' });
-    await t.present();
   }
 }

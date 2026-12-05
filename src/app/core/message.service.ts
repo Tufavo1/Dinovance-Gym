@@ -1,5 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
+import { formatDecimal, plural } from './format-number';
 import { AuthService } from './auth.service';
 import { proteinTarget, weeklyRange } from './evidence/programming';
 import { localStore } from './local-store';
@@ -96,7 +97,7 @@ export class MessageService {
           icon: 'trophy-outline',
           tone: 'success',
           title: '¡Semana cumplida!',
-          body: `Completaste tus ${goalDays} entrenamientos de esta semana. La constancia es lo que más pesa en los resultados.`,
+          body: `Completaste ${goalDays} ${plural(goalDays, 'entrenamiento', 'entrenamientos')} esta semana. La constancia es lo que más pesa en los resultados.`,
           link: '/progreso',
         });
       }
@@ -109,7 +110,7 @@ export class MessageService {
             icon: 'ribbon-outline',
             tone: 'success',
             title: 'Nuevo récord de fuerza',
-            body: `${exerciseName(t.exercise)}: tu 1RM estimado subió de ${t.first} a ${t.last} kg.`,
+            body: `${exerciseName(t.exercise)}: tu máximo estimado subió de ${formatDecimal(t.first, 1)} a ${formatDecimal(t.last, 1)} kg.`,
             link: '/progreso',
           });
           break;
@@ -122,7 +123,7 @@ export class MessageService {
           id: `inactive-${week}`,
           icon: 'time-outline',
           tone: 'warning',
-          title: `Llevas ${stats.daysSinceLast} días sin entrenar`,
+          title: `Llevas ${stats.daysSinceLast} ${plural(stats.daysSinceLast, 'día', 'días')} sin entrenar`,
           body: 'Retomar pronto evita perder el ritmo. Si te sientes cansado, haz una sesión más corta: es mejor que saltarla.',
           link: '/home',
         });
@@ -145,10 +146,10 @@ export class MessageService {
           id: `deload-${week}`,
           icon: 'battery-half-outline',
           tone: 'warning',
-          title: 'Considera una semana de descarga',
+          title: 'Considera una semana más suave (descarga)',
           body: fatigued
-            ? 'Tus últimas sesiones fueron al límite (RIR ≈ 0 y esfuerzo 9 o más). Una semana con la mitad de series te ayuda a recuperarte y volver más fuerte.'
-            : `Llevas ${stats.streakWeeks} semanas seguidas entrenando. Cada ${meso} semanas conviene una descarga: la mitad de series, mismo peso.`,
+            ? 'Tus últimas sesiones fueron al límite (casi al fallo, sin repeticiones de sobra, y esfuerzo 9 o más). Una semana con la mitad de series te ayuda a recuperarte y volver más fuerte.'
+            : `Llevas ${stats.streakWeeks} ${plural(stats.streakWeeks, 'semana seguida', 'semanas seguidas')} entrenando. Cada ${meso} ${plural(meso, 'semana', 'semanas')} conviene una semana más suave (descarga): la mitad de series, mismo peso.`,
           link: '/ciencia',
         });
       }
@@ -162,8 +163,8 @@ export class MessageService {
               id: `volume-${m}-${week}`,
               icon: 'warning-outline',
               tone: 'warning',
-              title: `Mucho volumen en ${MUSCLE_ES[m] ?? m}`,
-              body: `Hiciste ${n} series en 7 días y tu rango es ${r[0]} a ${r[1]}. Más no siempre es mejor: si notas dolor o cansancio, baja una serie por ejercicio.`,
+              title: `Muchas series en ${MUSCLE_ES[m] ?? m}`,
+              body: `Hiciste ${formatDecimal(n, 1)} ${plural(n, 'serie', 'series')} en 7 días y tu rango es ${r[0]} a ${r[1]}. Más no siempre es mejor: si notas dolor o cansancio, baja una serie por ejercicio.`,
               link: '/progreso',
             });
             break;

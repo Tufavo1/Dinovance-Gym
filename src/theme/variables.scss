@@ -1,84 +1,147 @@
-// Paleta Dinovance: azul noche del logo + verde azulado (teal) + crema.
+// Mapeo del sistema "Pizarra de entrenador" (tokens.scss) a las variables de Ionic.
+// Ionic conserva su modo por plataforma (ios / md); aquí solo se pone la identidad por encima.
+
 :root {
-  --ion-color-primary: #0e7490;
-  --ion-color-primary-rgb: 14, 116, 144;
-  --ion-color-primary-contrast: #ffffff;
+  --ion-font-family: var(--pz-font-text);
+
+  --ion-color-primary: var(--pz-accent);
+  --ion-color-primary-rgb: var(--pz-accent-rgb);
+  --ion-color-primary-contrast: var(--pz-on-accent);
   --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #0c667f;
-  --ion-color-primary-tint: #2683a0;
+  --ion-color-primary-shade: color-mix(in srgb, var(--pz-accent) 88%, black);
+  --ion-color-primary-tint: color-mix(in srgb, var(--pz-accent) 90%, white);
 
-  --ion-color-secondary: #22d3ee;
-  --ion-color-secondary-rgb: 34, 211, 238;
-  --ion-color-secondary-contrast: #062a33;
-  --ion-color-secondary-contrast-rgb: 6, 42, 51;
-  --ion-color-secondary-shade: #1dbad1;
-  --ion-color-secondary-tint: #38d7f0;
+  // "secondary" es la tinta (contornos y botones neutros).
+  --ion-color-secondary: var(--pz-text);
+  --ion-color-secondary-rgb: 27, 26, 23;
+  --ion-color-secondary-contrast: var(--pz-bg);
+  --ion-color-secondary-contrast-rgb: 246, 241, 232;
+  --ion-color-secondary-shade: color-mix(in srgb, var(--pz-text) 88%, black);
+  --ion-color-secondary-tint: color-mix(in srgb, var(--pz-text) 90%, white);
 
-  --ion-color-tertiary: #f59e0b;
-  --ion-color-tertiary-rgb: 245, 158, 11;
-  --ion-color-tertiary-contrast: #1f1400;
-  --ion-color-tertiary-contrast-rgb: 31, 20, 0;
-  --ion-color-tertiary-shade: #d88b09;
-  --ion-color-tertiary-tint: #f6a823;
+  --ion-color-tertiary: var(--pz-warn);
+  --ion-color-tertiary-rgb: var(--pz-warn-rgb);
+  --ion-color-tertiary-contrast: var(--pz-bg);
+  --ion-color-tertiary-contrast-rgb: 246, 241, 232;
+  --ion-color-tertiary-shade: color-mix(in srgb, var(--pz-warn) 88%, black);
+  --ion-color-tertiary-tint: color-mix(in srgb, var(--pz-warn) 90%, white);
 
-  --ion-color-success: #15803d;
-  --ion-color-success-rgb: 21, 128, 61;
-  --ion-color-success-contrast: #ffffff;
+  --ion-color-success: var(--pz-ok);
+  --ion-color-success-rgb: var(--pz-ok-rgb);
+  --ion-color-success-contrast: #fff;
   --ion-color-success-contrast-rgb: 255, 255, 255;
-  --ion-color-success-shade: #13713a;
-  --ion-color-success-tint: #2a8d52;
+  --ion-color-success-shade: color-mix(in srgb, var(--pz-ok) 88%, black);
+  --ion-color-success-tint: color-mix(in srgb, var(--pz-ok) 90%, white);
 
-  --ion-background-color: #f4f7fa;
-  --ion-background-color-rgb: 244, 247, 250;
-  --ion-text-color: #0f172a;
-  --ion-text-color-rgb: 15, 23, 42;
-  --ion-color-medium: #5b6b7f;
-  --ion-color-light: #e8eef4;
-  --ion-item-background: #ffffff;
-  --ion-card-background: #ffffff;
-  --ion-toolbar-background: #0f172a;
-  --ion-toolbar-color: #ffffff;
-  --ion-tab-bar-background: #ffffff;
-  --ion-tab-bar-color: #5b6b7f;
-  --ion-tab-bar-color-selected: #0e7490;
-  --ion-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --ion-color-warning: var(--pz-warn);
+  --ion-color-warning-rgb: var(--pz-warn-rgb);
+  --ion-color-warning-contrast: #fff;
+  --ion-color-warning-contrast-rgb: 255, 255, 255;
+  --ion-color-warning-shade: color-mix(in srgb, var(--pz-warn) 88%, black);
+  --ion-color-warning-tint: color-mix(in srgb, var(--pz-warn) 90%, white);
 
-  --dv-chart2: #0891b2;
-  --dv-radius: 16px;
-  --dv-border: rgba(15, 23, 42, 0.08);
-  --dv-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.05);
+  --ion-color-danger: var(--pz-danger);
+  --ion-color-danger-rgb: var(--pz-danger-rgb);
+  --ion-color-danger-contrast: #fff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: color-mix(in srgb, var(--pz-danger) 88%, black);
+  --ion-color-danger-tint: color-mix(in srgb, var(--pz-danger) 90%, white);
+
+  --ion-color-dark: var(--pz-text);
+  --ion-color-dark-rgb: 27, 26, 23;
+  --ion-color-dark-contrast: var(--pz-bg);
+  --ion-color-dark-contrast-rgb: 246, 241, 232;
+
+  --ion-color-medium: var(--pz-text-2);
+  --ion-color-medium-rgb: 74, 70, 63;
+  --ion-color-medium-contrast: var(--pz-bg);
+  --ion-color-medium-contrast-rgb: 246, 241, 232;
+  --ion-color-medium-shade: color-mix(in srgb, var(--pz-text-2) 88%, black);
+  --ion-color-medium-tint: color-mix(in srgb, var(--pz-text-2) 90%, white);
+
+  --ion-color-light: color-mix(in srgb, var(--pz-text) 7%, var(--pz-bg));
+  --ion-color-light-rgb: 235, 229, 217;
+  --ion-color-light-contrast: var(--pz-text);
+  --ion-color-light-contrast-rgb: 27, 26, 23;
+  --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 12%, var(--pz-bg));
+  --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 4%, var(--pz-bg));
+
+  --ion-background-color: var(--pz-bg);
+  --ion-background-color-rgb: 246, 241, 232;
+  --ion-text-color: var(--pz-text);
+  --ion-text-color-rgb: 27, 26, 23;
+  --ion-item-background: var(--pz-surface);
+  --ion-card-background: var(--pz-surface);
+  --ion-toolbar-background: var(--pz-bg);
+  --ion-toolbar-color: var(--pz-text);
+  --ion-tab-bar-background: var(--pz-bg);
+  --ion-tab-bar-color: var(--pz-text-2);
+  --ion-tab-bar-color-selected: var(--pz-text);
+  --ion-border-color: var(--pz-line);
+
+  // Escala de grises de Ionic derivada de tinta sobre papel (cálida en ambos temas). Desde el paso 500
+  // se usa para texto (Ionic la aplica al contenido de tarjetas y a textos atenuados): contraste ≥ 4.5:1.
+  --ion-color-step-50: color-mix(in srgb, var(--pz-text) 5%, var(--pz-bg));
+  --ion-color-step-100: color-mix(in srgb, var(--pz-text) 10%, var(--pz-bg));
+  --ion-color-step-150: color-mix(in srgb, var(--pz-text) 15%, var(--pz-bg));
+  --ion-color-step-200: color-mix(in srgb, var(--pz-text) 20%, var(--pz-bg));
+  --ion-color-step-250: color-mix(in srgb, var(--pz-text) 25%, var(--pz-bg));
+  --ion-color-step-300: color-mix(in srgb, var(--pz-text) 30%, var(--pz-bg));
+  --ion-color-step-350: color-mix(in srgb, var(--pz-text) 35%, var(--pz-bg));
+  --ion-color-step-400: var(--pz-text-2);
+  --ion-color-step-450: var(--pz-text-2);
+  --ion-color-step-500: var(--pz-text-2);
+  --ion-color-step-550: var(--pz-text-2);
+  --ion-color-step-600: var(--pz-text-2);
+  --ion-color-step-650: color-mix(in srgb, var(--pz-text) 82%, var(--pz-bg));
+  --ion-color-step-700: color-mix(in srgb, var(--pz-text) 86%, var(--pz-bg));
+  --ion-color-step-750: color-mix(in srgb, var(--pz-text) 89%, var(--pz-bg));
+  --ion-color-step-800: color-mix(in srgb, var(--pz-text) 92%, var(--pz-bg));
+  --ion-color-step-850: color-mix(in srgb, var(--pz-text) 94%, var(--pz-bg));
+  --ion-color-step-900: color-mix(in srgb, var(--pz-text) 96%, var(--pz-bg));
+  --ion-color-step-950: color-mix(in srgb, var(--pz-text) 98%, var(--pz-bg));
+
+  // Tokens heredados de la versión anterior (los usan varias pantallas).
+  --dv-chart2: var(--pz-ok);
+  --dv-radius: var(--pz-radius-card);
+  --dv-border: var(--pz-line);
+  --dv-shadow: var(--pz-shadow);
 }
 
 @media (prefers-color-scheme: dark) {
   :root,
   :root.md,
   :root.ios {
-    --ion-color-primary: #22d3ee;
-    --ion-color-primary-rgb: 34, 211, 238;
-    --ion-color-primary-contrast: #062a33;
-    --ion-color-primary-contrast-rgb: 6, 42, 51;
-    --ion-color-primary-shade: #1dbad1;
-    --ion-color-primary-tint: #38d7f0;
-    --ion-color-success: #4ade80;
-    --ion-color-success-rgb: 74, 222, 128;
-    --ion-color-success-contrast: #052e16;
-    --ion-color-success-shade: #41c471;
-    --ion-color-success-tint: #5ce18d;
+    --ion-color-primary-contrast-rgb: 22, 26, 23;
+    --ion-color-secondary-rgb: 237, 232, 220;
+    --ion-color-secondary-contrast-rgb: 22, 26, 23;
+    --ion-color-tertiary-contrast-rgb: 22, 26, 23;
+    --ion-color-success-contrast: var(--pz-bg);
+    --ion-color-success-contrast-rgb: 22, 26, 23;
+    --ion-color-warning-contrast: var(--pz-bg);
+    --ion-color-warning-contrast-rgb: 22, 26, 23;
+    --ion-color-danger-contrast: var(--pz-bg);
+    --ion-color-danger-contrast-rgb: 22, 26, 23;
+    --ion-color-dark-rgb: 237, 232, 220;
+    --ion-color-dark-contrast-rgb: 22, 26, 23;
+    --ion-color-medium-rgb: 185, 179, 166;
+    --ion-color-medium-contrast-rgb: 22, 26, 23;
+    --ion-color-light-rgb: 41, 46, 42;
+    --ion-color-light-contrast-rgb: 237, 232, 220;
+    --ion-background-color-rgb: 22, 26, 23;
+    --ion-text-color-rgb: 237, 232, 220;
+    --ion-color-light: color-mix(in srgb, var(--pz-text) 9%, var(--pz-bg));
+    --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 14%, var(--pz-bg));
+    --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 5%, var(--pz-bg));
+    --ion-tab-bar-color-selected: var(--pz-text);
 
-    --ion-background-color: #0b1220;
-    --ion-background-color-rgb: 11, 18, 32;
-    --ion-text-color: #e6edf5;
-    --ion-text-color-rgb: 230, 237, 245;
-    --ion-color-medium: #93a3b8;
-    --ion-color-light: #17233a;
-    --ion-item-background: #121d33;
-    --ion-card-background: #121d33;
-    --ion-toolbar-background: #0b1220;
-    --ion-tab-bar-background: #0f1a2e;
-    --ion-tab-bar-color: #93a3b8;
-    --ion-tab-bar-color-selected: #22d3ee;
-    --dv-chart2: #22d3ee;
-    --dv-border: rgba(255, 255, 255, 0.08);
-    --dv-shadow: none;
+    // Ionic fija estas variables en :root.md y :root.ios (más específico que :root): se repiten aquí.
+    --ion-background-color: var(--pz-bg);
+    --ion-text-color: var(--pz-text);
+    --ion-item-background: var(--pz-surface);
+    --ion-card-background: var(--pz-surface);
+    --ion-toolbar-background: var(--pz-bg);
+    --ion-tab-bar-background: var(--pz-bg);
+    --ion-tab-bar-background-focused: var(--pz-surface);
   }
 }

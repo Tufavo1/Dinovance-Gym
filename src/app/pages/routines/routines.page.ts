@@ -1,30 +1,32 @@
 import { Component, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { addIcons } from 'ionicons';
 import { createOutline } from 'ionicons/icons';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
 import {
-  IonBadge,
+  AlertController,
   IonButton,
   IonContent,
   IonButtons,
   IonHeader,
   IonIcon,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonNote,
   IonRefresher,
   IonRefresherContent,
-  IonSpinner,
   IonTitle,
   IonToolbar,
+  ToastController,
   type RefresherCustomEvent,
   type ViewDidEnter,
 } from '@ionic/angular';
 
-import { GOAL_OPTIONS, PLACE_OPTIONS, labelOf } from '../../core/models';
+import { PLACE_OPTIONS, labelOf } from '../../core/models';
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
+import { formatDay } from '../../shared/format';
+import { goalLabel } from '../../shared/goal-label';
+import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
+import { plural } from '../../shared/plural';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 /** Historial: todas las rutinas que la persona ha generado (solo las suyas, por RLS). */
@@ -39,22 +41,22 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     IonToolbar,
     IonTitle,
     IonContent,
-    IonList,
-    IonItem,
-    IonLabel,
-    IonBadge,
-    IonNote,
     IonButton,
-    IonSpinner,
     IonRefresher,
     IonRefresherContent,
     TabBarComponent,
+    PlanSwitcherComponent,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
         <ion-title>Mis rutinas</ion-title>
         <ion-buttons slot="end"><app-header-actions></app-header-actions></ion-buttons>
+      </ion-toolbar>
+      <ion-toolbar>
+        <app-plan-switcher active="rutinas"></app-plan-switcher>
       </ion-toolbar>
     </ion-header>
 
@@ -65,51 +67,139 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
 
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="3" label="Cargando tus rutinas"></app-skeleton>
         } @else if (error()) {
-          <ion-note color="danger">{{ error() }}</ion-note>
-          <ion-button expand="block" (click)="load()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No pudimos cargar tus rutinas"
+            [text]="error()"
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else if (items().length === 0) {
-          <h1>Aún no tienes rutinas</h1>
-          <p class="hint">Cuando generes una, quedará guardada aquí.</p>
-          <ion-button expand="block" size="large" routerLink="/rutina">Generar mi rutina</ion-button>
-          <ion-button expand="block" fill="outline" routerLink="/crear-rutina"
-            ><ion-icon slot="start" name="create-outline"></ion-icon>Crear mi rutina a mano</ion-button
+          <app-state-message
+            title="Aún no tienes rutinas"
+            text="Cuando generes una, quedará guardada aquí para que puedas volver a usarla."
+            actionLabel="Generar mi rutina"
+            (action)="generate()"
           >
+            <ion-button expand="block" fill="outline" routerLink="/crear-rutina">
+              <ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>Crear mi rutina a mano
+            </ion-button>
+          </app-state-message>
         } @else {
-          <ion-button expand="block" fill="outline" routerLink="/crear-rutina"
-            ><ion-icon slot="start" name="create-outline"></ion-icon>Crear mi rutina a mano</ion-button
-          >
-          <p class="hint">Todas tus rutinas. Toca una para verla o volver a usarla.</p>
-          <ion-list lines="full" class="group">
+          <p class="hint">Todas tus rutinas. Elige una para usarla o verla.</p>
+          <ul class="cards">
             @for (r of items(); track r.id) {
-              <ion-item button [routerLink]="r.is_active ? '/rutina' : '/rutina/' + r.id">
-                <ion-label class="ion-text-wrap">
-                  <h3>{{ goal(r.goal) }}</h3>
-                  <p>{{ r.days_per_week }} días · {{ place(r.place) }} · {{ date(r.created_at) }}</p>
-                </ion-label>
-                @if (r.is_active) {
-                  <ion-badge slot="end" color="success">En uso</ion-badge>
-                }
-              </ion-item>
+              <li class="card" [class.active]="r.is_active">
+                <div class="top">
+                  <h2 class="name">{{ r.name || goal(r.goal) }}</h2>
+                  @if (r.is_active) {
+                    <span class="pz-ribbon">Activa</span>
+                  }
+                </div>
+                <p class="meta">{{ days(r) }} · {{ place(r.place) }}</p>
+                <p class="meta">{{ goal(r.goal) }} · creada el {{ date(r.created_at) }}</p>
+                <div class="actions">
+                  @if (!r.is_active) {
+                    <ion-button expand="block" [disabled]="busy()" (click)="use(r)">Usar esta rutina</ion-button>
+                  }
+                  <div class="row">
+                    <ion-button
+                      fill="outline"
+                      [routerLink]="r.is_active ? '/rutina' : '/rutina/' + r.id"
+                      [attr.aria-label]="'Ver ' + (r.name || goal(r.goal))"
+                      >Ver</ion-button
+                    >
+                    @if (!r.is_active) {
+                      <ion-button
+                        fill="clear"
+                        color="danger"
+                        [disabled]="busy()"
+                        [attr.aria-label]="'Eliminar ' + (r.name || goal(r.goal))"
+                        (click)="remove(r)"
+                        >Eliminar</ion-button
+                      >
+                    }
+                  </div>
+                </div>
+              </li>
             }
-          </ion-list>
+          </ul>
+          <ion-button expand="block" fill="outline" routerLink="/crear-rutina"
+            ><ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>Crear mi rutina a
+            mano</ion-button
+          >
         }
       </div>
     </ion-content>
 
-    <app-tab-bar active="rutinas"></app-tab-bar>
+    <app-tab-bar active="plan"></app-tab-bar>
   `,
   styles: `
-    .center {
+    .cards {
+      list-style: none;
+      margin: 0 0 var(--pz-space-3);
+      padding: 0;
       display: flex;
-      justify-content: center;
-      padding: 48px 0;
+      flex-direction: column;
+      gap: var(--pz-space-3);
+    }
+    .card {
+      padding: var(--pz-space-4);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
+    }
+    .card.active {
+      border: 2px solid var(--pz-text);
+    }
+    .top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--pz-space-3);
+    }
+    .name {
+      margin: 0;
+      padding: 0;
+      font-size: var(--pz-display-1);
+      line-height: 1.1;
+    }
+    .name::after {
+      display: none;
+    }
+    .meta {
+      margin: var(--pz-space-1) 0 0;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    .actions {
+      margin-top: var(--pz-space-3);
+    }
+    .actions ion-button {
+      margin: 0;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--pz-space-2);
+      margin-top: var(--pz-space-2);
+    }
+    .actions > ion-button + .row {
+      margin-top: var(--pz-space-2);
+    }
+    .row ion-button {
+      flex: 1;
     }
   `,
 })
 export class RoutinesPage implements ViewDidEnter {
   private readonly routines = inject(RoutineService);
+  private readonly alerts = inject(AlertController);
+  private readonly toasts = inject(ToastController);
+  private readonly router = inject(Router);
 
   constructor() {
     addIcons({ createOutline });
@@ -117,6 +207,7 @@ export class RoutinesPage implements ViewDidEnter {
 
   readonly loading = signal(true);
   readonly error = signal('');
+  readonly busy = signal(false);
   readonly items = signal<RoutineSummary[]>([]);
 
   /** Se recarga cada vez que se entra (Ionic mantiene la página viva entre pestañas). */
@@ -130,7 +221,7 @@ export class RoutinesPage implements ViewDidEnter {
     try {
       this.items.set(await this.routines.list());
     } catch {
-      this.error.set('No se pudieron cargar tus rutinas. Revisa tu internet.');
+      this.error.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
       this.loading.set(false);
     }
@@ -141,8 +232,58 @@ export class RoutinesPage implements ViewDidEnter {
     await ev.target.complete();
   }
 
-  goal = (g: string | null) => labelOf(GOAL_OPTIONS, g) || 'Rutina';
+  generate() {
+    void this.router.navigateByUrl('/rutina');
+  }
+
+  async use(r: RoutineSummary) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await this.routines.activate(r.id);
+      await this.toast('Listo, esta es tu rutina actual.');
+      await this.load();
+    } catch {
+      await this.toast('No se pudo cambiar la rutina. Inténtalo de nuevo.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async remove(r: RoutineSummary) {
+    if (this.busy()) return;
+    const alert = await this.alerts.create({
+      header: 'Eliminar rutina',
+      message: `Se borrará "${r.name || this.goal(r.goal)}" para siempre. ¿Continuar?`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Eliminar', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role !== 'confirm') return;
+    this.busy.set(true);
+    try {
+      await this.routines.remove(r.id);
+      await this.load();
+    } catch {
+      await this.toast('No se pudo eliminar. Inténtalo de nuevo.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async toast(message: string) {
+    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
+    await t.present();
+  }
+
+  days = (r: RoutineSummary) => {
+    const n = r.days_per_week ?? 0;
+    return `${n} ${plural(n, 'día', 'días')} por semana`;
+  };
+  goal = (g: string | null) => goalLabel(g) || 'Rutina';
   place = (p: string | null) => labelOf(PLACE_OPTIONS, p);
-  date = (iso: string) =>
-    new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
+  date = (iso: string) => formatDay(iso, true);
 }

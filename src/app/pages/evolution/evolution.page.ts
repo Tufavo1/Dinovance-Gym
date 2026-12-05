@@ -1,19 +1,12 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import {
-  IonBackButton,
   IonButton,
-  IonButtons,
-  IonCard,
-  IonCardContent,
-  IonCardHeader,
-  IonCardTitle,
   IonContent,
   IonHeader,
   IonInput,
-  IonNote,
   IonSelect,
   IonSelectOption,
-  IonSpinner,
   IonTitle,
   IonToolbar,
   ToastController,
@@ -38,6 +31,10 @@ import {
   type MeasureKind,
   type Measurement,
 } from '../../core/tracking.service';
+import { formatDay, formatKg, formatNumber, formatSigned } from '../../shared/format';
+import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 const DAY = 86_400_000;
@@ -58,183 +55,164 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
 @Component({
   selector: 'app-evolution',
   imports: [
+    NgTemplateOutlet,
     IonHeader,
     IonToolbar,
     IonTitle,
-    IonButtons,
-    IonBackButton,
     IonContent,
-    IonCard,
-    IonCardHeader,
-    IonCardTitle,
-    IonCardContent,
     IonButton,
     IonInput,
-    IonNote,
     IonSelect,
     IonSelectOption,
-    IonSpinner,
     TabBarComponent,
+    ProgressSwitcherComponent,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"
-          ><ion-back-button defaultHref="/progreso" text="Volver"></ion-back-button
-        ></ion-buttons>
         <ion-title>Mi evolución</ion-title>
+      </ion-toolbar>
+      <ion-toolbar>
+        <app-progress-switcher active="evolucion"></app-progress-switcher>
       </ion-toolbar>
     </ion-header>
 
     <ion-content>
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="3" label="Cargando tu evolución"></app-skeleton>
         } @else if (error()) {
-          <ion-note color="danger">{{ error() }}</ion-note>
-          <ion-button expand="block" (click)="load()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No pudimos cargar tu evolución"
+            [text]="error()"
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else {
-          <ion-card>
-            <ion-card-header><ion-card-title>Progresión por ejercicio</ion-card-title></ion-card-header>
-            <ion-card-content>
-              @if (exerciseOptions().length === 0) {
-                <p>Aún no hay ejercicios con carga registrada. Aparecerán aquí después de tu primer entrenamiento.</p>
-              } @else {
+          <section class="prog" aria-labelledby="t-prog">
+            <h2 id="t-prog">Progresión por ejercicio</h2>
+            @if (exerciseOptions().length === 0) {
+              <app-state-message
+                title="Aún no hay cargas registradas"
+                text="Tus ejercicios con carga aparecerán aquí después de tu primer entrenamiento."
+              ></app-state-message>
+            } @else {
+              <ion-select
+                class="big"
+                label="Ejercicio"
+                labelPlacement="stacked"
+                fill="outline"
+                interface="action-sheet"
+                [value]="exerciseId()"
+                (ionChange)="pickExercise($event.detail.value)"
+              >
+                @for (o of exerciseOptions(); track o.value) {
+                  <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
+                }
+              </ion-select>
+
+              @if (allPoints().length > 0) {
+                <div class="kpis" aria-label="Cifras clave">
+                  <div>
+                    <strong>{{ show(best()) }}</strong
+                    ><span>mejor marca</span>
+                  </div>
+                  <div>
+                    <strong>{{ show(allPoints()[allPoints().length - 1].load) }}</strong
+                    ><span>última carga</span>
+                  </div>
+                  <div>
+                    <strong>{{ change4w() }}</strong
+                    ><span>cambio en 4 semanas</span>
+                  </div>
+                </div>
+              }
+
+              @if (units().length > 1) {
                 <ion-select
-                  label="Ejercicio"
+                  label="Unidad registrada"
                   labelPlacement="stacked"
                   fill="outline"
                   interface="action-sheet"
-                  [value]="exerciseId()"
-                  (ionChange)="pickExercise($event.detail.value)"
+                  [value]="unit()"
+                  (ionChange)="unit.set($event.detail.value)"
                 >
-                  @for (o of exerciseOptions(); track o.value) {
-                    <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
+                  @for (u of units(); track u) {
+                    <ion-select-option [value]="u">{{ u }}</ion-select-option>
                   }
                 </ion-select>
-                <div class="pair">
-                  <ion-input
-                    label="Desde"
-                    labelPlacement="stacked"
-                    fill="outline"
-                    type="date"
-                    [value]="from()"
-                    (ionChange)="from.set(text($event.detail.value))"
-                  ></ion-input>
-                  <ion-input
-                    label="Hasta"
-                    labelPlacement="stacked"
-                    fill="outline"
-                    type="date"
-                    [value]="to()"
-                    (ionChange)="to.set(text($event.detail.value))"
-                  ></ion-input>
-                </div>
-                <div class="chips">
-                  <button type="button" (click)="range(28)">4 semanas</button>
-                  <button type="button" (click)="range(84)">12 semanas</button>
-                  <button type="button" (click)="range(null)">Todo</button>
-                </div>
-                @if (units().length > 1) {
-                  <ion-select
-                    label="Unidad registrada"
-                    labelPlacement="stacked"
-                    fill="outline"
-                    interface="action-sheet"
-                    [value]="unit()"
-                    (ionChange)="unit.set($event.detail.value)"
-                  >
-                    @for (u of units(); track u) {
-                      <ion-select-option [value]="u">{{ u }}</ion-select-option>
-                    }
-                  </ion-select>
-                  <p class="hint">Este ejercicio tiene registros en más de una unidad: se muestran por separado.</p>
+                <p class="hint">Este ejercicio tiene registros en más de una unidad: se muestran por separado.</p>
+              }
+
+              <div class="chips" role="group" aria-label="Rango de fechas">
+                <button type="button" (click)="range(28)">4 semanas</button>
+                <button type="button" (click)="range(84)">12 semanas</button>
+                <button type="button" (click)="range(null)">Todo</button>
+              </div>
+
+              @if (points().length === 0) {
+                <p>No hay sesiones con carga registrada en ese rango de fechas.</p>
+              } @else {
+                @if (points().length > 1) {
+                  <p class="sub">Carga por sesión</p>
+                  <ng-container
+                    *ngTemplateOutlet="
+                      lineTpl;
+                      context: { line: loadLine(), top: show(loadRange().max), bottom: show(loadRange().min), cls: '' }
+                    "
+                  ></ng-container>
+                  <p class="sub">Repeticiones totales por sesión</p>
+                  <ng-container
+                    *ngTemplateOutlet="
+                      lineTpl;
+                      context: { line: repsLine(), top: repsRange().max, bottom: repsRange().min, cls: 'alt' }
+                    "
+                  ></ng-container>
+                } @else {
+                  <p class="hint">Con una sola sesión en el rango no hay tendencia que mostrar.</p>
                 }
 
-                @if (points().length === 0) {
-                  <p>No hay sesiones con carga registrada en ese rango de fechas.</p>
-                } @else {
-                  <div class="kpis">
-                    <div>
-                      <strong>{{ show(points()[0].load) }} → {{ show(last().load) }}</strong
-                      ><span>carga</span>
-                    </div>
-                    <div>
-                      <strong>{{ points()[0].totalReps }} → {{ last().totalReps }}</strong
-                      ><span>repeticiones por sesión</span>
-                    </div>
-                    @if (last().e1rmKg !== null && points()[0].e1rmKg !== null) {
-                      <div>
-                        <strong>{{ points()[0].e1rmKg }} → {{ last().e1rmKg }} kg</strong
-                        ><span>fuerza estimada (1RM)</span>
-                      </div>
-                    }
-                  </div>
-                  @if (points().length > 1) {
-                    <p class="sub">Carga por sesión</p>
-                    <svg
-                      class="spark"
-                      viewBox="0 0 100 28"
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label="Carga por sesión"
-                    >
-                      <polyline
-                        [attr.points]="loadLine()"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        vector-effect="non-scaling-stroke"
-                      />
-                    </svg>
-                    <p class="sub">Repeticiones totales por sesión</p>
-                    <svg
-                      class="spark alt"
-                      viewBox="0 0 100 28"
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label="Repeticiones por sesión"
-                    >
-                      <polyline
-                        [attr.points]="repsLine()"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        vector-effect="non-scaling-stroke"
-                      />
-                    </svg>
-                  } @else {
-                    <p class="hint">Con una sola sesión en el rango no hay tendencia que mostrar.</p>
-                  }
-                  <table>
-                    <thead>
+                <p class="sub">Sesiones</p>
+                <table class="sessions">
+                  <caption class="pz-sr-only">
+                    Sesiones del ejercicio, de la más reciente a la más antigua
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Fecha</th>
+                      <th scope="col">Carga</th>
+                      <th scope="col">Repeticiones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (p of reversed(); track p.date) {
                       <tr>
-                        <th scope="col">Fecha</th>
-                        <th scope="col">Carga</th>
-                        <th scope="col">Repeticiones</th>
+                        <td>{{ date(p.date) }}</td>
+                        <td>{{ show(p.load) }}</td>
+                        <td>{{ p.reps.join(', ') }}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      @for (p of reversed(); track p.date) {
-                        <tr>
-                          <td>{{ date(p.date) }}</td>
-                          <td>{{ show(p.load) }}</td>
-                          <td>{{ p.reps.join(', ') }}</td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                  @if (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro') {
-                    <p class="hint">Sin fuerza estimada: los niveles y placas no tienen equivalencia en kilos.</p>
-                  }
+                    }
+                  </tbody>
+                </table>
+                @if (last().e1rmKg !== null && points()[0].e1rmKg !== null) {
+                  <p class="hint">
+                    Fuerza máxima estimada: {{ num(points()[0].e1rmKg!) }} → {{ kg(last().e1rmKg!) }} (lo que podrías
+                    mover una sola vez).
+                  </p>
+                }
+                @if (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro') {
+                  <p class="hint">Sin fuerza estimada: los niveles y placas no tienen equivalencia en kilos.</p>
                 }
               }
-            </ion-card-content>
-          </ion-card>
+            }
+          </section>
 
-          <ion-card>
-            <ion-card-header><ion-card-title>Comparar dos semanas</ion-card-title></ion-card-header>
-            <ion-card-content>
+          <details class="pz-fold">
+            <summary>Comparar dos semanas</summary>
+            <div class="fold-body">
               @if (weeks().length < 2) {
                 <p>Se necesitan al menos dos semanas cerradas con entrenamientos para comparar.</p>
               } @else {
@@ -248,7 +226,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                     (ionChange)="weekA.set($event.detail.value)"
                   >
                     @for (w of weeks(); track w.weekStart) {
-                      <ion-select-option [value]="w.weekStart">{{ w.weekStart }}</ion-select-option>
+                      <ion-select-option [value]="w.weekStart">{{ day(w.weekStart) }}</ion-select-option>
                     }
                   </ion-select>
                   <ion-select
@@ -260,7 +238,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                     (ionChange)="weekB.set($event.detail.value)"
                   >
                     @for (w of weeks(); track w.weekStart) {
-                      <ion-select-option [value]="w.weekStart">{{ w.weekStart }}</ion-select-option>
+                      <ion-select-option [value]="w.weekStart">{{ day(w.weekStart) }}</ion-select-option>
                     }
                   </ion-select>
                 </div>
@@ -283,19 +261,19 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                   </tbody>
                 </table>
               }
-            </ion-card-content>
-          </ion-card>
+            </div>
+          </details>
 
-          <ion-card>
-            <ion-card-header><ion-card-title>Mediciones corporales</ion-card-title></ion-card-header>
-            <ion-card-content>
+          <details class="pz-fold">
+            <summary>Mediciones corporales</summary>
+            <div class="fold-body">
               @if (latestMeasures().length === 0) {
                 <p>Aún no registras mediciones.</p>
               }
               @for (m of latestMeasures(); track m.kind) {
                 <p class="measure">
                   <span>{{ m.label }}</span>
-                  <strong>{{ m.value }} {{ m.unit }}</strong>
+                  <strong>{{ num(m.value) }} {{ m.unit }}</strong>
                   <small>{{ m.delta }} · {{ m.count }} {{ m.count === 1 ? 'registro' : 'registros' }}</small>
                 </p>
               }
@@ -330,12 +308,12 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 ></ion-input>
               </div>
               <ion-button expand="block" [disabled]="saving()" (click)="saveMeasure()">Guardar medición</ion-button>
-            </ion-card-content>
-          </ion-card>
+            </div>
+          </details>
 
-          <ion-card>
-            <ion-card-header><ion-card-title>Metas</ion-card-title></ion-card-header>
-            <ion-card-content>
+          <details class="pz-fold">
+            <summary>Metas</summary>
+            <div class="fold-body">
               @if (goals().length === 0) {
                 <p>Aún no tienes metas.</p>
               }
@@ -346,11 +324,11 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                     <span class="tag" [class]="g.goal.status">{{ statusLabel(g.goal.status) }}</span>
                   </p>
                   <p class="small">
-                    Objetivo: {{ g.goal.target_value }} {{ g.goal.unit
-                    }}{{ g.goal.target_date ? ' para el ' + g.goal.target_date : '' }}.
+                    Objetivo: {{ num(g.goal.target_value) }} {{ g.goal.unit
+                    }}{{ g.goal.target_date ? ' para el ' + day(g.goal.target_date) : '' }}.
                     {{
                       g.current !== null
-                        ? 'Último registro: ' + g.current + ' ' + g.goal.unit + '.'
+                        ? 'Último registro: ' + num(g.current) + ' ' + g.goal.unit + '.'
                         : 'Sin registro actual para medir el avance.'
                     }}
                   </p>
@@ -358,7 +336,10 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                     <div class="bar" role="img" [attr.aria-label]="'Avance ' + g.progress + ' %'">
                       <div [style.width.%]="g.progress"></div>
                     </div>
-                    <p class="small">{{ g.progress }} % del camino desde {{ g.goal.start_value }} {{ g.goal.unit }}.</p>
+                    <p class="small">
+                      {{ g.progress }} % del camino desde
+                      {{ g.goal.start_value !== null ? num(g.goal.start_value) : '' }} {{ g.goal.unit }}.
+                    </p>
                   }
                   @if (g.goal.status === 'en_curso') {
                     <div class="row">
@@ -434,102 +415,168 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 El valor inicial se toma de tu último registro real. Si no existe, la meta se guarda sin punto de
                 partida y el avance no se calcula hasta que haya datos.
               </p>
-            </ion-card-content>
-          </ion-card>
+            </div>
+          </details>
         }
       </div>
     </ion-content>
 
     <app-tab-bar active="progreso"></app-tab-bar>
+
+    <!-- Gráfico de línea con ejes legibles; el dibujo se oculta porque la tabla de sesiones lo describe -->
+    <ng-template #lineTpl let-line="line" let-top="top" let-bottom="bottom" let-cls="cls">
+      <div class="chart" aria-hidden="true">
+        <div class="yaxis">
+          <span>{{ top }}</span>
+          <span>{{ bottom }}</span>
+        </div>
+        <svg class="spark" [class]="cls" viewBox="0 0 100 28" preserveAspectRatio="none">
+          <polyline
+            [attr.points]="line"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
+        <div class="xaxis">
+          <span>{{ date(points()[0].date) }}</span>
+          <span>{{ date(last().date) }}</span>
+        </div>
+      </div>
+    </ng-template>
   `,
   styles: `
-    .center {
-      display: flex;
-      justify-content: center;
-      padding: 48px 0;
-    }
-    ion-card {
-      margin: 12px 0;
-    }
     ion-select,
-    ion-input,
+    ion-input {
+      margin-top: var(--pz-space-3);
+    }
     ion-button {
-      margin-top: 10px;
+      margin-top: var(--pz-space-3);
+    }
+    .prog h2 {
+      margin-top: var(--pz-space-2);
+    }
+    ion-select.big {
+      min-height: 60px;
+      font-size: var(--pz-text-lg);
+    }
+    .fold-body ion-select:first-child,
+    .fold-body ion-input:first-child {
+      margin-top: 0;
     }
     .pair {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
+      gap: var(--pz-space-3);
     }
     .chips {
       display: flex;
-      gap: 8px;
-      margin-top: 10px;
+      gap: var(--pz-space-2);
+      margin-top: var(--pz-space-3);
       flex-wrap: wrap;
     }
     .chips button {
-      min-height: 44px;
-      padding: 0 14px;
-      border-radius: 22px;
-      border: 1px solid var(--ion-color-medium);
+      min-height: var(--pz-target);
+      padding: 0 var(--pz-space-4);
+      border-radius: 999px;
+      border: 2px solid var(--pz-line-strong);
       background: transparent;
-      color: inherit;
+      color: var(--pz-text);
+      font-size: var(--pz-text-md);
     }
     .kpis {
       display: grid;
-      gap: 8px;
-      margin: 14px 0 4px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--pz-space-2);
+      margin: var(--pz-space-3) 0 var(--pz-space-1);
     }
     .kpis div {
-      background: var(--ion-color-light);
-      border-radius: 10px;
-      padding: 10px;
+      border: 2px solid var(--pz-text);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      padding: var(--pz-space-3) var(--pz-space-1);
       display: flex;
       flex-direction: column;
+      align-items: center;
+      text-align: center;
     }
     .kpis strong {
-      font-size: 1.15rem;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
+      line-height: 1.05;
     }
     .kpis span {
-      font-size: 0.8rem;
-      color: var(--ion-color-medium-shade);
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
+      line-height: 1.2;
     }
     .sub {
       font-weight: 700;
-      margin: 14px 0 4px;
+      margin: var(--pz-space-4) 0 var(--pz-space-1);
+    }
+    .chart {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-rows: 80px auto;
+      column-gap: var(--pz-space-2);
+      padding: var(--pz-space-2);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+    }
+    .yaxis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: var(--pz-text-xs);
+      color: var(--pz-text-2);
+      text-align: right;
+    }
+    .xaxis {
+      grid-column: 2;
+      display: flex;
+      justify-content: space-between;
+      font-size: var(--pz-text-xs);
+      color: var(--pz-text-2);
+      margin-top: var(--pz-space-1);
     }
     .spark {
       width: 100%;
-      height: 56px;
-      color: var(--ion-color-primary);
+      height: 80px;
+      color: var(--pz-accent-text);
     }
     .spark.alt {
-      color: var(--ion-color-secondary);
+      color: var(--pz-text-2);
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.9rem;
-      margin-top: 10px;
+      font-size: var(--pz-text-sm);
+      margin-top: var(--pz-space-2);
+      table-layout: fixed;
     }
     th,
     td {
       text-align: left;
-      padding: 6px 4px;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      padding: var(--pz-space-2) var(--pz-space-1);
+      border-bottom: 1px solid var(--pz-line);
+      overflow-wrap: anywhere;
     }
     .measure {
       display: grid;
       grid-template-columns: 1fr auto;
-      margin: 0 0 8px;
+      margin: 0 0 var(--pz-space-2);
     }
     .measure small {
       grid-column: 1 / -1;
-      color: var(--ion-color-medium-shade);
+      color: var(--pz-text-2);
     }
     .goal {
-      padding: 10px 0;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      padding: var(--pz-space-3) 0;
+      border-bottom: 1px solid var(--pz-line);
     }
     .goal p {
       margin: 2px 0;
@@ -537,36 +584,37 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     .goal-head {
       display: flex;
       justify-content: space-between;
-      gap: 8px;
+      gap: var(--pz-space-2);
     }
     .small {
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
     }
     .tag {
       flex: none;
-      font-size: 0.75rem;
+      font-size: var(--pz-text-xs);
       font-weight: 700;
       padding: 2px 8px;
-      border-radius: 10px;
-      background: var(--ion-color-light);
+      border-radius: 4px;
+      border: 1px solid var(--pz-line-strong);
     }
     .tag.lograda {
-      background: color-mix(in srgb, var(--ion-color-success) 25%, transparent);
+      border-color: var(--pz-ok);
+      color: var(--pz-ok);
     }
     .bar {
-      height: 8px;
-      border-radius: 4px;
-      background: var(--ion-color-light-shade);
+      height: 10px;
+      border-radius: 5px;
+      background: var(--pz-line);
       overflow: hidden;
-      margin: 6px 0;
+      margin: var(--pz-space-2) 0;
     }
     .bar div {
       height: 100%;
-      background: var(--ion-color-success);
+      background: var(--pz-ok);
     }
     .row {
       display: flex;
-      gap: 8px;
+      gap: var(--pz-space-2);
     }
   `,
 })
@@ -627,6 +675,30 @@ export class EvolutionPage implements ViewDidEnter {
       this.to() ? new Date(this.to() + 'T23:59:59') : null,
     ),
   );
+  /** Serie completa del ejercicio (sin filtro de fechas) para las cifras clave. */
+  readonly allPoints = computed(() => exerciseSeries(this.current(), this.unit(), null, null));
+  readonly best = computed(() => Math.max(0, ...this.allPoints().map((p) => p.load)));
+  /** Cambio de carga respecto a hace unas 4 semanas ("+5 kg", "Sin cambio" o "–" si no hay con qué comparar). */
+  readonly change4w = computed(() => {
+    const pts = this.allPoints();
+    const lastP = pts.at(-1);
+    if (!lastP || pts.length < 2) return '–';
+    const cut = new Date(lastP.date).getTime() - 28 * DAY;
+    const before = pts.filter((p) => new Date(p.date).getTime() <= cut).at(-1);
+    const ref = before ?? pts.find((p) => new Date(p.date).getTime() > cut && p !== lastP);
+    if (!ref) return '–';
+    const d = Math.round((lastP.load - ref.load) * 10) / 10;
+    if (d === 0) return 'Sin cambio';
+    return `${d > 0 ? '+' : '−'}${formatLoad(Math.abs(d), this.unit())}`;
+  });
+  readonly loadRange = computed(() => {
+    const v = this.points().map((p) => p.load);
+    return { min: Math.min(...v), max: Math.max(...v) };
+  });
+  readonly repsRange = computed(() => {
+    const v = this.points().map((p) => p.totalReps);
+    return { min: Math.min(...v), max: Math.max(...v) };
+  });
   readonly last = computed(() => this.points()[this.points().length - 1]);
   readonly reversed = computed(() => [...this.points()].reverse());
   readonly loadLine = computed(() => sparkPoints(this.points().map((p) => p.load)));
@@ -667,8 +739,8 @@ export class EvolutionPage implements ViewDidEnter {
         count: list.length,
         delta:
           list.length > 1
-            ? `${d > 0 ? '+' : ''}${d} ${o.unit} desde ${first.measured_on}`
-            : `desde ${first.measured_on}`,
+            ? `${formatSigned(d, 1)} ${o.unit} desde el ${formatDay(first.measured_on)}`
+            : `desde el ${formatDay(first.measured_on)}`,
       });
     }
     return out;
@@ -714,7 +786,7 @@ export class EvolutionPage implements ViewDidEnter {
         this.weekB.set(w[0].weekStart);
       }
     } catch {
-      this.error.set('No se pudo cargar tu evolución. Revisa tu internet.');
+      this.error.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
       this.loading.set(false);
     }
@@ -826,10 +898,12 @@ export class EvolutionPage implements ViewDidEnter {
     }
   }
 
+  num = (n: number) => formatNumber(n);
+  kg = (n: number) => formatKg(n);
+  day = (iso: string) => formatDay(iso);
   text = (v: unknown): string => (typeof v === 'string' ? v : '');
   show = (v: number) => formatLoad(v, this.unit());
-  date = (iso: string) =>
-    new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: '2-digit' });
+  date = (iso: string) => formatDay(iso, true);
   statusLabel = (s: string) => (s === 'en_curso' ? 'En curso' : s === 'lograda' ? 'Lograda' : 'Abandonada');
 
   private async toast(message: string) {

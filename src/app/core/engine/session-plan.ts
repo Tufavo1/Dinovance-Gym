@@ -108,7 +108,8 @@ export interface PlannedExercise {
 const EFFECTIVE_KINDS: readonly SetKind[] = ['efectiva', 'top', 'backoff'];
 const REASONS: readonly string[] = ['fuerza', 'fatiga', 'tecnica', 'dolor', 'descanso', 'tiempo'];
 const MS_PER_DAY = 86_400_000;
-const CALIBRATION_TEXT = 'Primera sesión de este ejercicio: calibración de la carga con un RIR conservador.';
+const CALIBRATION_TEXT =
+  'Primera sesión de este ejercicio: calibración de la carga con margen: terminas cada serie con repeticiones de sobra.';
 
 /** Decisiones que fijan la carga: subir/bajar, E1 y los mantener por A3/A8/bloqueo de progresión. */
 const LOAD_RULES: readonly string[] = ['E1', 'A3', 'A8'];

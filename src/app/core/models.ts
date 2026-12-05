@@ -54,7 +54,7 @@ export const GOAL_OPTIONS: Option[] = [
   {
     value: 'tonificar',
     label: 'Tonificar y definir',
-    hint: 'Músculo firme y marcado, sin buscar mucho volumen.',
+    hint: 'Músculo firme y marcado, sin buscar muchas series.',
   },
   {
     value: 'resistencia',
@@ -150,7 +150,7 @@ export const SPORT_OPTIONS: Option[] = [
 export const STYLE_OPTIONS: Option[] = [
   {
     value: 'no_se',
-    label: 'No sé, recomiéndenme',
+    label: 'No sé, recomiéndame',
     hint: 'Te armaremos una rutina de musculación básica para partir.',
   },
   {
@@ -160,17 +160,17 @@ export const STYLE_OPTIONS: Option[] = [
   },
   {
     value: 'hipertrofia',
-    label: 'Hipertrofia',
-    hint: 'Enfocado en aumentar el tamaño muscular (más series y repeticiones).',
+    label: 'Ganar músculo (hipertrofia)',
+    hint: 'Enfocado en aumentar el tamaño de los músculos (más series y repeticiones).',
   },
   {
     value: 'fuerza',
-    label: 'Fuerza máxima / Powerlifting',
+    label: 'Fuerza máxima (powerlifting)',
     hint: 'Pocas repeticiones con cargas altas: sentadilla, press banca, peso muerto.',
   },
   {
     value: 'halterofilia',
-    label: 'Halterofilia',
+    label: 'Halterofilia (levantamiento olímpico)',
     hint: 'Levantamiento olímpico: arranque y envión. Requiere buena técnica.',
   },
   {
@@ -240,16 +240,16 @@ export const APPROACH_OPTIONS: Option[] = [
   {
     value: 'equilibrado',
     label: 'Equilibrado (recomendado)',
-    hint: 'Volumen moderado, 2 veces por semana cada músculo, series cerca del fallo (Schoenfeld, Helms, Israetel).',
+    hint: 'Cantidad moderada de series, 2 veces por semana cada músculo, series cerca del fallo, según lo que muestra la evidencia.',
   },
   {
     value: 'alta_intensidad',
     label: 'Alta intensidad, pocas series',
-    hint: 'Pocas series muy duras y más descanso entre sesiones (estilo Mentzer / Heavy Duty). Solo con algo de experiencia.',
+    hint: 'Pocas series muy duras y más descanso entre sesiones (entrenamiento breve y a fondo). Solo con algo de experiencia.',
   },
   {
     value: 'alto_volumen',
-    label: 'Alto volumen',
+    label: 'Muchas series (alto volumen)',
     hint: 'Más series por semana y sesiones largas. Requiere buen descanso, sueño y comida.',
   },
 ];
@@ -258,10 +258,10 @@ export const NUTRITION_OPTIONS: Option[] = [
   {
     value: 'deficit',
     label: 'Estoy bajando de peso (déficit)',
-    hint: 'Mantenemos la intensidad y cuidamos el volumen.',
+    hint: 'Mantenemos la intensidad y cuidamos la cantidad de series.',
   },
   { value: 'mantenimiento', label: 'Mantengo mi peso' },
-  { value: 'superavit', label: 'Estoy comiendo para ganar peso (superávit)', hint: 'Tu cuerpo tolera más volumen.' },
+  { value: 'superavit', label: 'Estoy comiendo para ganar peso (superávit)', hint: 'Tu cuerpo tolera más series.' },
   { value: 'no_se', label: 'No lo sé / no llevo control' },
 ];
 

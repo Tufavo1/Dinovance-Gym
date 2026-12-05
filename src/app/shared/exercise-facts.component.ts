@@ -105,14 +105,14 @@ import { factsFor } from '../core/training/exercise-facts';
       color: var(--ion-color-success);
     }
     .con ion-icon {
-      color: var(--ion-color-warning-shade, #b45309);
+      color: var(--ion-color-warning-shade);
     }
     .sheet {
       font-size: 0.85rem;
       line-height: 1.35;
     }
     .sheet summary {
-      min-height: 44px;
+      min-height: var(--pz-target);
       display: flex;
       align-items: center;
       color: var(--ion-color-primary);

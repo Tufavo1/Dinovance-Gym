@@ -27,21 +27,23 @@ import { Component, input, output } from '@angular/core';
     .intensity {
       display: grid;
       grid-template-columns: repeat(6, 1fr);
-      gap: 6px;
+      gap: var(--pz-space-2);
       margin-bottom: 8px;
     }
     .int {
-      border: 2px solid var(--ion-color-light-shade);
-      background: transparent;
-      color: inherit;
-      border-radius: 10px;
-      min-height: 44px;
+      border: 2px solid var(--pz-line-strong);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      border-radius: var(--pz-radius-control);
+      min-height: 56px;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
       font-weight: 700;
     }
     .int.on {
-      border-color: var(--ion-color-primary);
-      background: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+      border-color: var(--pz-accent);
+      background: var(--pz-accent);
+      color: var(--pz-on-accent);
     }
   `,
 })

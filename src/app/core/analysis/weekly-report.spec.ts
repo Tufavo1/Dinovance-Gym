@@ -236,8 +236,21 @@ describe('informe semanal', () => {
     expect(notes).toMatch(/No hay una rutina activa/);
     expect(notes).toMatch(/No hay semanas anteriores con registros/);
     expect(notes).toMatch(/No declaraste recuperación ni fatiga/);
-    expect(notes).toMatch(/No hay RIR registrado/);
+    expect(notes).toMatch(/No hay repeticiones en reserva registradas/);
     expect(r.sessions.adherencePct).toBeNull();
+  });
+
+  it('concuerda el número de grupos musculares en el resumen: singular con 1, plural con varios', () => {
+    const w = workout(0);
+    const settings = new Map([
+      ['press', DEFAULT_LOAD_SETTINGS],
+      ['prensa', DEFAULT_LOAD_SETTINGS],
+    ]);
+    const uno = buildWeeklyReport(input({ workouts: [w], sets: sets(w, 'press', 30, [10, 9, 8]), settings }));
+    expect(uno.summary).toMatch(/\b1 grupo muscular con trabajo directo/);
+    expect(uno.summary).not.toMatch(/1 grupos/);
+    const varios = buildWeeklyReport(input({ workouts: [w], sets: sets(w, 'prensa', 60, [10, 9, 8]), settings }));
+    expect(varios.summary).toMatch(/\b[2-9] grupos musculares con trabajo directo/);
   });
 
   it('genera informes solo de semanas ya terminadas y sin informe', () => {

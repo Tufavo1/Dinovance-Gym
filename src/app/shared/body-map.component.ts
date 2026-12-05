@@ -172,7 +172,7 @@ const CANVAS_RATIO = 1.3;
       margin: 0 auto;
       aspect-ratio: 1 / 1.3;
       border-radius: 20px;
-      background: radial-gradient(90% 70% at 50% 35%, rgba(14, 116, 144, 0.14), transparent 70%);
+      background: radial-gradient(90% 70% at 50% 35%, rgba(var(--ion-color-primary-rgb), 0.14), transparent 70%);
       overflow: hidden;
     }
     canvas {
@@ -192,7 +192,7 @@ const CANVAS_RATIO = 1.3;
       right: 0;
       bottom: 8px;
       text-align: center;
-      font-size: 0.8rem;
+      font-size: var(--pz-text-xs);
       font-weight: 600;
       color: var(--ion-color-medium);
       pointer-events: none;

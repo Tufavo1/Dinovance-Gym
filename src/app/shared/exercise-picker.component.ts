@@ -10,13 +10,12 @@ import {
   IonLabel,
   IonList,
   IonModal,
-  IonSearchbar,
   IonThumbnail,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import { addCircleOutline, closeOutline } from 'ionicons/icons';
+import { addCircleOutline, closeCircle, closeOutline, searchOutline } from 'ionicons/icons';
 
 import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
@@ -52,7 +51,6 @@ const FILTERS = [
     IonButton,
     IonIcon,
     IonContent,
-    IonSearchbar,
     IonList,
     IonItem,
     IonLabel,
@@ -60,7 +58,7 @@ const FILTERS = [
     IonBadge,
   ],
   template: `
-    <ion-modal [isOpen]="open()" (didDismiss)="closed.emit()">
+    <ion-modal aria-label="Elegir ejercicio" [isOpen]="open()" (didDismiss)="closed.emit()">
       <ng-template>
         <ion-header>
           <ion-toolbar>
@@ -72,21 +70,51 @@ const FILTERS = [
             </ion-buttons>
           </ion-toolbar>
           <ion-toolbar>
-            <ion-searchbar
-              placeholder="Buscar (ej: press, curl, sentadilla)"
-              (ionInput)="query.set($any($event.detail.value ?? ''))"
-            ></ion-searchbar>
+            <div class="search">
+              <ion-icon name="search-outline" aria-hidden="true"></ion-icon>
+              <input
+                type="search"
+                class="pz-input"
+                aria-label="Buscar ejercicio"
+                placeholder="Buscar (ej: press, curl, sentadilla)"
+                autocomplete="off"
+                [value]="query()"
+                (input)="query.set($any($event.target).value)"
+              />
+              @if (query()) {
+                <button type="button" class="clear" aria-label="Borrar búsqueda" (click)="query.set('')">
+                  <ion-icon name="close-circle" aria-hidden="true"></ion-icon>
+                </button>
+              }
+            </div>
           </ion-toolbar>
         </ion-header>
         <ion-content>
-          <div class="chips">
-            <button type="button" class="chip" [class.on]="!muscle()" (click)="muscle.set('')">Todos</button>
+          <div class="chips" role="group" aria-label="Filtrar por músculo">
+            <button
+              type="button"
+              class="chip"
+              [class.on]="!muscle()"
+              [attr.aria-pressed]="!muscle()"
+              (click)="muscle.set('')"
+            >
+              Todos
+            </button>
             @for (m of filters; track m) {
-              <button type="button" class="chip" [class.on]="muscle() === m" (click)="muscle.set(m)">
+              <button
+                type="button"
+                class="chip"
+                [class.on]="muscle() === m"
+                [attr.aria-pressed]="muscle() === m"
+                (click)="muscle.set(m)"
+              >
                 {{ label(m) }}
               </button>
             }
           </div>
+          <p class="count" role="status">
+            {{ results().length }} {{ results().length === 1 ? 'ejercicio' : 'ejercicios' }}
+          </p>
           <ion-list lines="full">
             @for (e of results(); track e.id) {
               <ion-item button [detail]="false" (click)="picked.emit(e)">
@@ -95,15 +123,15 @@ const FILTERS = [
                 }
                 <ion-label class="ion-text-wrap">
                   <h3>{{ name(e) }}</h3>
-                  <p>{{ muscles(e) }}</p>
+                  <p>{{ mainMuscle(e) }}</p>
                   @if (!allowed().has(e.id)) {
                     <ion-badge color="warning">No recomendado para ti</ion-badge>
                   }
                 </ion-label>
-                <ion-icon slot="end" name="add-circle-outline" color="primary"></ion-icon>
+                <ion-icon slot="end" name="add-circle-outline" aria-hidden="true"></ion-icon>
               </ion-item>
             } @empty {
-              <p class="hint ion-padding">No encontramos ejercicios con ese nombre.</p>
+              <p class="hint empty">No encontramos ejercicios con ese nombre. Prueba otra palabra o quita el filtro.</p>
             }
           </ion-list>
         </ion-content>
@@ -111,25 +139,86 @@ const FILTERS = [
     </ion-modal>
   `,
   styles: `
+    .search {
+      position: relative;
+      padding: var(--pz-space-2) var(--pz-space-3);
+    }
+    .search > ion-icon {
+      position: absolute;
+      left: calc(var(--pz-space-3) + var(--pz-space-3));
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 1.3rem;
+      color: var(--pz-text-2);
+      pointer-events: none;
+    }
+    .search .pz-input {
+      min-height: var(--pz-target);
+      padding-left: calc(var(--pz-space-3) + 1.8rem);
+      padding-right: calc(var(--pz-target) + var(--pz-space-1));
+    }
+    .search .pz-input::-webkit-search-cancel-button {
+      display: none;
+    }
+    .search .clear {
+      position: absolute;
+      right: var(--pz-space-3);
+      top: 50%;
+      transform: translateY(-50%);
+      display: grid;
+      place-items: center;
+      width: var(--pz-target);
+      height: var(--pz-target);
+      border: 0;
+      border-radius: var(--pz-radius-control);
+      background: transparent;
+      color: var(--pz-text-2);
+      font-size: 1.5rem;
+    }
+    .search .clear:focus-visible {
+      outline: 3px solid var(--pz-accent-text);
+      outline-offset: -3px;
+    }
     .chips {
       display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding: 8px 12px;
+      flex-wrap: wrap;
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-3);
     }
     .chip {
-      flex: none;
-      border: 1px solid var(--ion-color-medium);
+      min-height: var(--pz-target);
+      padding: 0 var(--pz-space-4);
+      border: 2px solid var(--pz-line-strong);
+      border-radius: 999px;
       background: transparent;
-      color: inherit;
-      border-radius: 16px;
-      padding: 6px 12px;
-      font-size: 0.85rem;
+      color: var(--pz-text);
+      font-size: var(--pz-text-md);
     }
     .chip.on {
-      background: var(--ion-color-primary);
-      border-color: var(--ion-color-primary);
-      color: var(--ion-color-primary-contrast);
+      background: var(--pz-text);
+      border-color: var(--pz-text);
+      color: var(--pz-bg);
+      font-weight: 700;
+    }
+    .count {
+      margin: 0 var(--pz-space-3) var(--pz-space-2);
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    ion-item {
+      --min-height: 72px;
+    }
+    ion-item h3 {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      letter-spacing: 0.02em;
+    }
+    ion-icon[slot='end'] {
+      font-size: 1.8rem;
+      color: var(--pz-accent-text);
+    }
+    .empty {
+      padding: var(--pz-space-4);
     }
   `,
 })
@@ -147,15 +236,18 @@ export class ExercisePickerComponent {
   readonly name = (e: Exercise) => exerciseName(e);
 
   constructor() {
-    addIcons({ addCircleOutline, closeOutline });
+    addIcons({ addCircleOutline, closeCircle, closeOutline, searchOutline });
   }
 
   label(m: string): string {
     return MUSCLE_ES[m] ?? m;
   }
 
-  muscles(e: Exercise): string {
-    return e.primary_muscles.map((m) => MUSCLE_ES[m] ?? m).join(', ');
+  /** Músculo principal, con la primera letra en mayúscula. */
+  mainMuscle(e: Exercise): string {
+    const m = e.primary_muscles[0];
+    const t = m ? (MUSCLE_ES[m] ?? m) : '';
+    return t.charAt(0).toUpperCase() + t.slice(1);
   }
 
   readonly results = computed(() => {

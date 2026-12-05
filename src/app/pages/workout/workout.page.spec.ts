@@ -10,6 +10,7 @@ import { ExerciseService } from '../../core/exercise.service';
 import type { Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { ProgressionService } from '../../core/progression.service';
+import type { ExerciseSession } from '../../core/progression/progression';
 import { RoutineService, type StoredDay, type StoredRoutine } from '../../core/routine.service';
 import type { SetSpec } from '../../core/prescription/set-plan';
 import type { Alternative } from '../../core/routine/generator';
@@ -103,6 +104,7 @@ describe('WorkoutPage: caracterización', () => {
   let day: StoredDay | null;
   let plans: Map<string, PlannedExercise>;
   let planError: boolean;
+  let history: Map<string, ExerciseSession[]>;
 
   const alt = {
     exercise: altEx,
@@ -169,7 +171,7 @@ describe('WorkoutPage: caracterización', () => {
         {
           provide: ProgressionService,
           useValue: {
-            sessions: async () => new Map(),
+            sessions: async () => history,
             loadSettings: async () => new Map(),
             rejectedLoads: async () => new Map(),
             saveSettings: async () => undefined,
@@ -214,6 +216,7 @@ describe('WorkoutPage: caracterización', () => {
     day = DAY;
     plans = new Map();
     planError = false;
+    history = new Map();
     vi.useFakeTimers();
     vi.setSystemTime(T0);
   });
@@ -303,7 +306,7 @@ describe('WorkoutPage: caracterización', () => {
       await settle(fixture);
       expect(saveSession).toHaveBeenCalledTimes(1);
       expect(page.phase()).toBe('done');
-      expect(mainLabel(el)).toBe('Volver al inicio');
+      expect(mainLabel(el)).toBe('Volver a Hoy');
       mainButton(el)!.click();
       expect(navigateByUrl).toHaveBeenCalledWith('/home', { replaceUrl: true });
     });
@@ -660,22 +663,25 @@ describe('WorkoutPage: caracterización', () => {
       return ctx;
     }
 
-    it('+30 s suma 30 segundos al descanso', async () => {
+    it('+15 s suma 15 segundos al descanso y -15 s los quita', async () => {
       const { fixture, page, el } = await toRest();
       expect(page.phase()).toBe('rest');
       expect(page.timerLeft()).toBe(60);
-      buttonByText(el, '+30 s')!.click();
+      buttonByText(el, '+15 s')!.click();
       await settle(fixture);
-      expect(page.timerLeft()).toBe(90);
+      expect(page.timerLeft()).toBe(75);
       page.addRest(30);
       await settle(fixture);
-      expect(page.timerLeft()).toBe(120);
+      expect(page.timerLeft()).toBe(105);
+      buttonByText(el, '−15 s')!.click();
+      await settle(fixture);
+      expect(page.timerLeft()).toBe(90);
     });
 
     it('"Saltar descanso" pasa a la siguiente serie y registra el descanso real', async () => {
       const { fixture, page, el } = await toRest();
       await settle(fixture, 12_000);
-      buttonByText(el, 'Saltar descanso')!.click();
+      buttonByText(el, 'Saltar')!.click();
       fixture.detectChanges();
       expect(page.phase()).toBe('set');
       expect(page.timerEndsAt()).toBeNull();
@@ -1083,7 +1089,7 @@ describe('WorkoutPage: caracterización', () => {
     }
     async function skipRest(ctx: { fixture: ComponentFixture<WorkoutPage>; el: HTMLElement; page: WorkoutPage }) {
       if (ctx.page.phase() === 'rest') {
-        clickText(ctx.el, 'Saltar descanso');
+        clickText(ctx.el, 'Saltar');
         await settle(ctx.fixture);
       }
     }
@@ -1102,19 +1108,76 @@ describe('WorkoutPage: caracterización', () => {
         );
         const ctx = await setup();
         await start(ctx.fixture);
-        expect(text(ctx.el)).toContain('Aproximación 1 de 2');
+        expect(text(ctx.el)).toContain('Calentamiento 1 de 2');
         expect(ctx.page.weight()).toBe(30); // 62 x 0,5 = 31 -> incremento 2,5
         await doneSet(ctx);
         expect(ctx.page.phase()).not.toBe('rir'); // las aproximaciones no piden RIR
         await skipRest(ctx);
-        expect(text(ctx.el)).toContain('Aproximación 2 de 2');
+        expect(text(ctx.el)).toContain('Calentamiento 2 de 2');
         expect(ctx.page.weight()).toBe(47.5); // 62 x 0,75 = 46,5 -> 47,5
         await doneSet(ctx);
         expect(ctx.page.phase()).not.toBe('rir');
         await skipRest(ctx);
         expect(text(ctx.el)).toContain('Serie 1 de 3');
-        expect(text(ctx.el)).not.toContain('Aproximación');
+        expect(text(ctx.el)).not.toContain('Calentamiento');
         expect(ctx.page.weight()).toBe(62); // la serie de trabajo vuelve a la carga del plan, no hereda la de la aproximación
+      });
+
+      describe('"La vez pasada" solo con la serie equivalente', () => {
+        const past = (sets: ExerciseSession['sets']): ExerciseSession[] => [
+          { workoutId: 'w-old', date: '2026-01-01T10:00:00Z', unit: 'kg', sets },
+        ];
+        const rec = (kind: NonNullable<ExerciseSession['sets'][number]['kind']>, reps: number, load: number) => ({
+          kind,
+          reps,
+          load,
+          rir: kind === 'aproximacion' ? null : 2,
+        });
+        const plan = () =>
+          usePlan(
+            planOf([
+              spec('aproximacion', [8, 8], { load_pct: 0.5, rest_sec: 30 }),
+              spec('aproximacion', [3, 3], { load_pct: 0.75, rest_sec: 30 }),
+              spec('top', [6, 8]),
+            ]),
+          );
+
+        it('un calentamiento muestra el calentamiento anterior, no el dato de la serie fuerte', async () => {
+          history = new Map([
+            ['ex-bench', past([rec('aproximacion', 5, 30), rec('aproximacion', 3, 42), rec('top', 9, 54)])],
+          ]);
+          plan();
+          const ctx = await setup();
+          await start(ctx.fixture);
+          expect(ctx.page.lastTime()).toContain('5 × 30');
+          expect(text(ctx.el)).toContain('La vez pasada: 5 × 30');
+          await doneSet(ctx);
+          await skipRest(ctx);
+          expect(ctx.page.lastTime()).toContain('3 × 42');
+          await doneSet(ctx);
+          await skipRest(ctx);
+          expect(ctx.page.lastTime()).toContain('9 × 54'); // la serie principal con la principal
+        });
+
+        it('sin calentamiento equivalente en la sesión anterior no muestra nada', async () => {
+          history = new Map([['ex-bench', past([rec('top', 9, 54)])]]);
+          plan();
+          const ctx = await setup();
+          await start(ctx.fixture);
+          expect(ctx.page.lastTime()).toBeNull();
+          expect(text(ctx.el)).not.toContain('La vez pasada');
+        });
+
+        it('la posición cuenta: el 2.º calentamiento no usa el dato del 1.º si falta', async () => {
+          history = new Map([['ex-bench', past([rec('aproximacion', 5, 30), rec('top', 9, 54)])]]);
+          plan();
+          const ctx = await setup();
+          await start(ctx.fixture);
+          expect(ctx.page.lastTime()).toContain('5 × 30');
+          await doneSet(ctx);
+          await skipRest(ctx);
+          expect(ctx.page.lastTime()).toBeNull();
+        });
       });
 
       it('envía set_kind correcto en cada serie', async () => {
@@ -1147,10 +1210,10 @@ describe('WorkoutPage: caracterización', () => {
         usePlan(planOf([spec('top', [3, 5], { rir: 1 }), spec('backoff', [6, 8], { load_pct: 0.85, rest_sec: 120 })]));
         const ctx = await setup();
         await start(ctx.fixture);
-        expect(text(ctx.el)).toContain('Serie top');
+        expect(text(ctx.el)).toContain('Serie principal');
         await doneSet(ctx, 1);
         await skipRest(ctx);
-        expect(text(ctx.el)).toContain('Back-off');
+        expect(text(ctx.el)).toContain('Serie más liviana');
         await doneSet(ctx, 1);
         await ctx.page.save();
         expect(lastPayload().sets.map((x) => x.set_kind)).toEqual(['top', 'backoff']);
@@ -1175,7 +1238,7 @@ describe('WorkoutPage: caracterización', () => {
         ctx.page.weight.set(used);
         await doneSet(ctx, 1);
         await skipRest(ctx);
-        expect(text(ctx.el)).toContain('Back-off');
+        expect(text(ctx.el)).toContain('Serie más liviana');
         expect(ctx.page.weight()).toBe(expected);
         await doneSet(ctx, 1);
         await skipRest(ctx);
@@ -1187,14 +1250,14 @@ describe('WorkoutPage: caracterización', () => {
         expect(sets.map((x) => x.weight_kg)).toEqual([used, expected, expected]);
       });
 
-      it('drop: tras la última efectiva aparece "Drop set" con carga x % redondeada al incremento y sin descanso previo', async () => {
+      it('drop: tras la última efectiva aparece "Bajada de peso" con carga x % redondeada al incremento y sin descanso previo', async () => {
         usePlan(planOf([spec('efectiva', [8, 10]), spec('drop', [8, 12], { load_pct: 0.8 })], { load: 60 }));
         const ctx = await setup();
         await start(ctx.fixture);
         ctx.page.weight.set(60);
         await doneSet(ctx);
         expect(ctx.page.phase()).not.toBe('rest'); // antes de un drop el descanso es siempre 0
-        expect(text(ctx.el)).toContain('Drop set');
+        expect(text(ctx.el)).toContain('Bajada de peso');
         expect(ctx.page.weight()).toBe(47.5); // 60 x 0,8 = 48 -> incremento 2,5
         await doneSet(ctx, 0);
         await ctx.page.save();
@@ -1210,7 +1273,7 @@ describe('WorkoutPage: caracterización', () => {
         await start(ctx.fixture);
         ctx.page.weight.set(62.5);
         await doneSet(ctx);
-        expect(text(ctx.el)).toContain('Drop set');
+        expect(text(ctx.el)).toContain('Bajada de peso');
         expect(ctx.page.weight()).toBe(50); // 62,5 x 0,8
         await doneSet(ctx, 0);
         await ctx.page.save();
@@ -1235,7 +1298,7 @@ describe('WorkoutPage: caracterización', () => {
         await skipRest(ctx);
         await doneSet(ctx);
         expect(ctx.page.phase()).not.toBe('rest'); // la última efectiva antes del drop no descansa
-        expect(text(ctx.el)).toContain('Drop set');
+        expect(text(ctx.el)).toContain('Bajada de peso');
         await doneSet(ctx, 0);
         await ctx.page.save();
         expect(lastPayload().sets.map((x) => x.rest_s)[2]).toBe(0);
@@ -1273,7 +1336,7 @@ describe('WorkoutPage: caracterización', () => {
         expect(saved.phase).toBe('set');
         expect(page.sets().length).toBe(1);
         expect(page.phase()).toBe('set');
-        expect(el.textContent).toContain('Aproximación 2 de 2');
+        expect(el.textContent).toContain('Calentamiento 2 de 2');
         expect(page.weight()).toBe(47.5);
       });
 
@@ -1281,7 +1344,7 @@ describe('WorkoutPage: caracterización', () => {
         const { page, el } = await reopenAfter(3);
         expect(page.sets().length).toBe(3);
         expect(el.textContent).toContain('Serie 2 de 3');
-        expect(el.textContent).not.toContain('Aproximación');
+        expect(el.textContent).not.toContain('Calentamiento');
         expect(page.weight()).toBe(62);
       });
     });
@@ -1562,7 +1625,7 @@ describe('WorkoutPage: caracterización', () => {
         expect(ctx.page.phase()).toBe('exercise');
         await start(ctx.fixture);
         expect(text(ctx.el)).toContain('Serie 1 de 2');
-        expect(text(ctx.el)).not.toMatch(/Aproximación|Drop set|Back-off|Serie top|¿Qué pasó\?/);
+        expect(text(ctx.el)).not.toMatch(/Calentamiento|Bajada de peso|Serie más liviana|Serie principal|¿Qué pasó\?/);
         ctx.page.reps.set(5);
         await doneSet(ctx);
         expect(text(ctx.el)).not.toContain('¿Qué pasó?');

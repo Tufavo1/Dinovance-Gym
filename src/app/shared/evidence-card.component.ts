@@ -19,7 +19,9 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     @if (data(); as d) {
       <ion-card class="ev">
         <ion-card-content>
-          <p class="title"><ion-icon name="flask-outline" aria-hidden="true"></ion-icon> Por qué esta rutina</p>
+          @if (!hideTitle()) {
+            <p class="title"><ion-icon name="flask-outline" aria-hidden="true"></ion-icon> Por qué esta rutina</p>
+          }
           <p class="sub">Series por semana y músculo</p>
 
           @for (r of d.rows; track r.muscle) {
@@ -74,8 +76,8 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     }
     .sub,
     .legend {
-      font-size: 0.8rem;
-      color: var(--ion-color-medium);
+      font-size: var(--pz-text-xs);
+      color: var(--pz-text-2);
       margin: 2px 0 10px;
     }
     .row {
@@ -84,20 +86,20 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
       gap: 8px;
       align-items: center;
       margin: 6px 0;
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
     }
     .bar {
       position: relative;
       height: 10px;
       border-radius: 5px;
-      background: var(--ion-color-light);
+      background: var(--pz-line);
       overflow: hidden;
     }
     .band {
       position: absolute;
       top: 0;
       bottom: 0;
-      background: rgba(var(--ion-color-success-rgb), 0.25);
+      background: rgba(var(--pz-ok-rgb), 0.25);
     }
     .fill {
       position: absolute;
@@ -108,13 +110,13 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
       max-width: 100%;
     }
     .fill.optimo {
-      background: var(--ion-color-success);
+      background: var(--pz-ok);
     }
     .fill.bajo {
-      background: var(--ion-color-warning);
+      background: var(--pz-warn);
     }
     .fill.alto {
-      background: var(--ion-color-danger);
+      background: var(--pz-danger);
     }
     .num {
       text-align: right;
@@ -122,7 +124,7 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     }
     .num small {
       font-weight: 400;
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
     }
     .principle h4 {
       margin: 14px 0 2px;
@@ -130,7 +132,7 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
     }
     .principle p {
       margin: 2px 0;
-      font-size: 0.85rem;
+      font-size: var(--pz-text-sm);
       white-space: normal;
     }
     .cites {
@@ -140,15 +142,17 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
       margin-top: 6px !important;
     }
     .chip {
-      background: var(--ion-color-light);
+      background: var(--pz-line);
       border-radius: 10px;
       padding: 2px 8px;
-      font-size: 0.72rem;
+      font-size: var(--pz-text-xs);
     }
   `,
 })
 export class EvidenceCardComponent {
   readonly routine = input.required<StoredRoutine>();
+  /** Cuando la tarjeta va dentro de una sección plegable que ya lleva el título. */
+  readonly hideTitle = input(false);
   private readonly catalog = inject(ExerciseService);
   private readonly profiles = inject(ProfileService);
   readonly open = signal(false);

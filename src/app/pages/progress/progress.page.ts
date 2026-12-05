@@ -1,21 +1,15 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import {
   IonButton,
   IonButtons,
-  IonCard,
-  IonCardContent,
-  IonCardHeader,
-  IonCardTitle,
   IonContent,
   IonHeader,
   IonIcon,
   IonInput,
-  IonNote,
   IonRefresher,
   IonRefresherContent,
-  IonSpinner,
   IonTitle,
   IonToolbar,
   ToastController,
@@ -23,15 +17,7 @@ import {
   type ViewWillEnter,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
-import {
-  barbellOutline,
-  flameOutline,
-  flashOutline,
-  speedometerOutline,
-  timeOutline,
-  trendingDownOutline,
-  trendingUpOutline,
-} from 'ionicons/icons';
+import { trendingDownOutline, trendingUpOutline } from 'ionicons/icons';
 
 import { MUSCLE_LABEL_ES, TRACKED_MUSCLES, weeklyRange } from '../../core/evidence/programming';
 import { ExerciseService } from '../../core/exercise.service';
@@ -40,8 +26,12 @@ import { ageFrom } from '../../core/routine.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { StatsService, type Stats } from '../../core/stats.service';
+import { formatKg, formatNumber, formatSigned } from '../../shared/format';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
+import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -51,26 +41,23 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
   selector: 'app-progress',
   imports: [
     FormsModule,
-    RouterLink,
+    NgTemplateOutlet,
     IonHeader,
     IonToolbar,
     IonTitle,
     IonContent,
-    IonCard,
-    IonCardHeader,
-    IonCardTitle,
-    IonCardContent,
     IonIcon,
     IonButton,
     IonButtons,
     IonInput,
-    IonNote,
-    IonSpinner,
     IonRefresher,
     IonRefresherContent,
     TabBarComponent,
+    ProgressSwitcherComponent,
     HeaderActionsComponent,
     HelpButtonComponent,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
   template: `
     <ion-header>
@@ -81,6 +68,9 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
           <app-header-actions></app-header-actions>
         </ion-buttons>
       </ion-toolbar>
+      <ion-toolbar>
+        <app-progress-switcher active="resumen"></app-progress-switcher>
+      </ion-toolbar>
     </ion-header>
 
     <ion-content>
@@ -90,282 +80,338 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 
       <div class="page">
         @if (loading() && !s()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="4" label="Cargando tu progreso"></app-skeleton>
         } @else if (error()) {
-          <ion-note color="danger">{{ error() }}</ion-note>
-          <ion-button expand="block" (click)="load()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No pudimos cargar tu progreso"
+            [text]="error()"
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else if (s(); as st) {
-          <nav class="more" aria-label="Más análisis">
-            <ion-button fill="outline" routerLink="/informe">Informe semanal</ion-button>
-            <ion-button fill="outline" routerLink="/evolucion">Mi evolución</ion-button>
-            <ion-button fill="outline" routerLink="/pareja">Mi pareja</ion-button>
-            <ion-button fill="outline" routerLink="/mis-datos">Mis datos</ion-button>
-          </nav>
-
           <section class="kpis" aria-label="Resumen">
             <div class="kpi">
-              <ion-icon name="flame-outline" aria-hidden="true"></ion-icon><strong>{{ st.streakWeeks }}</strong
-              ><span>semanas seguidas</span>
+              <strong>{{ st.streakWeeks }}</strong>
+              <span>{{ st.streakWeeks === 1 ? 'semana seguida' : 'semanas seguidas' }}</span>
             </div>
             <div class="kpi">
-              <ion-icon name="barbell-outline" aria-hidden="true"></ion-icon><strong>{{ st.last30 }}</strong
-              ><span>entrenos en 30 días</span>
+              <strong>{{ st.last30 }}</strong>
+              <span>{{ st.last30 === 1 ? 'entreno en 30 días' : 'entrenos en 30 días' }}</span>
             </div>
             <div class="kpi">
-              <ion-icon name="time-outline" aria-hidden="true"></ion-icon><strong>{{ hours(st.minutesTotal) }}</strong
-              ><span>entrenadas en total</span>
-            </div>
-            <div class="kpi">
-              <ion-icon name="speedometer-outline" aria-hidden="true"></ion-icon
-              ><strong>{{ st.avgRpe ? st.avgRpe.toFixed(1) : '–' }}</strong
-              ><span>esfuerzo promedio</span>
+              <strong>{{ st.minutesTotal }}</strong>
+              <span>{{ st.minutesTotal === 1 ? 'minuto en total' : 'minutos en total' }}</span>
             </div>
           </section>
+          @if (st.avgRpe) {
+            <p class="effort">Esfuerzo promedio: {{ effortText(st.avgRpe) }} de 10</p>
+          }
 
           @if (st.total === 0) {
-            <ion-card>
-              <ion-card-content>
-                Aún no tienes entrenamientos registrados. Cuando termines tu primer día guiado verás aquí tu volumen, tu
-                fuerza y tu carga semanal.
-              </ion-card-content>
-            </ion-card>
+            <app-state-message
+              title="Aún no hay entrenamientos"
+              text="Cuando termines tu primer día guiado verás aquí tu constancia, tu fuerza y tu carga semanal."
+            ></app-state-message>
           } @else {
-            <ion-card>
-              <ion-card-header><ion-card-title>Entrenamientos por semana</ion-card-title></ion-card-header>
-              <ion-card-content>
-                <div class="bars" role="img" [attr.aria-label]="'Entrenamientos por semana: ' + weekSummary()">
-                  @for (w of st.weeks; track w.start) {
-                    <div class="col">
-                      <span class="val">{{ w.sessions || '' }}</span>
-                      <div class="b" [style.height.%]="(w.sessions / maxSessions()) * 100"></div>
-                      <span class="lab">{{ weekLabel(w.start) }}</span>
-                    </div>
-                  }
-                </div>
-              </ion-card-content>
-            </ion-card>
+            <section class="chart-card" aria-labelledby="t-sem">
+              <h2 id="t-sem">Entrenamientos por semana</h2>
+              <ng-container
+                *ngTemplateOutlet="barsTpl; context: { $implicit: charts().sessions, cls: '' }"
+              ></ng-container>
+            </section>
 
-            <ion-card>
-              <ion-card-header><ion-card-title>Kilos movidos por semana</ion-card-title></ion-card-header>
-              <ion-card-content>
-                <div class="bars" role="img" aria-label="Tonelaje semanal">
-                  @for (w of st.weeks; track w.start) {
-                    <div class="col">
-                      <span class="val">{{ w.tonnage ? kilo(w.tonnage) : '' }}</span>
-                      <div class="b alt" [style.height.%]="(w.tonnage / maxTonnage()) * 100"></div>
-                      <span class="lab">{{ weekLabel(w.start) }}</span>
-                    </div>
+            @if (records().length > 0) {
+              <section class="records" aria-labelledby="t-rec">
+                <h2 id="t-rec">Récords recientes</h2>
+                <ul>
+                  @for (r of records(); track r.id) {
+                    <li>
+                      <span class="r-name">{{ r.name }}</span>
+                      <span class="r-val"
+                        >{{ r.last }} kg <small>desde {{ r.first }} kg</small></span
+                      >
+                    </li>
                   }
-                </div>
-                <p class="hint">Peso × repeticiones de todas tus series. Si sube con las semanas, estás progresando.</p>
-              </ion-card-content>
-            </ion-card>
+                </ul>
+              </section>
+            }
+
+            <details class="pz-fold">
+              <summary>Kilos movidos por semana</summary>
+              <p class="pz-fold-sub">
+                Peso × repeticiones de todas tus series. Si sube con las semanas, estás progresando.
+              </p>
+              <ng-container
+                *ngTemplateOutlet="barsTpl; context: { $implicit: charts().tonnage, cls: 'alt' }"
+              ></ng-container>
+            </details>
 
             @if (muscles().length > 0) {
-              <ion-card>
-                <ion-card-header><ion-card-title>Series por músculo (últimos 7 días)</ion-card-title></ion-card-header>
-                <ion-card-content>
-                  @for (m of muscles(); track m.key) {
-                    <div class="mrow">
-                      <span class="lbl">{{ m.label }}</span>
+              <details class="pz-fold">
+                <summary>Series por músculo (7 días)</summary>
+                <p class="pz-fold-sub">
+                  La banda verde es el rango recomendado por semana para tu nivel. Amarillo = te falta; rojo = te
+                  pasaste.
+                </p>
+                @for (m of muscles(); track m.key) {
+                  <div class="mrow">
+                    <span class="lbl">{{ m.label }}</span>
+                    <div class="track" aria-hidden="true">
                       <div
-                        class="track"
-                        role="img"
-                        [attr.aria-label]="m.label + ': ' + m.sets + ' series, rango ' + m.lo + ' a ' + m.hi"
-                      >
-                        <div
-                          class="band"
-                          [style.left.%]="(m.lo / 24) * 100"
-                          [style.width.%]="((m.hi - m.lo) / 24) * 100"
-                        ></div>
-                        <div class="fill" [class]="m.status" [style.width.%]="(Math.min(m.sets, 24) / 24) * 100"></div>
-                      </div>
-                      <span class="num">{{ m.sets }}</span>
+                        class="band"
+                        [style.left.%]="(m.lo / 24) * 100"
+                        [style.width.%]="((m.hi - m.lo) / 24) * 100"
+                      ></div>
+                      <div class="fill" [class]="m.status" [style.width.%]="(Math.min(m.sets, 24) / 24) * 100"></div>
                     </div>
-                  }
-                  <p class="hint">
-                    La banda verde es el rango recomendado por semana para tu nivel (Schoenfeld 2017, Israetel).
-                    Amarillo = te falta; rojo = te pasaste.
-                  </p>
-                </ion-card-content>
-              </ion-card>
+                    <span class="num">{{ m.sets }}</span>
+                    <span class="pz-sr-only">
+                      {{ m.sets }} {{ m.sets === 1 ? 'serie' : 'series' }}; rango recomendado de {{ m.lo }} a
+                      {{ m.hi }}.
+                    </span>
+                  </div>
+                }
+              </details>
             }
 
             @if (st.strength.length > 0) {
-              <ion-card>
-                <ion-card-header><ion-card-title>Fuerza (1RM estimado)</ion-card-title></ion-card-header>
-                <ion-card-content>
-                  @for (t of st.strength; track t.exercise.id) {
-                    <div class="srow">
-                      <div class="sname">
-                        <span>{{ name(t.exercise) }}</span>
-                        <small>{{ t.first }} → {{ t.last }} kg</small>
-                      </div>
-                      <svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
-                        <polyline
-                          [attr.points]="spark(t.points)"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      </svg>
-                      <span class="delta" [class.up]="t.last >= t.first" [class.down]="t.last < t.first">
-                        <ion-icon
-                          [name]="t.last >= t.first ? 'trending-up-outline' : 'trending-down-outline'"
-                          aria-hidden="true"
-                        ></ion-icon>
-                        {{ pct(t.first, t.last) }}
-                      </span>
+              <details class="pz-fold">
+                <summary>Fuerza por ejercicio</summary>
+                <p class="pz-fold-sub">La carga máxima que podrías mover una vez, estimada con tus series.</p>
+                @for (t of st.strength; track t.exercise.id) {
+                  <div class="srow">
+                    <div class="sname">
+                      <span>{{ name(t.exercise) }}</span>
+                      <small>{{ num(t.first) }} → {{ kg(t.last) }}</small>
                     </div>
-                  }
-                </ion-card-content>
-              </ion-card>
+                    <svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+                      <polyline
+                        [attr.points]="spark(t.points)"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        vector-effect="non-scaling-stroke"
+                      />
+                    </svg>
+                    <span class="delta" [class.up]="t.last >= t.first" [class.down]="t.last < t.first">
+                      <ion-icon
+                        [name]="t.last >= t.first ? 'trending-up-outline' : 'trending-down-outline'"
+                        aria-hidden="true"
+                      ></ion-icon>
+                      {{ pct(t.first, t.last) }}
+                    </span>
+                  </div>
+                }
+              </details>
             }
 
-            <ion-card>
-              <ion-card-header><ion-card-title>Carga de entrenamiento</ion-card-title></ion-card-header>
-              <ion-card-content>
-                <div class="bars" role="img" aria-label="Carga semanal">
-                  @for (w of st.weeks; track w.start) {
-                    <div class="col">
-                      <span class="val">{{ w.load ? Math.round(w.load) : '' }}</span>
-                      <div class="b warn" [style.height.%]="(w.load / maxLoad()) * 100"></div>
-                      <span class="lab">{{ weekLabel(w.start) }}</span>
-                    </div>
-                  }
-                </div>
-                <p class="hint">
-                  Esfuerzo de la sesión × minutos (Foster 1998). Evita saltos bruscos de una semana a otra.
-                </p>
-              </ion-card-content>
-            </ion-card>
+            <details class="pz-fold">
+              <summary>Carga de entrenamiento</summary>
+              <p class="pz-fold-sub">Esfuerzo de la sesión × minutos. Evita saltos bruscos de una semana a otra.</p>
+              <ng-container
+                *ngTemplateOutlet="barsTpl; context: { $implicit: charts().load, cls: 'warn' }"
+              ></ng-container>
+            </details>
           }
 
-          <ion-card>
-            <ion-card-header><ion-card-title>Cuerpo</ion-card-title></ion-card-header>
-            <ion-card-content>
-              @if (st.weightAvailable) {
-                <div class="body-head">
-                  <div class="kpi flat">
-                    <strong>{{ lastWeight() ?? '–' }}</strong
-                    ><span>kg</span>
-                  </div>
-                  <div class="kpi flat">
-                    <strong>{{ bmi() ?? '–' }}</strong
-                    ><span>IMC</span>
-                  </div>
-                  <div class="kpi flat">
-                    <strong>{{ weightDelta() }}</strong
-                    ><span>en 30 días</span>
-                  </div>
+          <details class="pz-fold">
+            <summary>Cuerpo y peso</summary>
+            @if (st.weightAvailable) {
+              <div class="body-head">
+                <div class="kpi flat">
+                  <strong>{{ lastWeight() !== null ? num(lastWeight()!) : '–' }}</strong
+                  ><span>kg</span>
                 </div>
-                @if (st.weights.length > 1) {
-                  <svg
-                    class="spark wide"
-                    viewBox="0 0 100 28"
-                    preserveAspectRatio="none"
-                    role="img"
-                    aria-label="Evolución de tu peso"
-                  >
-                    <polyline
-                      [attr.points]="spark(weightPoints())"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      vector-effect="non-scaling-stroke"
-                    />
-                  </svg>
-                }
-                <div class="weigh">
-                  <ion-input
-                    label="Peso de hoy (kg)"
-                    labelPlacement="floating"
-                    fill="outline"
-                    type="number"
-                    inputmode="decimal"
-                    [(ngModel)]="weightInput"
-                  ></ion-input>
-                  <ion-button (click)="saveWeight()" [disabled]="savingWeight()">Guardar</ion-button>
+                <div class="kpi flat">
+                  <strong>{{ bmi() ?? '–' }}</strong
+                  ><span>IMC<span class="pz-sr-only"> (índice de masa corporal)</span></span>
                 </div>
-                <p class="hint">
-                  Pésate 1 vez por semana a la misma hora. El IMC es solo una referencia: no distingue músculo de grasa.
-                </p>
-              } @else {
-                <p class="hint">El registro de peso se activa al ejecutar la migración 011 en Supabase.</p>
+                <div class="kpi flat">
+                  <strong>{{ weightDelta() }}</strong
+                  ><span>en 30 días</span>
+                </div>
+              </div>
+              @if (st.weights.length > 1) {
+                <svg
+                  class="spark wide"
+                  viewBox="0 0 100 28"
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="Evolución de tu peso"
+                >
+                  <polyline
+                    [attr.points]="spark(weightPoints())"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </svg>
               }
-            </ion-card-content>
-          </ion-card>
+              <div class="weigh">
+                <ion-input
+                  label="Peso de hoy (kg)"
+                  labelPlacement="floating"
+                  fill="outline"
+                  type="number"
+                  inputmode="decimal"
+                  [(ngModel)]="weightInput"
+                ></ion-input>
+                <ion-button (click)="saveWeight()" [disabled]="savingWeight()">Guardar</ion-button>
+              </div>
+              <p class="hint">
+                Pésate 1 vez por semana a la misma hora. El IMC es solo una referencia: no distingue músculo de grasa.
+              </p>
+            } @else {
+              <p class="hint">El registro de peso aún no está disponible.</p>
+            }
+          </details>
         }
       </div>
     </ion-content>
 
+    <!-- Gráfico de barras con alternativa accesible: el dibujo se oculta y una tabla lo describe -->
+    <ng-template #barsTpl let-rows let-cls="cls">
+      <div class="bars" aria-hidden="true">
+        @for (w of rows; track w.key) {
+          <div class="col">
+            <span class="val">{{ w.display }}</span>
+            <div class="b" [class]="cls" [style.height.%]="w.pct"></div>
+            <span class="lab" [class.skip]="!w.showLabel">{{ w.label }}</span>
+          </div>
+        }
+      </div>
+      <table class="pz-sr-only">
+        <caption>
+          Datos del gráfico por semana
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Semana</th>
+            <th scope="col">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (w of rows; track w.key) {
+            <tr>
+              <th scope="row">{{ w.label }}</th>
+              <td>{{ w.display || 0 }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </ng-template>
+
     <app-tab-bar active="progreso"></app-tab-bar>
   `,
   styles: `
-    .center {
-      display: flex;
-      justify-content: center;
-      padding: 48px 0;
-    }
-    ion-card {
-      margin: 12px 0;
-    }
-    .more {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .more ion-button {
-      margin: 0;
-      min-height: 44px;
-    }
     .kpis {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-bottom: 4px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--pz-space-2);
+    }
+    /* Zoom al 200 %: las tarjetas se apilan en vez de salirse de la pantalla. */
+    @media (max-width: 260px) {
+      .kpis {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .kpi {
+        min-width: 0;
+      }
     }
     .kpi {
-      background: var(--ion-color-light);
-      border-radius: 12px;
-      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 2px;
-    }
-    .kpi ion-icon {
-      color: var(--ion-color-primary);
-      font-size: 1.2rem;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--pz-space-1);
+      padding: var(--pz-space-3) var(--pz-space-1);
+      border: 2px solid var(--pz-text);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      text-align: center;
     }
     .kpi strong {
-      font-size: 1.5rem;
-      line-height: 1.1;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
+      line-height: 1;
     }
     .kpi span {
-      font-size: 0.78rem;
-      color: var(--ion-color-medium);
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
+      line-height: 1.2;
     }
     .kpi.flat {
+      border: 0;
       background: transparent;
       padding: 0;
+    }
+    .kpi.flat strong {
+      font-size: var(--pz-display-1);
+    }
+    .effort {
+      margin: var(--pz-space-3) 0 0;
+      text-align: center;
+      font-weight: 700;
+    }
+    .chart-card,
+    .records {
+      margin: var(--pz-space-4) 0 0;
+      padding: var(--pz-space-3) var(--pz-space-4) var(--pz-space-4);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+    }
+    .chart-card h2,
+    .records h2 {
+      margin-top: var(--pz-space-1);
+    }
+    .records ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .records li {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--pz-space-3);
+      padding: var(--pz-space-2) 0;
+      border-bottom: 1px solid var(--pz-line);
+    }
+    .records li:last-child {
+      border-bottom: 0;
+    }
+    .r-name {
+      font-weight: 700;
+    }
+    .r-val {
+      white-space: nowrap;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-text-lg);
+      font-weight: 700;
+    }
+    .r-val small {
+      font-family: var(--pz-font-text);
+      font-weight: 400;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-xs);
     }
     .body-head {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-      margin-bottom: 8px;
+      gap: var(--pz-space-2);
+      margin-bottom: var(--pz-space-2);
     }
     .bars {
       display: flex;
       align-items: flex-end;
-      gap: 6px;
-      height: 140px;
+      gap: var(--pz-space-1);
+      height: 160px;
     }
     .col {
       flex: 1;
@@ -380,46 +426,50 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       width: 100%;
       max-width: 28px;
       min-height: 2px;
-      background: var(--ion-color-primary);
+      background: var(--pz-accent);
       border-radius: 4px 4px 0 0;
     }
     .b.alt {
-      background: var(--dv-chart2);
+      background: var(--pz-text-2);
     }
     .b.warn {
-      background: var(--ion-color-tertiary);
+      background: var(--pz-warn);
     }
     .val {
-      font-size: 0.68rem;
-      color: var(--ion-color-medium);
-      height: 14px;
+      font-size: var(--pz-text-xs);
+      font-weight: 700;
+      color: var(--pz-text);
+      height: 18px;
     }
     .lab {
-      font-size: 0.62rem;
-      color: var(--ion-color-medium);
-      margin-top: 4px;
+      font-size: var(--pz-text-xs);
+      color: var(--pz-text-2);
+      margin-top: var(--pz-space-1);
       white-space: nowrap;
+    }
+    .lab.skip {
+      visibility: hidden;
     }
     .mrow {
       display: grid;
       grid-template-columns: 96px 1fr 28px;
-      gap: 8px;
+      gap: var(--pz-space-2);
       align-items: center;
-      margin: 6px 0;
-      font-size: 0.85rem;
+      margin: var(--pz-space-2) 0;
+      font-size: var(--pz-text-sm);
     }
     .track {
       position: relative;
-      height: 10px;
-      border-radius: 5px;
-      background: var(--ion-color-light);
+      height: 12px;
+      border-radius: 6px;
+      background: var(--pz-line);
       overflow: hidden;
     }
     .band {
       position: absolute;
       top: 0;
       bottom: 0;
-      background: rgba(var(--ion-color-success-rgb), 0.25);
+      background: rgba(var(--pz-ok-rgb), 0.3);
     }
     .fill {
       position: absolute;
@@ -429,57 +479,58 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       border-radius: 3px;
     }
     .fill.optimo {
-      background: var(--ion-color-success);
+      background: var(--pz-ok);
     }
     .fill.bajo {
-      background: var(--ion-color-warning);
+      background: var(--pz-warn);
     }
     .fill.alto {
-      background: var(--ion-color-danger);
+      background: var(--pz-danger);
     }
     .num {
       text-align: right;
-      font-weight: 600;
+      font-weight: 700;
     }
     .srow {
       display: grid;
-      grid-template-columns: 1fr 80px 64px;
-      gap: 8px;
+      grid-template-columns: 1fr 80px 72px;
+      gap: var(--pz-space-2);
       align-items: center;
-      margin: 10px 0;
+      margin: var(--pz-space-3) 0;
     }
     .sname {
       display: flex;
       flex-direction: column;
-      font-size: 0.88rem;
+      font-size: var(--pz-text-sm);
     }
     .sname small {
-      color: var(--ion-color-medium);
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-xs);
     }
     .spark {
       width: 80px;
       height: 28px;
-      color: var(--ion-color-primary);
+      color: var(--pz-accent-text);
     }
     .spark.wide {
       width: 100%;
       height: 56px;
-      margin-bottom: 8px;
+      margin-bottom: var(--pz-space-2);
     }
     .delta {
-      font-size: 0.8rem;
+      font-size: var(--pz-text-xs);
       text-align: right;
-      font-weight: 600;
+      font-weight: 700;
     }
     .delta.up {
-      color: var(--ion-color-success);
+      color: var(--pz-ok);
     }
     .delta.down {
-      color: var(--ion-color-danger);
+      color: var(--pz-danger);
     }
     .weigh {
       display: flex;
-      gap: 8px;
+      gap: var(--pz-space-2);
       align-items: flex-start;
     }
     .weigh ion-input {
@@ -487,7 +538,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       margin-bottom: 0;
     }
     .weigh ion-button {
-      margin-top: 4px;
+      margin: 0;
     }
   `,
 })
@@ -498,6 +549,8 @@ export class ProgressPage implements ViewWillEnter {
   private readonly toasts = inject(ToastController);
 
   readonly Math = Math;
+  readonly num = (n: number) => formatNumber(n);
+  readonly kg = (n: number) => formatKg(n);
   readonly loading = signal(true);
   readonly error = signal('');
   readonly s = signal<Stats | null>(null);
@@ -507,11 +560,6 @@ export class ProgressPage implements ViewWillEnter {
 
   constructor() {
     addIcons({
-      barbellOutline,
-      flameOutline,
-      flashOutline,
-      speedometerOutline,
-      timeOutline,
       trendingDownOutline,
       trendingUpOutline,
     });
@@ -534,7 +582,7 @@ export class ProgressPage implements ViewWillEnter {
       await this.catalog.ensureLoaded();
       this.s.set(await this.stats.load());
     } catch {
-      if (!this.s()) this.error.set('No se pudieron cargar tus métricas. Revisa tu internet.');
+      if (!this.s()) this.error.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
       this.loading.set(false);
     }
@@ -568,6 +616,41 @@ export class ProgressPage implements ViewWillEnter {
     });
   });
 
+  /** Filas de los tres gráficos semanales: etiqueta, texto del valor y altura relativa. */
+  readonly charts = computed(() => {
+    const weeks = this.s()?.weeks ?? [];
+    const rows = (value: (w: (typeof weeks)[number]) => number, max: number, show: (n: number) => string) =>
+      weeks.map((w, i) => ({
+        key: w.start.getTime(),
+        /** Etiquetas de semana alternas: con las 8 juntas no caben a 14 px. */
+        showLabel: (weeks.length - 1 - i) % 2 === 0,
+        label: this.weekLabel(w.start),
+        display: value(w) ? show(value(w)) : '',
+        pct: (value(w) / max) * 100,
+      }));
+    return {
+      sessions: rows((w) => w.sessions, this.maxSessions(), String),
+      tonnage: rows(
+        (w) => w.tonnage,
+        this.maxTonnage(),
+        (n) => this.kilo(n),
+      ),
+      load: rows(
+        (w) => w.load,
+        this.maxLoad(),
+        (n) => String(Math.round(n)),
+      ),
+    };
+  });
+
+  /** Ejercicios cuya última marca es la mejor de su serie y supera la primera (récord reciente). */
+  readonly records = computed(() =>
+    (this.s()?.strength ?? [])
+      .filter((t) => t.points.length > 1 && t.last >= Math.max(...t.points) && t.last > t.first)
+      .slice(0, 3)
+      .map((t) => ({ id: t.exercise.id, name: exerciseName(t.exercise), first: t.first, last: t.last })),
+  );
+
   readonly weightPoints = computed(() => (this.s()?.weights ?? []).slice(-30).map((w) => w.weight_kg));
   readonly lastWeight = computed(
     () =>
@@ -578,7 +661,7 @@ export class ProgressPage implements ViewWillEnter {
     const kg = this.lastWeight();
     const cm = this.profiles.profile()?.height_cm;
     if (!kg || !cm) return null;
-    return (kg / Math.pow(Number(cm) / 100, 2)).toFixed(1);
+    return formatNumber(kg / Math.pow(Number(cm) / 100, 2), 1);
   });
   readonly weightDelta = computed(() => {
     const w = this.s()?.weights ?? [];
@@ -590,17 +673,18 @@ export class ProgressPage implements ViewWillEnter {
         .find((x) => new Date(last.measured_on).getTime() - new Date(x.measured_on).getTime() >= 25 * 86_400_000) ??
       w[0];
     const d = last.weight_kg - ref.weight_kg;
-    return (d > 0 ? '+' : '') + d.toFixed(1) + ' kg';
+    return `${formatSigned(d, 1)} kg`;
   });
 
-  weekSummary(): string {
-    return (this.s()?.weeks ?? []).map((w) => `${this.weekLabel(w.start)} ${w.sessions}`).join(', ');
+  /** "7" si es entero, "7,4" si no. */
+  effortText(n: number): string {
+    return formatNumber(n, 1);
   }
   weekLabel(d: Date): string {
     return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
   }
   kilo(n: number): string {
-    return n >= 1000 ? (n / 1000).toFixed(1) + 't' : String(Math.round(n));
+    return n >= 1000 ? `${formatNumber(n / 1000, 1)} t` : formatNumber(n, 0);
   }
   hours(min: number): string {
     return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
@@ -632,7 +716,7 @@ export class ProgressPage implements ViewWillEnter {
       await this.load();
       await this.toast('Peso guardado.');
     } catch {
-      await this.toast('No se pudo guardar. ¿Ya ejecutaste la migración 011?');
+      await this.toast('No se pudo guardar. Inténtalo de nuevo.');
     } finally {
       this.savingWeight.set(false);
     }

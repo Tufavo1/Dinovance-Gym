@@ -44,7 +44,7 @@ describe('planWeek: calibración (M1) y descarga planificada (M3)', () => {
       volume_factor: 0.55,
     });
     expect(p.evidence).toEqual(['R-10']);
-    expect(p.justification).toContain('descarga planificada tras 5 semanas');
+    expect(p.justification).toContain('semana más suave (descarga) planificada tras 5 semanas');
     expect(planWeek(wk({ week_index: 4 })).phase).toBe('acumulacion');
     expect(planWeek(wk({ week_index: 8, last_deload_week: 3 })).phase).toBe('descarga');
     expect(planWeek(wk({ week_index: 7, last_deload_week: 3 })).phase).toBe('acumulacion');
@@ -56,7 +56,7 @@ describe('planWeek: fatiga (M4)', () => {
     const p = planWeek(wk({ week_index: 2, fatigue_weeks: 2, last_deload_week: null }));
     expect(p).toMatchObject({ phase: 'descarga', rule: 'M4', rir_offset: 2, volume_factor: 0.55 });
     expect(p.evidence).toEqual(['R-10', 'R-01']);
-    expect(p.justification).toContain('descarga reactiva por fatiga alta durante 2 semanas');
+    expect(p.justification).toContain('semana más suave (descarga) reactiva por fatiga alta durante 2 semanas');
     expect(planWeek(wk({ week_index: 1, fatigue_weeks: 3 })).rule).toBe('M4');
   });
   it('1 semana de fatiga no descarga', () => {
@@ -72,7 +72,7 @@ describe('planWeek: fatiga (M4)', () => {
       volume_factor: 1,
     });
     expect(recent.evidence).toEqual(['R-10', 'R-01']);
-    expect(recent.justification).toContain('hubo descarga en la semana 4');
+    expect(recent.justification).toContain('hubo una semana más suave (descarga) en la semana 4');
     expect(
       planWeek(wk({ week_index: 5, fatigue_weeks: 2, last_deload_week: 4, mesocycle_weeks: 8 })).volume_delta_sets,
     ).toBe(-1);
@@ -90,7 +90,7 @@ describe('planWeek: acumulación (M2)', () => {
     const w1 = planWeek(wk({ week_index: 1 }));
     expect(w1).toMatchObject({ phase: 'acumulacion', rule: 'M2', volume_delta_sets: 0, rir_offset: 0 });
     expect(w1.evidence).toEqual(['R-01']);
-    expect(w1.justification).toBe('Semana 1 de acumulación; sin incremento de volumen todavía.');
+    expect(w1.justification).toBe('Semana 1 de acumulación; sin aumento de series todavía.');
     const w2 = planWeek(wk({ week_index: 2 }));
     expect(w2.volume_delta_sets).toBe(1);
     expect(w2.justification).toBe('Semana 2 de acumulación; +1 serie por grupo grande.');
@@ -113,15 +113,15 @@ describe('planWeek: acumulación (M2)', () => {
   it('1 semana de fatiga detiene la subida y lo explica; antes de la 2ª semana solo dice "sin incremento"', () => {
     const f = planWeek(wk({ week_index: 3, fatigue_weeks: 1 }));
     expect(f.volume_delta_sets).toBe(0);
-    expect(f.justification).toBe('Semana 3 de acumulación; con fatiga de 1 semana el volumen no sube.');
+    expect(f.justification).toBe('Semana 3 de acumulación; con fatiga de 1 semana la cantidad de series no sube.');
     const early = planWeek(wk({ week_index: 1, fatigue_weeks: 1 }));
-    expect(early.justification).toBe('Semana 1 de acumulación; sin incremento de volumen todavía.');
+    expect(early.justification).toBe('Semana 1 de acumulación; sin aumento de series todavía.');
   });
   it('última semana antes de la descarga: RIR -1, salvo con cautela, y solo desde la 2ª semana del mesociclo', () => {
     const p = planWeek(wk({ week_index: 4 }));
     expect(p.rir_offset).toBe(-1);
     expect(p.justification).toBe(
-      'Semana 4 de acumulación; +1 serie por grupo grande; última semana antes de la descarga: RIR -1.',
+      'Semana 4 de acumulación; +1 serie por grupo grande; última semana antes de la semana más suave (descarga): una repetición menos en reserva.',
     );
     expect(planWeek(wk({ week_index: 3 })).rir_offset).toBe(0);
     expect(planWeek(wk({ week_index: 4, cautious: true })).rir_offset).toBe(0);

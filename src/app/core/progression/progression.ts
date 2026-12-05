@@ -174,7 +174,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         start !== null
           ? `Aún no hay registros tuyos de este ejercicio. Parte de la carga inicial que configuraste (${show(start)}).`
           : 'Aún no hay registros tuyos de este ejercicio, así que no hay base para recomendar una carga.',
-      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin}-${target.rirMax} en reserva y regístrala: con eso se calculará la siguiente.`,
+      nextGoal: `Elige una carga con la que completes ${target.repsMin}-${target.repsMax} repeticiones dejando ${target.rirMin} o ${target.rirMax} repeticiones en reserva y regístrala: con eso se calculará la siguiente.`,
       flags,
       evidence: { rule: 'sin_registros', target, sessions: [] },
     };
@@ -219,8 +219,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
   });
 
   const lastLine = `Última sesión con ${show(last.load, unit)}: ${repsText(last.reps)} repeticiones${
-    hasRir ? ` (RIR ${last.rir.map((r) => r ?? '–').join(', ')})` : ''
-  }; objetivo ${target.sets} × ${target.repsMin}-${target.repsMax} con RIR ${target.rirMin}-${target.rirMax}.`;
+    hasRir ? ` (repeticiones en reserva: ${last.rir.map((r) => r ?? '–').join(', ')})` : ''
+  }; objetivo ${target.sets} × ${target.repsMin}-${target.repsMax} dejando entre ${target.rirMin} y ${target.rirMax} repeticiones en reserva.`;
 
   // ---------- 3. Caída de rendimiento y estancamiento (misma carga, sesiones consecutivas) ----------
   const sameLoad = (s: SessionSummary) => s.load === last.load;
@@ -246,7 +246,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'mantener',
         last.load,
         'tope_sin_rir',
-        `${lastLine} Completaste el tope del rango, pero no registraste el RIR: no se puede confirmar que quede margen para ${harder}.`,
+        `${lastLine} Completaste el tope del rango, pero no registraste las repeticiones en reserva: no se puede confirmar que quede margen para ${harder}.`,
         'Repite la carga y registra cuántas repeticiones te quedaban en cada serie.',
       );
     }
@@ -255,8 +255,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         'mantener',
         last.load,
         'tope_sin_margen',
-        `${lastLine} Llegaste al tope del rango, pero al límite (RIR ${minRir} < ${target.rirMin}): todavía no hay margen para ${harder}.`,
-        `Repite la carga hasta completar ${target.sets} × ${target.repsMax} dejando al menos ${target.rirMin} en reserva.`,
+        `${lastLine} Llegaste al tope del rango, pero al límite (te quedaban ${minRir} repeticiones en reserva y el objetivo es ${target.rirMin}): todavía no hay margen para ${harder}.`,
+        `Repite la carga hasta completar ${target.sets} × ${target.repsMax} dejando al menos ${target.rirMin} repeticiones en reserva.`,
       );
     }
     if (dropped) {
@@ -358,8 +358,8 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
       'mantener',
       last.load,
       'estancamiento',
-      `${lastLine} Llevas ${STALL_SESSIONS} sesiones con ${show(last.load, unit)} sin sumar repeticiones: es un estancamiento.`,
-      'Mantén la carga y revisa lo que más influye: descanso entre series, sueño y que cada serie termine con el RIR objetivo. Si sigue igual, cambia a una variante equivalente del catálogo.',
+      `${lastLine} Llevas ${STALL_SESSIONS} sesiones con ${show(last.load, unit)} sin sumar repeticiones: no estás avanzando.`,
+      'Mantén la carga y revisa lo que más influye: descanso entre series, sueño y que cada serie termine con las repeticiones en reserva que corresponden. Si sigue igual, cambia a una variante equivalente del catálogo.',
     );
   }
   const missing =

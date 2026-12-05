@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, type OnDestroy } from '@angular/core';
 import {
   type AbstractControl,
   FormBuilder,
@@ -8,20 +8,22 @@ import {
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
+  IonBackButton,
   IonButton,
+  IonButtons,
   IonContent,
   IonHeader,
-  IonInput,
-  IonInputPasswordToggle,
-  IonSelect,
-  IonSelectOption,
+  IonIcon,
   IonTitle,
   IonToolbar,
   ToastController,
 } from '@ionic/angular';
+import { addIcons } from 'ionicons';
+import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 
 import { AuthService, translateAuthError } from '../../core/auth.service';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
+import { ChoiceCardsComponent } from '../../shared/choice-cards.component';
 import { COUNTRY_OPTIONS, GENDER_OPTIONS } from '../../core/models';
 
 function ageBetween(min: number, max: number) {
@@ -58,169 +60,214 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
     ReactiveFormsModule,
     RouterLink,
     BrandLogoComponent,
-    IonHeader,
-    IonToolbar,
-    IonTitle,
-    IonContent,
-    IonInput,
-    IonInputPasswordToggle,
-    IonSelect,
-    IonSelectOption,
+    ChoiceCardsComponent,
+    IonBackButton,
+    IonButtons,
     IonButton,
+    IonContent,
+    IonHeader,
+    IonIcon,
+    IonTitle,
+    IonToolbar,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
+        <ion-buttons slot="start">
+          <ion-back-button defaultHref="/login" text="Entrar"></ion-back-button>
+        </ion-buttons>
         <ion-title>Crear cuenta</ion-title>
       </ion-toolbar>
     </ion-header>
 
     <ion-content>
       <app-brand-logo [small]="true"></app-brand-logo>
-      <form class="page" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <p class="section-title">Tus datos</p>
+      <form class="page sheet" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <h2>Tus datos</h2>
 
-        <ion-input
-          label="Nombre completo"
-          labelPlacement="floating"
-          fill="outline"
-          autocomplete="name"
-          formControlName="fullName"
-          [class.ion-invalid]="bad('fullName')"
-          [class.ion-touched]="bad('fullName')"
-          [errorText]="msg('fullName')"
-        ></ion-input>
-
-        <ion-input
-          label="Teléfono (ej: +56912345678)"
-          labelPlacement="floating"
-          fill="outline"
-          type="tel"
-          inputmode="tel"
-          autocomplete="tel"
-          formControlName="phone"
-          [class.ion-invalid]="bad('phone')"
-          [class.ion-touched]="bad('phone')"
-          [errorText]="msg('phone')"
-        ></ion-input>
-
-        <ion-select
-          label="Género"
-          labelPlacement="floating"
-          fill="outline"
-          interface="popover"
-          formControlName="gender"
-          [class.ion-invalid]="bad('gender')"
-          [class.ion-touched]="bad('gender')"
-          [errorText]="msg('gender')"
-        >
-          @for (g of genders; track g.value) {
-            <ion-select-option [value]="g.value">{{ g.label }}</ion-select-option>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-fullName">Nombre completo</label>
+          <input
+            id="reg-fullName"
+            class="pz-input"
+            type="text"
+            autocomplete="name"
+            formControlName="fullName"
+            [attr.aria-invalid]="bad('fullName') ? 'true' : null"
+            [attr.aria-describedby]="bad('fullName') ? 'reg-fullName-error' : null"
+          />
+          @if (bad('fullName')) {
+            <p class="field-error" id="reg-fullName-error" role="alert">{{ msg('fullName') }}</p>
           }
-        </ion-select>
-
-        <ion-input
-          label="Fecha de nacimiento"
-          labelPlacement="stacked"
-          fill="outline"
-          type="date"
-          [max]="today"
-          formControlName="birthDate"
-          [class.ion-invalid]="bad('birthDate')"
-          [class.ion-touched]="bad('birthDate')"
-          [errorText]="msg('birthDate')"
-        ></ion-input>
-
-        <ion-input
-          label="Peso (kg)"
-          labelPlacement="floating"
-          fill="outline"
-          type="number"
-          inputmode="decimal"
-          formControlName="weightKg"
-          [class.ion-invalid]="bad('weightKg')"
-          [class.ion-touched]="bad('weightKg')"
-          [errorText]="msg('weightKg')"
-        ></ion-input>
-
-        <ion-input
-          label="Altura (cm)"
-          labelPlacement="floating"
-          fill="outline"
-          type="number"
-          inputmode="decimal"
-          formControlName="heightCm"
-          [class.ion-invalid]="bad('heightCm')"
-          [class.ion-touched]="bad('heightCm')"
-          [errorText]="msg('heightCm')"
-        ></ion-input>
-
-        <ion-select
-          label="País"
-          labelPlacement="floating"
-          fill="outline"
-          interface="popover"
-          formControlName="country"
-          [class.ion-invalid]="bad('country')"
-          [class.ion-touched]="bad('country')"
-          [errorText]="msg('country')"
-        >
-          @for (c of countries; track c) {
-            <ion-select-option [value]="c">{{ c }}</ion-select-option>
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-phone">Teléfono <small>(ej: +56912345678)</small></label>
+          <input
+            id="reg-phone"
+            class="pz-input"
+            type="tel"
+            inputmode="tel"
+            autocomplete="tel"
+            formControlName="phone"
+            [attr.aria-invalid]="bad('phone') ? 'true' : null"
+            [attr.aria-describedby]="bad('phone') ? 'reg-phone-error' : null"
+          />
+          @if (bad('phone')) {
+            <p class="field-error" id="reg-phone-error" role="alert">{{ msg('phone') }}</p>
           }
-        </ion-select>
+        </div>
+        <app-choice-cards
+          legend="Género"
+          [options]="genders"
+          [value]="form.controls.gender.value ?? ''"
+          [columns]="2"
+          [error]="bad('gender') ? msg('gender') : ''"
+          errorId="reg-gender-error"
+          (choose)="pickGender($event.value)"
+        />
 
-        <p class="section-title">Tu cuenta</p>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-birthDate">Fecha de nacimiento</label>
+          <input
+            id="reg-birthDate"
+            class="pz-input"
+            type="date"
+            [max]="today"
+            formControlName="birthDate"
+            [attr.aria-invalid]="bad('birthDate') ? 'true' : null"
+            [attr.aria-describedby]="bad('birthDate') ? 'reg-birthDate-error' : null"
+          />
+          @if (bad('birthDate')) {
+            <p class="field-error" id="reg-birthDate-error" role="alert">{{ msg('birthDate') }}</p>
+          }
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-weightKg">Peso (kg)</label>
+          <input
+            id="reg-weightKg"
+            class="pz-input"
+            type="number"
+            inputmode="decimal"
+            formControlName="weightKg"
+            [attr.aria-invalid]="bad('weightKg') ? 'true' : null"
+            [attr.aria-describedby]="bad('weightKg') ? 'reg-weightKg-error' : null"
+          />
+          @if (bad('weightKg')) {
+            <p class="field-error" id="reg-weightKg-error" role="alert">{{ msg('weightKg') }}</p>
+          }
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-heightCm">Altura (cm)</label>
+          <input
+            id="reg-heightCm"
+            class="pz-input"
+            type="number"
+            inputmode="decimal"
+            formControlName="heightCm"
+            [attr.aria-invalid]="bad('heightCm') ? 'true' : null"
+            [attr.aria-describedby]="bad('heightCm') ? 'reg-heightCm-error' : null"
+          />
+          @if (bad('heightCm')) {
+            <p class="field-error" id="reg-heightCm-error" role="alert">{{ msg('heightCm') }}</p>
+          }
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-country">País</label>
+          <select
+            id="reg-country"
+            class="pz-input"
+            formControlName="country"
+            [attr.aria-invalid]="bad('country') ? 'true' : null"
+            [attr.aria-describedby]="bad('country') ? 'reg-country-error' : null"
+          >
+            @for (c of countries; track c) {
+              <option [value]="c">{{ c }}</option>
+            }
+          </select>
+          @if (bad('country')) {
+            <p class="field-error" id="reg-country-error" role="alert">{{ msg('country') }}</p>
+          }
+        </div>
 
-        <ion-input
-          label="Correo"
-          labelPlacement="floating"
-          fill="outline"
-          type="email"
-          inputmode="email"
-          autocomplete="email"
-          formControlName="email"
-          [class.ion-invalid]="bad('email')"
-          [class.ion-touched]="bad('email')"
-          [errorText]="msg('email')"
-        ></ion-input>
+        <h2>Tu cuenta</h2>
 
-        <ion-input
-          label="Contraseña (mínimo 8 caracteres)"
-          labelPlacement="floating"
-          fill="outline"
-          type="password"
-          autocomplete="new-password"
-          formControlName="password"
-          [class.ion-invalid]="bad('password')"
-          [class.ion-touched]="bad('password')"
-          [errorText]="msg('password')"
-        >
-          <ion-input-password-toggle slot="end"></ion-input-password-toggle>
-        </ion-input>
-
-        <ion-input
-          label="Repite la contraseña"
-          labelPlacement="floating"
-          fill="outline"
-          type="password"
-          autocomplete="new-password"
-          formControlName="password2"
-          [class.ion-invalid]="bad('password2') || mismatch()"
-          [class.ion-touched]="bad('password2') || mismatch()"
-          [errorText]="mismatch() ? 'Las contraseñas no coinciden' : msg('password2')"
-        ></ion-input>
-
-        <ion-button type="submit" expand="block" [disabled]="busy()">
+        <div class="pz-field">
+          <label class="pz-label" for="reg-email">Correo</label>
+          <input
+            id="reg-email"
+            class="pz-input"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            formControlName="email"
+            [attr.aria-invalid]="bad('email') ? 'true' : null"
+            [attr.aria-describedby]="bad('email') ? 'reg-email-error' : null"
+          />
+          @if (bad('email')) {
+            <p class="field-error" id="reg-email-error" role="alert">{{ msg('email') }}</p>
+          }
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-password"
+            >Contraseña <small>(mínimo 8 caracteres, con letras y números)</small></label
+          >
+          <div class="pz-pass">
+            <input
+              id="reg-password"
+              class="pz-input"
+              [type]="showPassword() ? 'text' : 'password'"
+              autocomplete="new-password"
+              formControlName="password"
+              [attr.aria-invalid]="bad('password') ? 'true' : null"
+              [attr.aria-describedby]="bad('password') ? 'reg-password-error' : null"
+            />
+            @if (true) {
+              <button
+                type="button"
+                aria-label="Mostrar contraseñas"
+                [attr.aria-pressed]="showPassword()"
+                (click)="showPassword.set(!showPassword())"
+              >
+                <ion-icon [name]="showPassword() ? 'eye-off-outline' : 'eye-outline'" aria-hidden="true"></ion-icon>
+              </button>
+            }
+          </div>
+          @if (bad('password')) {
+            <p class="field-error" id="reg-password-error" role="alert">{{ msg('password') }}</p>
+          }
+        </div>
+        <div class="pz-field">
+          <label class="pz-label" for="reg-password2">Repite la contraseña</label>
+          <div class="pz-pass">
+            <input
+              id="reg-password2"
+              class="pz-input"
+              [type]="showPassword() ? 'text' : 'password'"
+              autocomplete="new-password"
+              formControlName="password2"
+              [attr.aria-invalid]="bad('password2') || mismatch() ? 'true' : null"
+              [attr.aria-describedby]="bad('password2') || mismatch() ? 'reg-password2-error' : null"
+            />
+          </div>
+          @if (bad('password2') || mismatch()) {
+            <p class="field-error" id="reg-password2-error" role="alert">
+              {{ mismatch() ? 'Las contraseñas no coinciden' : msg('password2') }}
+            </p>
+          }
+        </div>
+        <ion-button type="submit" expand="block" size="large" [disabled]="busy()" [attr.aria-busy]="busy()">
           {{ busy() ? 'Creando cuenta...' : 'Crear cuenta' }}
         </ion-button>
+        @if (formError()) {
+          <p class="field-error submit-error" role="alert">{{ formError() }}</p>
+        }
 
         <ion-button fill="clear" expand="block" routerLink="/login"> ¿Ya tienes cuenta? Inicia sesión </ion-button>
       </form>
     </ion-content>
   `,
 })
-export class RegisterPage {
+export class RegisterPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
@@ -230,6 +277,9 @@ export class RegisterPage {
   readonly countries = COUNTRY_OPTIONS;
   readonly today = new Date().toISOString().slice(0, 10);
   readonly busy = signal(false);
+  readonly showPassword = signal(false);
+  /** Error general del envío (red o respuesta del servidor), sobre el botón. */
+  readonly formError = signal('');
 
   readonly form = this.fb.group(
     {
@@ -246,6 +296,15 @@ export class RegisterPage {
     },
     { validators: passwordsMatch },
   );
+
+  constructor() {
+    addIcons({ eyeOutline, eyeOffOutline });
+  }
+
+  pickGender(value: string) {
+    this.form.controls.gender.setValue(value);
+    this.form.controls.gender.markAsTouched();
+  }
 
   bad(name: string): boolean {
     const c = this.form.get(name);
@@ -272,10 +331,21 @@ export class RegisterPage {
     return 'Dato no válido';
   }
 
+  ionViewWillLeave() {
+    this.showPassword.set(false);
+  }
+
+  ngOnDestroy() {
+    this.showPassword.set(false);
+  }
+
   async submit() {
+    // La contraseña no queda a la vista al enviar el formulario.
+    this.showPassword.set(false);
     this.form.markAllAsTouched();
+    this.formError.set('');
     if (this.form.invalid || this.busy()) {
-      await this.toast('Revisa los campos marcados en rojo.');
+      this.formError.set('Revisa los campos marcados en rojo.');
       return;
     }
     this.busy.set(true);
@@ -291,7 +361,7 @@ export class RegisterPage {
         country: v.country!,
       });
       if (error) {
-        await this.toast(translateAuthError(error.message));
+        this.formError.set(translateAuthError(error.message));
         return;
       }
       if (!data.session) {
@@ -301,7 +371,7 @@ export class RegisterPage {
       }
       await this.router.navigateByUrl('/onboarding', { replaceUrl: true });
     } catch {
-      await this.toast('No se pudo conectar. Revisa tu internet.');
+      this.formError.set('No se pudo conectar. Revisa tu internet.');
     } finally {
       this.busy.set(false);
     }

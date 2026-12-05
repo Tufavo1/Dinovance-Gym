@@ -1,21 +1,46 @@
-import { Component, input, output } from '@angular/core';
-import { IonButton, IonIcon } from '@ionic/angular';
+import { Component, computed, effect, input, output, signal } from '@angular/core';
+import { IonButton } from '@ionic/angular';
 
-/** Descanso entre series: cuenta regresiva, siguiente serie y sugerencia de carga. */
+const R = 90;
+const CIRCUMFERENCE = 2 * Math.PI * R;
+
+/** Descanso entre series: cuenta regresiva en un anillo que se vacía, ajustes de ±15 s y lo que viene. */
 @Component({
   selector: 'app-rest-panel',
-  imports: [IonButton, IonIcon],
+  imports: [IonButton],
   template: `
     <h2 class="big">Descansa</h2>
-    <p class="timer">{{ timeText() }}</p>
-    <p class="center-text">
-      Recupera el aire. Siguiente:
-      @if (nextTitle(); as t) {
-        <strong>{{ t }}</strong>
-      } @else {
-        <strong>serie {{ setNumber() }} de {{ totalSets() }}</strong>
+    <div class="ring-wrap">
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="track" cx="100" cy="100" [attr.r]="r" />
+        <circle
+          class="fill"
+          cx="100"
+          cy="100"
+          [attr.r]="r"
+          [attr.stroke-dasharray]="circumference"
+          [attr.stroke-dashoffset]="offset()"
+          transform="rotate(-90 100 100)"
+        />
+      </svg>
+      <p class="timer" role="timer" aria-label="Tiempo de descanso">{{ timeText() }}</p>
+    </div>
+    <p class="sr-only" aria-live="polite" role="status">{{ announcement() }}</p>
+    <div class="adjust">
+      <ion-button fill="outline" (click)="more.emit(-15)" aria-label="−15 s: quitar 15 segundos"
+        >−15 <span class="u">s</span></ion-button
+      >
+      <ion-button fill="outline" (click)="more.emit(15)" aria-label="+15 s: sumar 15 segundos"
+        >+15 <span class="u">s</span></ion-button
+      >
+      <ion-button class="skip" (click)="skip.emit()" aria-label="Saltar descanso">Saltar</ion-button>
+    </div>
+    <p class="next" data-testid="rest-next">
+      <span class="next-label">Lo que viene:</span>
+      <strong>{{ upNext() }}</strong>
+      @if (loadText()) {
+        <span>{{ loadText() }}</span>
       }
-      {{ loadText() }}.
     </p>
     @if (reason(); as r) {
       <p class="rest-reason" data-testid="rest-reason">{{ r }}</p>
@@ -26,71 +51,155 @@ import { IonButton, IonIcon } from '@ionic/angular';
         <ion-button size="small" (click)="useSuggestion.emit()">Usar {{ s.label }}</ion-button>
       </div>
     }
-    <div class="row">
-      <ion-button fill="outline" (click)="more.emit(30)">+30 s</ion-button>
-      <ion-button fill="clear" (click)="skip.emit()">Saltar descanso</ion-button>
-    </div>
-    <p class="todo">
-      <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon> Cuando suene el cronómetro, haz la siguiente
-      serie.
-    </p>
   `,
   styles: `
-    .center-text {
-      text-align: center;
+    .ring-wrap {
+      position: relative;
+      width: min(64vw, 260px);
+      aspect-ratio: 1;
+      margin: var(--pz-space-3) auto;
     }
-    .big {
-      text-align: center;
-      font-size: 1.5rem;
-      margin: 20px 0 6px;
+    .ring {
+      width: 100%;
+      height: 100%;
+    }
+    .ring circle {
+      fill: none;
+      stroke-width: 12;
+    }
+    .track {
+      stroke: var(--pz-line);
+    }
+    .fill {
+      stroke: var(--pz-accent);
+      stroke-linecap: round;
+      transition: stroke-dashoffset 1s linear;
     }
     .timer {
-      text-align: center;
-      font-size: 4rem;
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-3);
       font-weight: 700;
+      line-height: 1;
       font-variant-numeric: tabular-nums;
-      margin: 16px 0;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .adjust {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.4fr;
+      gap: var(--pz-space-2);
+      margin: var(--pz-space-4) 0 var(--pz-space-3);
+    }
+    /* La unidad va en minúscula aunque el botón use mayúsculas. */
+    .u {
+      text-transform: none;
+    }
+    @media (max-width: 260px) {
+      .adjust {
+        grid-template-columns: 1fr 1fr;
+      }
+      .adjust .skip {
+        grid-column: 1 / -1;
+      }
+    }
+    .adjust ion-button {
+      margin: 0;
+      min-height: 56px;
+    }
+    .adjust ion-button::part(native) {
+      min-height: 56px;
+    }
+    .next {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: var(--pz-space-1) var(--pz-space-2);
+      margin: var(--pz-space-3) 0;
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      text-align: center;
+    }
+    .next-label {
+      color: var(--pz-text-2);
     }
     .rest-reason {
       text-align: center;
-      margin: 8px 0;
+      margin: var(--pz-space-2) 0;
     }
     .suggest {
-      background: var(--ion-color-light);
-      border-radius: 12px;
-      padding: 12px;
+      background: var(--pz-surface);
+      border: 1px solid var(--pz-line);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-3);
       text-align: center;
-      margin: 12px 0;
+      margin: var(--pz-space-3) 0;
     }
     .suggest p {
-      margin: 0 0 8px;
-    }
-    .row {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-    }
-    .todo {
-      margin: 20px 0 8px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--ion-color-light);
-      text-align: center;
+      margin: 0 0 var(--pz-space-2);
     }
   `,
 })
 export class RestPanelComponent {
   readonly timeText = input.required<string>();
+  /** Segundos que faltan y total del descanso: dibujan el anillo y los avisos de hito. */
+  readonly secondsLeft = input(0);
+  readonly totalSeconds = input(0);
   readonly setNumber = input.required<number>();
   readonly totalSets = input<number | undefined>(undefined);
   /** Texto "con X kg" (puede ir vacío). */
   readonly loadText = input('');
   /** Título de la siguiente serie estructurada (si hay plan del motor). */
   readonly nextTitle = input<string | null>(null);
+  /** Nombre del ejercicio que sigue. */
+  readonly exerciseName = input('');
   /** Justificación textual de la carga, tal como la entrega el motor. */
   readonly reason = input<string | null>(null);
   readonly suggestion = input<{ text: string; value: number; label: string } | null>(null);
   readonly useSuggestion = output();
+  /** Segundos a sumar (o restar, si es negativo) al descanso. */
   readonly more = output<number>();
   readonly skip = output();
+
+  readonly r = R;
+  readonly circumference = CIRCUMFERENCE;
+  readonly offset = computed(() => {
+    const total = this.totalSeconds();
+    const frac = total > 0 ? Math.min(1, Math.max(0, this.secondsLeft() / total)) : 0;
+    return CIRCUMFERENCE * (1 - frac);
+  });
+
+  /** "Sentadilla, serie 2 de 3". */
+  readonly upNext = computed(() => {
+    const t = this.nextTitle();
+    const what = t
+      ? t.charAt(0).toLowerCase() + t.slice(1)
+      : `serie ${this.setNumber()} de ${this.totalSets() ?? ''}`.trim();
+    return this.exerciseName() ? `${this.exerciseName()}, ${what}` : what;
+  });
+
+  /** Solo los hitos (10 s y final) se anuncian: el lector de pantalla no repite cada segundo. */
+  readonly announcement = signal('');
+
+  constructor() {
+    effect(() => {
+      const left = this.secondsLeft();
+      if (left === 10) this.announcement.set('Quedan 10 segundos de descanso');
+      else if (left === 0) this.announcement.set('Fin del descanso');
+      else this.announcement.set('');
+    });
+  }
 }

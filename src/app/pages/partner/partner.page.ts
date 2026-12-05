@@ -11,11 +11,6 @@ import {
   IonCardTitle,
   IonContent,
   IonHeader,
-  IonInput,
-  IonNote,
-  IonSelect,
-  IonSelectOption,
-  IonSpinner,
   IonTitle,
   IonToggle,
   IonToolbar,
@@ -37,6 +32,9 @@ import {
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
 import { StatsService, type Stats } from '../../core/stats.service';
 import { isoDate } from '../../core/analysis/weekly-report';
+import { formatDay } from '../../shared/format';
+import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 interface CompareRow {
@@ -64,11 +62,8 @@ interface CompareRow {
     IonCardTitle,
     IonCardContent,
     IonButton,
-    IonInput,
-    IonNote,
-    IonSelect,
-    IonSelectOption,
-    IonSpinner,
+    SkeletonComponent,
+    StateMessageComponent,
     IonToggle,
     RouterLink,
     TabBarComponent,
@@ -76,9 +71,7 @@ interface CompareRow {
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"
-          ><ion-back-button defaultHref="/progreso" text="Volver"></ion-back-button
-        ></ion-buttons>
+        <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Volver"></ion-back-button></ion-buttons>
         <ion-title>Mi pareja de entrenamiento</ion-title>
       </ion-toolbar>
     </ion-header>
@@ -86,10 +79,15 @@ interface CompareRow {
     <ion-content>
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="3"></app-skeleton>
         } @else if (error()) {
-          <ion-note color="danger">{{ error() }}</ion-note>
-          <ion-button expand="block" (click)="load()">Reintentar</ion-button>
+          <app-state-message
+            kind="error"
+            title="No se pudo cargar el vínculo"
+            text="Revisa tu internet e inténtalo de nuevo."
+            actionLabel="Reintentar"
+            (action)="load()"
+          ></app-state-message>
         } @else {
           <p class="hint">
             Cada quien tiene su perfil, sus rutinas, sus cargas y sus informes. El vínculo es opcional y nunca usa los
@@ -104,16 +102,18 @@ interface CompareRow {
                   Escribe el correo con el que tu pareja se registró. Si tiene cuenta y aún no está vinculada, verá la
                   invitación dentro de la app.
                 </p>
-                <ion-input
-                  label="Correo de tu pareja"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  type="email"
-                  inputmode="email"
-                  autocomplete="off"
-                  [value]="email()"
-                  (ionInput)="email.set($event.detail.value ?? '')"
-                ></ion-input>
+                <div class="pz-field">
+                  <label class="pz-label" for="partner-email">Correo de tu pareja</label>
+                  <input
+                    id="partner-email"
+                    class="pz-input"
+                    type="email"
+                    inputmode="email"
+                    autocomplete="off"
+                    [value]="email()"
+                    (input)="email.set($any($event.target).value)"
+                  />
+                </div>
                 <ion-button expand="block" [disabled]="busy()" (click)="invite()">Enviar invitación</ion-button>
                 @if (inviteNote()) {
                   <p class="hint">{{ inviteNote() }}</p>
@@ -157,8 +157,12 @@ interface CompareRow {
               @if (offersError()) {
                 <ion-card>
                   <ion-card-content>
-                    <ion-note color="danger">No se pudieron cargar las rutinas ofrecidas.</ion-note>
-                    <ion-button expand="block" fill="outline" (click)="reloadOffers()">Reintentar</ion-button>
+                    <app-state-message
+                      kind="error"
+                      title="No se pudieron cargar las rutinas ofrecidas"
+                      actionLabel="Reintentar"
+                      (action)="reloadOffers()"
+                    ></app-state-message>
                   </ion-card-content>
                 </ion-card>
               }
@@ -224,20 +228,19 @@ interface CompareRow {
                   @if (routines().length === 0) {
                     <p>Aún no tienes rutinas para compartir.</p>
                   } @else {
-                    <ion-select
-                      label="Rutina"
-                      labelPlacement="stacked"
-                      fill="outline"
-                      interface="action-sheet"
-                      [value]="routineId()"
-                      (ionChange)="routineId.set($event.detail.value)"
-                    >
-                      @for (r of routines(); track r.id) {
-                        <ion-select-option [value]="r.id"
-                          >{{ r.name }}{{ r.is_active ? ' (en uso)' : '' }}</ion-select-option
-                        >
-                      }
-                    </ion-select>
+                    <div class="pz-field">
+                      <label class="pz-label" for="partner-routine">Rutina</label>
+                      <select
+                        id="partner-routine"
+                        class="pz-input"
+                        [value]="routineId() ?? ''"
+                        (change)="routineId.set($any($event.target).value)"
+                      >
+                        @for (r of routines(); track r.id) {
+                          <option [value]="r.id">{{ r.name }}{{ r.is_active ? ' (en uso)' : '' }}</option>
+                        }
+                      </select>
+                    </div>
                     <ion-button expand="block" [disabled]="busy() || !routineId()" (click)="share()"
                       >Enviar una copia a {{ l.partner_name }}</ion-button
                     >
@@ -266,7 +269,7 @@ interface CompareRow {
                   </ion-toggle>
                   @if (compare()) {
                     @if (comparing()) {
-                      <div class="center small"><ion-spinner></ion-spinner></div>
+                      <app-skeleton [rows]="2" [heading]="false"></app-skeleton>
                     } @else if (summary(); as s) {
                       @if (!s.available) {
                         <p>
@@ -283,7 +286,7 @@ interface CompareRow {
                           </caption>
                           <thead>
                             <tr>
-                              <th scope="col">Semana</th>
+                              <th scope="col">Semana del</th>
                               <th scope="col">Yo</th>
                               <th scope="col">{{ l.partner_name }}</th>
                             </tr>
@@ -291,7 +294,7 @@ interface CompareRow {
                           <tbody>
                             @for (row of sessionRows(); track row.week) {
                               <tr>
-                                <td>{{ row.week }}</td>
+                                <td>{{ day(row.week) }}</td>
                                 <td>{{ row.mine }}</td>
                                 <td>{{ row.partner }}</td>
                               </tr>
@@ -333,7 +336,7 @@ interface CompareRow {
       </div>
     </ion-content>
 
-    <app-tab-bar active="progreso"></app-tab-bar>
+    <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
     .center {
@@ -347,18 +350,16 @@ interface CompareRow {
     ion-card {
       margin: 12px 0;
     }
-    ion-input,
-    ion-select,
     ion-button {
       margin-top: 10px;
     }
     ion-toggle {
       width: 100%;
-      min-height: 44px;
+      min-height: var(--pz-target);
     }
     .offer {
       padding: 8px 0;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      border-bottom: 1px solid var(--pz-line);
     }
     .offer-name {
       font-weight: 700;
@@ -370,10 +371,10 @@ interface CompareRow {
     }
     .offer-actions ion-button {
       flex: 1;
-      min-height: 44px;
+      min-height: var(--pz-target);
     }
     .result:focus {
-      outline: 2px solid var(--ion-color-primary);
+      outline: 3px solid var(--pz-accent);
       outline-offset: 2px;
     }
     .sub {
@@ -387,7 +388,7 @@ interface CompareRow {
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.9rem;
+      font-size: var(--pz-text-md);
       margin-top: 12px;
     }
     caption {
@@ -399,7 +400,7 @@ interface CompareRow {
     td {
       text-align: left;
       padding: 6px 4px;
-      border-bottom: 1px solid var(--ion-color-light-shade);
+      border-bottom: 1px solid var(--pz-line);
     }
   `,
 })
@@ -430,6 +431,8 @@ export class PartnerPage implements ViewDidEnter {
   readonly summary = signal<PartnerSummary | null>(null);
   readonly sessionRows = signal<CompareRow[]>([]);
   readonly muscleRows = signal<CompareRow[]>([]);
+
+  day = (iso: string) => formatDay(iso);
 
   pendingSent(): ShareOffer[] {
     return this.offers().sent.filter((o) => o.status === 'pendiente');

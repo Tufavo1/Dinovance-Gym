@@ -49,7 +49,7 @@ describe('A0: sin criterio', () => {
     const d = adapt([lg([9, 9, 9])]);
     expect(kinds(d)).toEqual(['A0:mantener']);
     expect(d[0].change).toEqual({ load: 30 });
-    expect(d[0].justification).toContain('1 registro(s)');
+    expect(d[0].justification).toContain('el único registro disponible');
     expect(d[0].justification).toContain('la carga 30');
   });
   it('sin carga (peso corporal) no cita carga', () => {
@@ -139,7 +139,7 @@ describe('A2 / A3 / A8: progresión de carga', () => {
     const d = adapt([lg([12, 12, 12], 5)]);
     expect(kinds(d)).toEqual(['A2:subir_carga']);
     expect(d[0].data_used['basis']).toBe('una_sesion_rir_alto');
-    expect(d[0].justification).toContain('(>= 5 exigido)');
+    expect(d[0].justification).toContain('(se exigen 5 o más)');
   });
   it('si una serie no llega al tope no hay subida por RIR alto', () => {
     expect(kinds(adapt([lg([12, 12, 11], 5)]))).toEqual(['A0:mantener']);
@@ -166,7 +166,7 @@ describe('A2 / A3 / A8: progresión de carga', () => {
     const d = adapt([lg([12, 12, 12], 0)]);
     expect(kinds(d)).toEqual(['A3:mantener']);
     expect(d[0].justification).toBe(
-      'Llegó al tope de 12 reps pero con RIR 0, 0, 0 (mínimo 2): se mantiene la carga 30.',
+      'Llegó al tope de 12 reps pero con 0, 0, 0 repeticiones en reserva (mínimo 2): se mantiene la carga 30.',
     );
     expect(d[0].data_used).toMatchObject({ rir: [0, 0, 0], rir_min: 2 });
   });
@@ -179,7 +179,7 @@ describe('A2 / A3 / A8: progresión de carga', () => {
     const veto = adapt(hist(1), [], { cautious: true });
     expect(kinds(veto)).toEqual(['A8:mantener']);
     expect(veto[0].change).toEqual({ load: 30 });
-    expect(veto[0].justification).toContain('RIR menor de 2 (mínimo visto: 1): se mantiene 30');
+    expect(veto[0].justification).toContain('menos de 2 repeticiones en reserva (mínimo visto: 1): se mantiene 30');
     expect(kinds(adapt(hist(2), [], { cautious: true }))).toEqual(['A2:subir_carga']);
     expect(kinds(adapt(hist(1), [], { cautious: false }))).toEqual(['A2:subir_carga']);
   });
@@ -289,7 +289,7 @@ describe('A4: bajo el mínimo de repeticiones 2 sesiones seguidas', () => {
   });
   it('sin motivo y con readiness <= 2 se trata como fatiga; con 3 no', () => {
     const d = adapt([low(), low()], [{}, { readiness: 2 }]);
-    expect(one(d, 'reducir_volumen')!.justification).toContain('con preparación (readiness) 2: se quita 1 serie.');
+    expect(one(d, 'reducir_volumen')!.justification).toContain('con preparación 2: se quita 1 serie.');
     expect(kinds(adapt([low(), low()], [{}, { readiness: 3 }]))).toContain('A4:bajar_carga');
     expect(kinds(adapt([low(), low()], [{}, { readiness: 1 }]))).toContain('A4:reducir_volumen');
     // un motivo explícito (técnica) gana a la preparación baja
@@ -330,7 +330,7 @@ describe('A5: fatiga sostenida', () => {
     expect(r.previous).toEqual({ sets: 3, load: 30 });
     expect(r.data_used).toMatchObject({ readiness: [2, 2], fatigue: [null, null], rir_mean: [1, 1] });
     expect(r.justification).toContain(
-      'RIR medio 1 (mínimo objetivo 2), preparación (readiness) 2 y fatiga n/d en 2 sesiones seguidas',
+      'repeticiones en reserva promedio 1 (mínimo objetivo 2), preparación 2 y fatiga n/d en 2 sesiones seguidas',
     );
     expect(r.justification).toContain('Se quita 1 serie.');
   });
@@ -447,7 +447,9 @@ describe('W1 / W2: dentro de la sesión', () => {
     expect(d.previous).toEqual({ load: 40 });
     expect(d.change).toEqual({ load: 37.5 }); // 40 x 0,925 = 37 -> 37,5
     expect(d.data_used).toMatchObject({ reps: 8, rir: 0, load: 40, target_reps_max: 12, target_rir: [2, 3] });
-    expect(d.justification).toContain('RIR real 0 con 8 reps, muy por debajo del mínimo 2: baja de 40 a 37,5');
+    expect(d.justification).toContain(
+      'Te quedaban 0 repeticiones en reserva con 8 reps, muy por debajo del mínimo 2: baja de 40 a 37,5',
+    );
     expect(within([set({ rir: 1 })])).toBeNull();
   });
   it('W1 asistido: más asistencia', () => {
@@ -460,7 +462,9 @@ describe('W1 / W2: dentro de la sesión', () => {
     expect(d.rule).toBe('W2');
     expect(d.kind).toBe('subir_carga');
     expect(d.change).toEqual({ load: 42.5 });
-    expect(d.justification).toContain('12 reps (tope 12) con RIR 6, muy holgado: sube de 40 a 42,5');
+    expect(d.justification).toContain(
+      '12 reps (tope 12) con 6 repeticiones en reserva, muy holgado: sube de 40 a 42,5',
+    );
     expect(within([set({ reps: 12, rir: 5 })])).toBeNull();
     expect(within([set({ reps: 11, rir: 6 })])).toBeNull();
     expect(within([set({ reps: 13, rir: 6 })])!.rule).toBe('W2');

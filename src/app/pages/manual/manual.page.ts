@@ -21,7 +21,6 @@ import {
   IonSegmentButton,
   IonSelect,
   IonSelectOption,
-  IonSpinner,
   IonThumbnail,
   IonTitle,
   IonToolbar,
@@ -31,6 +30,7 @@ import {
 import { addIcons } from 'ionicons';
 import {
   add,
+  alertCircle,
   addCircleOutline,
   bulbOutline,
   checkmarkOutline,
@@ -68,14 +68,7 @@ import {
   type PlanWarning,
 } from '../../core/manual/manual-plan';
 import { PART_GUIDE } from '../../core/manual/part-guide';
-import {
-  BODY_AREA_OPTIONS,
-  EXPERIENCE_OPTIONS,
-  GOAL_OPTIONS,
-  PLACE_OPTIONS,
-  labelOf,
-  type Exercise,
-} from '../../core/models';
+import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
@@ -85,6 +78,10 @@ import { RoutineService, SafetyBlockError, ageFrom } from '../../core/routine.se
 import { askGear } from '../../shared/gear-modal.component';
 import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../../shared/body-map.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
+import { goalLabel as goalText } from '../../shared/goal-label';
+import { count, plural } from '../../shared/plural';
+import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
+import { SkeletonComponent } from '../../shared/skeleton.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 /** Ejercicio de una zona, con el músculo por el que aparece. */
@@ -137,27 +134,26 @@ const REGIONS: { label: string; parts: string[] }[] = [
     IonSegmentButton,
     IonSelect,
     IonSelectOption,
-    IonSpinner,
     IonThumbnail,
     BodyMapComponent,
     HelpButtonComponent,
     TabBarComponent,
+    PlanSwitcherComponent,
+    SkeletonComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
         <ion-title>Crear mi rutina</ion-title>
         <ion-buttons slot="end">
-          <ion-button
-            color="light"
-            [disabled]="totalItems() === 0"
-            (click)="clearAll()"
-            aria-label="Limpiar todos los ejercicios"
-          >
-            <ion-icon slot="start" name="trash-outline"></ion-icon> Limpiar
+          <ion-button [disabled]="totalItems() === 0" (click)="clearAll()" aria-label="Limpiar todos los ejercicios">
+            <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
           </ion-button>
           <app-help-button></app-help-button>
         </ion-buttons>
+      </ion-toolbar>
+      <ion-toolbar>
+        <app-plan-switcher active="crear"></app-plan-switcher>
       </ion-toolbar>
 
       <!-- Contexto fijo: días (Jakob: tarjetas como en un calendario) -->
@@ -206,7 +202,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
     <ion-content>
       <div class="page">
         @if (loading()) {
-          <div class="center"><ion-spinner></ion-spinner></div>
+          <app-skeleton [rows]="3" label="Cargando tu perfil y el catálogo"></app-skeleton>
         } @else {
           <!-- Tus respuestas en una línea; el detalle solo si lo pide (Hick) -->
           <button class="me" (click)="showMe.set(!showMe())" [attr.aria-expanded]="showMe()">
@@ -219,7 +215,9 @@ const REGIONS: { label: string; parts: string[] }[] = [
           </button>
           @if (showMe()) {
             <div class="me-detail">
-              <p>Nivel: {{ levelLabel() }} · {{ days().length }} días por semana</p>
+              <p>
+                Nivel: {{ levelLabel() }} · {{ days().length }} {{ plural(days().length, 'día', 'días') }} por semana
+              </p>
               @if (injuryText()) {
                 <p class="hurt-text">
                   <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> Lesión activa:
@@ -249,13 +247,9 @@ const REGIONS: { label: string; parts: string[] }[] = [
 
           @if (mode() === 'agregar') {
             <!-- ========== MODO AGREGAR: elegir zona ========== -->
-            <h2 class="ask">¿Qué quieres entrenar el Día {{ dayIdx() + 1 }}?</h2>
-            <ol class="steps">
-              <li><b>1</b>Elige el día arriba</li>
-              <li><b>2</b>Toca un músculo</li>
-              <li><b>3</b>Agrega ejercicios</li>
-              <li><b>4</b>Revisa y guarda</li>
-            </ol>
+            <ng-container *ngTemplateOutlet="stepsTpl; context: { $implicit: 2 }"></ng-container>
+            <h2 class="ask"><span class="n" aria-hidden="true">2</span> Ejercicios del Día {{ dayIdx() + 1 }}</h2>
+            <p class="ask-sub">¿Qué quieres entrenar? Toca un músculo en el mapa o elígelo de la lista.</p>
 
             <section class="map-box">
               <ion-segment [value]="view()" (ionChange)="view.set($any($event.detail.value))" class="view-seg">
@@ -295,9 +289,13 @@ const REGIONS: { label: string; parts: string[] }[] = [
             }
           } @else {
             <!-- ========== MODO MI DÍA: lo agregado, su tiempo y sus avisos ========== -->
+            <ng-container *ngTemplateOutlet="stepsTpl; context: { $implicit: 2 }"></ng-container>
             <section class="day-head">
               <div class="day-title-row">
-                <h2>Día {{ dayIdx() + 1 }} · {{ day().length ? dayName(dayIdx()) : 'Vacío' }}</h2>
+                <h2>
+                  <span class="n" aria-hidden="true">2</span> Día {{ dayIdx() + 1 }} ·
+                  {{ day().length ? dayName(dayIdx()) : 'Vacío' }}
+                </h2>
                 @if (day().length) {
                   <ion-button fill="clear" (click)="dayMenu()" aria-label="Opciones del día">
                     <ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon>
@@ -307,8 +305,8 @@ const REGIONS: { label: string; parts: string[] }[] = [
               <div class="time" [class.over]="dayMinutesNow() > minutes() + 10">
                 <div class="time-track"><div class="time-fill" [style.width.%]="timePct()"></div></div>
                 <span
-                  >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de
-                  {{ maxPerDay }} ejercicios</span
+                  >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
+                  {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}</span
                 >
               </div>
             </section>
@@ -365,26 +363,57 @@ const REGIONS: { label: string; parts: string[] }[] = [
             [disabled]="loading() || totalItems() === 0"
             (click)="reviewOpen.set(true)"
           >
-            Revisar y guardar ({{ totalItems() }})
+            <span class="n3" aria-hidden="true">3</span> Revisar y guardar ({{ totalItems() }})
           </ion-button>
         </div>
       </ion-toolbar>
     </ion-footer>
 
-    <app-tab-bar active="crear"></app-tab-bar>
+    <app-tab-bar active="plan"></app-tab-bar>
 
-    <!-- Aviso con su acción (se reutiliza en "Mi día" y en la revisión) -->
+    <!-- Pasos de la pantalla: el número y el nombre; el activo va resaltado -->
+    <ng-template #stepsTpl let-current>
+      <ol class="steps" aria-label="Pasos para crear tu rutina">
+        <li [class.on]="current === 1" [attr.aria-current]="current === 1 ? 'step' : null">
+          <b aria-hidden="true">1</b>Elige el día
+        </li>
+        <li [class.on]="current === 2" [attr.aria-current]="current === 2 ? 'step' : null">
+          <b aria-hidden="true">2</b>Ejercicios por día
+        </li>
+        <li [class.on]="current === 3" [attr.aria-current]="current === 3 ? 'step' : null">
+          <b aria-hidden="true">3</b>Revisar y guardar
+        </li>
+      </ol>
+    </ng-template>
+
+    <!-- Aviso de la validación de seguridad compartida: icono + título llano + explicación (+ acción) -->
     <ng-template #warnTpl let-w>
-      <div class="warn" [class.alto]="w.level === 'alto'" [class.medio]="w.level === 'medio'">
-        <p>{{ w.text }}</p>
-        @if (w.action; as a) {
-          <ion-button size="small" (click)="applyAction(a)">{{ a.label }}</ion-button>
-        }
-      </div>
+      <section
+        class="warn"
+        [class.alto]="w.level === 'alto'"
+        [class.medio]="w.level === 'medio'"
+        [attr.role]="w.level === 'alto' ? 'alert' : null"
+      >
+        <ion-icon
+          class="warn-icon"
+          [name]="w.level === 'alto' ? 'alert-circle' : w.level === 'medio' ? 'warning-outline' : 'bulb-outline'"
+          aria-hidden="true"
+        ></ion-icon>
+        <div class="warn-body">
+          <p class="warn-title">
+            {{ w.level === 'alto' ? 'Cuidado' : w.level === 'medio' ? 'Para tener en cuenta' : 'Sugerencia' }}
+          </p>
+          <p>{{ w.text }}</p>
+          @if (w.action; as a) {
+            <ion-button size="small" (click)="applyAction(a)">{{ a.label }}</ion-button>
+          }
+        </div>
+      </section>
     </ng-template>
 
     <!-- ========== Hoja de una zona: solo sus ejercicios ========== -->
     <ion-modal
+      aria-label="Ejercicios de la zona"
       [isOpen]="part() !== null"
       (didDismiss)="part.set(null)"
       [initialBreakpoint]="0.92"
@@ -406,24 +435,35 @@ const REGIONS: { label: string; parts: string[] }[] = [
                 <strong>{{ pt.label }}:</strong> {{ pt.hint }}
               </p>
               <p class="count" [class.full]="day().length >= maxPerDay">
-                Día {{ dayIdx() + 1 }}: {{ day().length }} de {{ maxPerDay }} ejercicios
+                Día {{ dayIdx() + 1 }}: {{ day().length }} de {{ maxPerDay }}
+                {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}
               </p>
             </section>
 
             @if (injuredParts().includes(pt.id)) {
-              <div class="warn alto">
-                <p>
-                  Tienes una lesión activa en {{ injuryText() }}. No te recomendamos entrenar esta zona hasta que te
-                  recuperes; si quieres hacerlo, que sea con autorización de tu kinesiólogo o médico.
-                </p>
-              </div>
+              <section class="warn alto" role="alert">
+                <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
+                <div class="warn-body">
+                  <p class="warn-title">Cuidado: lesión activa</p>
+                  <p>
+                    Tienes una lesión activa en {{ injuryText() }}. No te recomendamos entrenar esta zona hasta que te
+                    recuperes; si quieres hacerlo, que sea con autorización de tu kinesiólogo o médico.
+                  </p>
+                </div>
+              </section>
             }
             @if (neighborWarning(); as nw) {
-              <p class="warn-inline">{{ nw }}</p>
+              <section class="warn medio">
+                <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
+                <div class="warn-body">
+                  <p class="warn-title">Para tener en cuenta</p>
+                  <p>{{ nw }}</p>
+                </div>
+              </section>
             }
 
             @if (loadingOptions()) {
-              <div class="center"><ion-spinner></ion-spinner></div>
+              <app-skeleton [rows]="3" [heading]="false" label="Buscando ejercicios"></app-skeleton>
             } @else if (options().length === 0) {
               <p>
                 Con tu equipamiento, nivel y salud no hay ejercicios seguros para esta zona. Prueba otro lugar o pide
@@ -489,6 +529,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
         }
         <span>
           <strong>{{ name(o.exercise) }}</strong>
+          <small class="mus">{{ muscleLabel(o.exercise.primary_muscles[0]) }}</small>
           <small
             >{{ o.item.sets }} × {{ o.item.reps_min }}-{{ o.item.reps_max }} · descanso
             {{ clock(o.item.rest_seconds) }}</small
@@ -506,6 +547,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
 
     <!-- ========== Hoja de edición de un ejercicio (controles grandes) ========== -->
     <ion-modal
+      aria-label="Editar ejercicio"
       [isOpen]="editing() !== null"
       (didDismiss)="editIdx.set(null)"
       [initialBreakpoint]="0.75"
@@ -540,7 +582,13 @@ const REGIONS: { label: string; parts: string[] }[] = [
               · descanso {{ clock(it.recommended.rest_seconds) }}. Es tu rutina: puedes cambiarlo.
             </p>
             @if (restNote(it); as n) {
-              <p class="warn-inline">{{ n }}</p>
+              <section class="warn medio">
+                <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
+                <div class="warn-body">
+                  <p class="warn-title">Para tener en cuenta</p>
+                  <p>{{ n }}</p>
+                </div>
+              </section>
             }
             <div class="edit-actions">
               <ion-button fill="outline" (click)="resetItem()">
@@ -556,7 +604,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
     </ion-modal>
 
     <!-- ========== Revisión final: intensidad, días, volumen y sugerencias ========== -->
-    <ion-modal [isOpen]="reviewOpen()" (didDismiss)="reviewOpen.set(false)">
+    <ion-modal aria-label="Revisar mi rutina" [isOpen]="reviewOpen()" (didDismiss)="reviewOpen.set(false)">
       <ng-template>
         <ion-header>
           <ion-toolbar>
@@ -577,7 +625,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
           </div>
 
           @if (analysis().warnings.length > 0) {
-            <h3 class="sec"><ion-icon name="bulb-outline" aria-hidden="true"></ion-icon> Antes de guardar</h3>
+            <h3 class="sec"><span class="n" aria-hidden="true">3</span> Antes de guardar</h3>
             @for (w of reviewWarnings(); track w.id) {
               <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w }"></ng-container>
             }
@@ -588,7 +636,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
             <button class="sum-day" (click)="goToDay(i)">
               <strong>Día {{ i + 1 }} · {{ d.length ? dayName(i) : 'Vacío' }}</strong>
               <small>
-                {{ d.length }} ejercicios · ≈ {{ analysis().dayMinutes[i] }} min
+                {{ d.length }} {{ plural(d.length, 'ejercicio', 'ejercicios') }} · ≈ {{ analysis().dayMinutes[i] }} min
                 @if (analysis().dayMinutes[i] > minutes() + 10) {
                   · <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> más que tus {{ minutes() }} min
                 }
@@ -621,6 +669,7 @@ const REGIONS: { label: string; parts: string[] }[] = [
   styleUrl: 'manual.page.scss',
 })
 export class ManualPage implements OnInit {
+  protected readonly plural = plural;
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
   private readonly routines = inject(RoutineService);
@@ -666,7 +715,7 @@ export class ManualPage implements OnInit {
     return buildAthleteProfile(h, this.profiles.injuries(), ageFrom(pr?.birth_date ?? null), pr?.gender ?? null);
   });
   readonly minutes = computed(() => this.athlete()?.minutes ?? 60);
-  readonly goalLabel = computed(() => labelOf(GOAL_OPTIONS, this.profiles.health()?.goal));
+  readonly goalLabel = computed(() => goalText(this.profiles.health()?.goal));
   readonly levelLabel = computed(() => labelOf(EXPERIENCE_OPTIONS, this.profiles.health()?.experience).split(' (')[0]);
   readonly places = computed(() =>
     (this.profiles.health()?.places ?? []).map((p) => ({ value: p, label: labelOf(PLACE_OPTIONS, p) })),
@@ -780,6 +829,7 @@ export class ManualPage implements OnInit {
       peopleOutline,
       checkmarkOutline,
       add,
+      alertCircle,
       chevronDown,
       chevronUp,
       ellipsisHorizontal,
@@ -1136,7 +1186,7 @@ export class ManualPage implements OnInit {
     if (empty.length > 0) {
       const choice = await this.ask(
         'Días sin ejercicios',
-        `El Día ${empty.join(', ')} no tiene ejercicios. ¿Guardar la rutina sin ${empty.length > 1 ? 'esos días' : 'ese día'}?`,
+        `${empty.length > 1 ? `Los días ${empty.slice(0, -1).join(', ')} y ${empty[empty.length - 1]} no tienen ejercicios` : `El día ${empty[0]} no tiene ejercicios`}. ¿Guardar la rutina sin ${empty.length > 1 ? 'esos días' : 'ese día'}?`,
         [
           { text: 'Guardar igual', role: 'ok' },
           { text: 'Volver', role: 'cancel' },
@@ -1159,7 +1209,7 @@ export class ManualPage implements OnInit {
     const minutes = this.analysis().dayMinutes;
     const keep = days.map((d, i) => ({ d, i })).filter(({ d }) => d.length > 0);
     const routine: GeneratedRoutine = {
-      name: `Rutina personalizada · ${keep.length} días`,
+      name: `Rutina personalizada · ${count(keep.length, 'día', 'días')}`,
       goal: p.goal,
       days_per_week: keep.length,
       place: this.place(),

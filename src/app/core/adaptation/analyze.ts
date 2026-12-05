@@ -8,6 +8,7 @@
  */
 import { ENGINE_VERSION, type SetKind } from '../prescription/set-plan';
 import { DEFAULT_LOAD_SETTINGS, nextAvailableLoad } from '../progression/load-units';
+import { plural } from '../format-number';
 
 export type DecisionKind =
   | 'subir_carga'
@@ -126,7 +127,7 @@ const WITHIN_RIR_ABOVE = 3;
 
 /** Descripción y evidencia de cada regla, para mostrar explicaciones reales en la UI. */
 export const RULES: Record<string, { description: string; evidence: string[] }> = {
-  A0: { description: 'Sin criterio para cambiar nada: se mantiene la prescripción.', evidence: [] },
+  A0: { description: 'Sin criterio para cambiar nada: se mantiene lo indicado.', evidence: [] },
   A1: {
     description:
       'Dolor en el área del ejercicio: se bloquea la progresión; con dolor intenso (>5) o repetido en 2 sesiones se cambia el ejercicio y se recomienda evaluación profesional.',
@@ -134,25 +135,39 @@ export const RULES: Record<string, { description: string; evidence: string[] }> 
   },
   A2: {
     description:
-      'Doble progresión: tope de reps con RIR suficiente. Nivel 0: 1 sesión; nivel 1 o más: 2 sesiones seguidas o 1 con RIR >= rir_max + 2.',
+      'Doble progresión: tope de reps con suficientes repeticiones en reserva. Nivel 0: 1 sesión; nivel 1 o más: 2 sesiones seguidas o 1 con 2 o más repeticiones en reserva sobre el máximo objetivo.',
     evidence: ['R-06'],
   },
-  A3: { description: 'Tope de reps alcanzado con RIR bajo el mínimo: se mantiene la carga.', evidence: ['R-06'] },
+  A3: {
+    description: 'Tope de reps alcanzado con menos repeticiones en reserva que el mínimo: se mantiene la carga.',
+    evidence: ['R-06'],
+  },
   A4: {
     description:
       'Bajo el mínimo de reps 2 sesiones seguidas: según el motivo, más descanso, menos series o menos carga.',
     evidence: ['R-06', 'R-07'],
   },
   A5: {
-    description: 'Fatiga o poca preparación sostenida con RIR real bajo: se reduce el volumen o se pide recuperación.',
+    description:
+      'Fatiga o poca preparación sostenida con pocas repeticiones en reserva reales: se reducen las series o se pide recuperación.',
     evidence: ['R-10'],
   },
   A6: { description: 'Calificación baja en 2 sesiones seguidas: sugerencia de cambio por preferencia.', evidence: [] },
-  A7: { description: 'RIR no registrado: sin datos suficientes para ajustar la carga.', evidence: [] },
-  A8: { description: 'Cautela: no se sube la carga si alguna serie efectiva terminó con RIR < 2.', evidence: ['R-04'] },
-  W1: { description: 'Dentro de la sesión: RIR real muy por debajo del mínimo, se baja la carga.', evidence: ['R-06'] },
+  A7: {
+    description: 'Repeticiones en reserva no registradas: sin datos suficientes para ajustar la carga.',
+    evidence: [],
+  },
+  A8: {
+    description:
+      'Cautela: no se sube la carga si alguna serie efectiva terminó con menos de 2 repeticiones en reserva.',
+    evidence: ['R-04'],
+  },
+  W1: {
+    description: 'Dentro de la sesión: repeticiones en reserva muy por debajo del mínimo, se baja la carga.',
+    evidence: ['R-06'],
+  },
   W2: {
-    description: 'Dentro de la sesión: tope de reps con RIR muy holgado, se sube un incremento.',
+    description: 'Dentro de la sesión: tope de reps con muchas repeticiones de sobra, se sube un incremento.',
     evidence: ['R-06'],
   },
 };
@@ -330,8 +345,8 @@ function a5(hist: ExerciseSessionLog[], sess: SessionContext[], ctx: AdaptCtx): 
     rir_mean: stats.map((s) => round2(s.avg as number)),
   };
   const why =
-    `RIR medio ${fmt(lastStat.avg as number)} (mínimo objetivo ${lastStat.rirMin}), ` +
-    `preparación (readiness) ${lastStat.c.readiness ?? 'n/d'} y fatiga ${lastStat.c.fatigue ?? 'n/d'} ` +
+    `repeticiones en reserva promedio ${fmt(lastStat.avg as number)} (mínimo objetivo ${lastStat.rirMin}), ` +
+    `preparación ${lastStat.c.readiness ?? 'n/d'} y fatiga ${lastStat.c.fatigue ?? 'n/d'} ` +
     `en ${n === 1 ? '1 sesión (con cautela)' : `${n} sesiones seguidas`}`;
   const previous = { sets, load: workingLoad(lastLog.sets) };
   if (sets > MIN_SETS_BEFORE_RECOVERY) {
@@ -355,7 +370,7 @@ function a5(hist: ExerciseSessionLog[], sess: SessionContext[], ctx: AdaptCtx): 
       data,
       previous,
       { sets, recovery: true },
-      `Fatiga sostenida: ${why}. Ya hay solo ${sets} series: toca recuperación en vez de recortar más.`,
+      `Fatiga sostenida: ${why}. Ya hay solo ${sets} ${plural(sets, 'serie', 'series')}: toca recuperación en vez de recortar más.`,
     ),
   ];
 }
@@ -405,7 +420,7 @@ function a4(hist: ExerciseSessionLog[], sess: SessionContext[], ctx: AdaptCtx): 
     ];
   }
   if (reason === 'fatiga' || (reason === undefined && readiness !== undefined && readiness <= LOW_READINESS)) {
-    const origin = reason === 'fatiga' ? 'por fatiga' : `con preparación (readiness) ${readiness}`;
+    const origin = reason === 'fatiga' ? 'por fatiga' : `con preparación ${readiness}`;
     if (sets > MIN_SETS_BEFORE_RECOVERY) {
       return [
         dec(
@@ -427,7 +442,7 @@ function a4(hist: ExerciseSessionLog[], sess: SessionContext[], ctx: AdaptCtx): 
         base,
         { sets, load },
         { sets, recovery: true },
-        `${head} ${origin}, con solo ${sets} series: toca recuperación.`,
+        `${head} ${origin}, con solo ${sets} ${plural(sets, 'serie', 'series')}: toca recuperación.`,
       ),
     ];
   }
@@ -508,14 +523,14 @@ function a2(c: Candidate, ctx: AdaptCtx): Decision {
       ? 'en 2 sesiones seguidas'
       : c.basis === 'una_sesion_principiante'
         ? 'en 1 sesión (nivel principiante)'
-        : `en 1 sesión con RIR ${fmt(c.minRir)} (>= ${rirMax + ONE_SESSION_RIR_MARGIN} exigido)`;
+        : `en 1 sesión, con ${fmt(c.minRir)} repeticiones en reserva (se exigen ${rirMax + ONE_SESSION_RIR_MARGIN} o más)`;
   const data = {
     sessions: c.window.map((h) => h.session_id),
     basis: c.basis,
     rir_min_seen: c.minRir,
     level: ctx.level,
   };
-  const reached = `Todas las series efectivas llegaron al tope de ${c.repsMax} reps con RIR mínimo ${fmt(c.minRir)} ${basisText}`;
+  const reached = `Todas las series efectivas llegaron al tope de ${c.repsMax} reps con ${fmt(c.minRir)} repeticiones en reserva como mínimo ${basisText}`;
   if (c.load === null) {
     const [repsMin] = lastLog.target.reps;
     if (c.repsMax >= BODYWEIGHT_MAX_REPS) {
@@ -565,7 +580,7 @@ function a8(c: Candidate, ctx: AdaptCtx): Decision | null {
     { sessions: c.window.map((h) => h.session_id), rir_min_seen: c.minRir, cautious: true },
     { load: c.load },
     { load: c.load },
-    `Con cautela no se sube la carga si hubo series con RIR menor de ${CAUTIOUS_MIN_RIR} (mínimo visto: ${fmt(c.minRir)}): se mantiene${c.load === null ? ' el peso corporal' : ` ${fmt(c.load)}`}.`,
+    `Con cautela no se sube la carga si hubo series con menos de ${CAUTIOUS_MIN_RIR} repeticiones en reserva (mínimo visto: ${fmt(c.minRir)}): se mantiene${c.load === null ? ' el peso corporal' : ` ${fmt(c.load)}`}.`,
   );
 }
 
@@ -587,7 +602,7 @@ function a3(hist: ExerciseSessionLog[]): Decision[] {
       { session_id: lastLog.session_id, rir: rirs, rir_min: rirMin },
       { load },
       { load },
-      `Llegó al tope de ${repsMax} reps pero con RIR ${fmtRirs(rirs)} (mínimo ${rirMin}): se mantiene la carga${load === null ? '' : ` ${fmt(load)}`}.`,
+      `Llegó al tope de ${repsMax} reps pero con ${fmtRirs(rirs)} repeticiones en reserva (mínimo ${rirMin}): se mantiene la carga${load === null ? '' : ` ${fmt(load)}`}.`,
     ),
   ];
 }
@@ -626,7 +641,7 @@ function a7(hist: ExerciseSessionLog[]): Decision[] {
       { session_id: lastLog.session_id, sets_without_rir: eff.length },
       { load: workingLoad(lastLog.sets) },
       { ask: 'rir' },
-      `No se registró el RIR en ninguna de las ${eff.length} series efectivas: sin él no se sube la carga. Anótalo en la próxima sesión.`,
+      `No se registraron las repeticiones en reserva en ${eff.length === 1 ? 'la única serie efectiva' : `ninguna de las ${eff.length} series efectivas`}: sin ese dato no se sube la carga. Anótalo en la próxima sesión.`,
     ),
   ];
 }
@@ -666,7 +681,7 @@ export function adaptNextSession(
         { session_id: lastLog.session_id, sessions_considered: hist.length },
         { load },
         { load },
-        `Sin criterio para cambiar la prescripción con los ${hist.length} registro(s) disponibles: se mantiene${load === null ? '' : ` la carga ${fmt(load)}`}.`,
+        `Sin criterio para cambiar lo indicado con ${hist.length === 1 ? 'el único registro disponible' : `los ${hist.length} registros disponibles`}: se mantiene${load === null ? '' : ` la carga ${fmt(load)}`}.`,
       ),
     ];
   }
@@ -700,7 +715,7 @@ export function adaptWithinSession(
       data,
       { load },
       { load: lowered },
-      `RIR real ${fmt(rir)} con ${reps} reps, muy por debajo del mínimo ${rirMin}: ${isAssisted(ctx) ? 'más asistencia' : 'baja'} de ${fmt(load)} a ${fmt(lowered)} para las series siguientes.`,
+      `Te quedaban ${fmt(rir)} repeticiones en reserva con ${reps} reps, muy por debajo del mínimo ${rirMin}: ${isAssisted(ctx) ? 'más asistencia' : 'baja'} de ${fmt(load)} a ${fmt(lowered)} para las series siguientes.`,
     );
   }
   if (!ctx.cautious && reps >= repsMax && rir >= rirMax + WITHIN_RIR_ABOVE) {
@@ -712,7 +727,7 @@ export function adaptWithinSession(
       data,
       { load },
       { load: next },
-      `${reps} reps (tope ${repsMax}) con RIR ${fmt(rir)}, muy holgado: ${isAssisted(ctx) ? 'menos asistencia' : 'sube'} de ${fmt(load)} a ${fmt(next)} para las series siguientes.`,
+      `${reps} reps (tope ${repsMax}) con ${fmt(rir)} repeticiones en reserva, muy holgado: ${isAssisted(ctx) ? 'menos asistencia' : 'sube'} de ${fmt(load)} a ${fmt(next)} para las series siguientes.`,
     );
   }
   return null;

@@ -31,14 +31,16 @@ export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
       margin: 16px 0;
     }
     .ask:focus-visible {
-      outline: 2px solid var(--ion-color-primary);
+      outline: 3px solid var(--pz-accent-text);
       outline-offset: 4px;
-      border-radius: var(--dv-radius);
+      border-radius: var(--pz-radius-control);
     }
     .title {
       text-align: center;
-      font-size: 1.5rem;
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
       font-weight: 700;
+      text-transform: uppercase;
       margin: 20px 0 6px;
     }
     .hint {
@@ -52,12 +54,12 @@ export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
       margin: 12px 0;
     }
     .opt {
-      border: 2px solid var(--ion-color-light-shade);
-      background: transparent;
-      color: inherit;
+      border: 2px solid var(--pz-line-strong);
+      background: var(--pz-surface);
+      color: var(--pz-text);
       border-radius: 999px;
-      padding: 8px 14px;
-      min-height: 48px;
+      padding: var(--pz-space-2) var(--pz-space-4);
+      min-height: var(--pz-target);
     }
     .skip {
       display: block;
@@ -66,7 +68,7 @@ export const SHORTFALL_OPTIONS: { value: IncompleteReason; label: string }[] = [
       min-width: 120px;
       border: 0;
       background: transparent;
-      color: var(--ion-color-primary);
+      color: var(--pz-accent-text);
       text-decoration: underline;
     }
   `,
