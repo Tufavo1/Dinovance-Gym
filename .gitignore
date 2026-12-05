@@ -89,3 +89,11 @@ backups/
 # Stryker
 /reports/
 /.stryker-tmp/
+
+# Herramientas locales
+CLAUDE.md
+.claude/
+.clinerules
+.continue/
+AGENTS.md
+.cursor/
