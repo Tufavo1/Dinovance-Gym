@@ -25,6 +25,7 @@ import {
 } from './routine/generator';
 import { LEVEL_RANK } from './routine/rules';
 import { validatePlan, type SafetyFinding } from './safety/validate';
+import { isAccessDenied, postgrestFailure, requestStatus } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 
 export interface StoredExercise {
@@ -118,55 +119,62 @@ export class RoutineService {
   private readonly progression = inject(ProgressionService);
 
   /**
-   * Rutina activa. Sin conexión devuelve la última copia guardada en el teléfono
-   * (y `offline` en true); si no hay copia, propaga el error.
+   * Rutina activa. Ante una falla transitoria usa la copia guardada, si está disponible.
+   * Un rechazo de acceso invalida la copia de esa cuenta.
    */
   async loadActive(): Promise<{ routine: StoredRoutine | null; offline: boolean }> {
+    const snapshotKey = this.snapshotKey();
     try {
       // Sin red, Supabase puede quedar esperando (por ejemplo, renovando la sesión):
       // se usa la copia local de inmediato o tras unos segundos.
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
-      const { data, error } = await withTimeout(
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new RoutineReadConnectionError();
+      const { data, error, status } = await withTimeout(
         this.sb.from('routines').select(SELECT_FULL).eq('is_active', true).maybeSingle(),
         8000,
       );
-      if (error) throw error;
+      if (snapshotKey !== this.snapshotKey()) throw new RoutineReadAccountChangedError();
+      if (error) throw postgrestFailure(error, status);
       const routine = data ? normalize(data as unknown as StoredRoutine) : null;
       this.saveSnapshot(routine);
       return { routine, offline: false };
-    } catch (e) {
-      const snap = this.readSnapshot();
-      if (!snap) throw e;
+    } catch (error) {
+      if (snapshotKey !== this.snapshotKey()) throw new RoutineReadAccountChangedError();
+      if (isAccessDenied(error) && snapshotKey) localStore.remove(snapshotKey);
+      const status = requestStatus(error);
+      if (status === undefined || !TRANSIENT_ROUTINE_STATUSES.has(status)) throw error;
+
+      const snap = snapshotKey ? localStore.get<RoutineSnapshot>(snapshotKey) : null;
+      if (!snap) throw error;
       this.catalog.seed(snap.exercises);
       return { routine: snap.routine, offline: true };
     }
   }
 
   async loadById(id: string): Promise<StoredRoutine | null> {
-    const { data, error } = await this.sb.from('routines').select(SELECT_FULL).eq('id', id).maybeSingle();
-    if (error) throw error;
+    const { data, error, status } = await this.sb.from('routines').select(SELECT_FULL).eq('id', id).maybeSingle();
+    if (error) throw postgrestFailure(error, status);
     return data ? normalize(data as unknown as StoredRoutine) : null;
   }
 
   /** Todas las rutinas guardadas del usuario, la más reciente primero. */
   async list(): Promise<RoutineSummary[]> {
-    const { data, error } = await this.sb
+    const { data, error, status } = await this.sb
       .from('routines')
       .select('id,name,goal,place,is_active,days_per_week,created_at')
       .order('created_at', { ascending: false })
       .limit(50);
-    if (error) throw error;
+    if (error) throw postgrestFailure(error, status);
     return (data ?? []) as RoutineSummary[];
   }
 
   async activate(id: string): Promise<void> {
-    const { error } = await this.sb.rpc('activate_routine', { p_routine_id: id });
-    if (error) throw error;
+    const { error, status } = await this.sb.rpc('activate_routine', { p_routine_id: id });
+    if (error) throw postgrestFailure(error, status);
   }
 
   async remove(id: string): Promise<void> {
-    const { error } = await this.sb.from('routines').delete().eq('id', id);
-    if (error) throw error;
+    const { error, status } = await this.sb.from('routines').delete().eq('id', id);
+    if (error) throw postgrestFailure(error, status);
     if (this.readSnapshot()?.routine.id === id) this.saveSnapshot(null);
   }
 
@@ -394,10 +402,20 @@ export class RoutineService {
   }
 }
 
+const TRANSIENT_ROUTINE_STATUSES = new Set([0, 408, 429, 500, 502, 503, 504]);
+
+class RoutineReadAccountChangedError extends Error {
+  readonly status = 401;
+}
+
+class RoutineReadConnectionError extends Error {
+  readonly status = 0;
+}
+
 /** Rechaza la promesa si no responde a tiempo (red lenta o sin conexión). */
 function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    const timer = setTimeout(() => reject(new RoutineReadConnectionError()), ms);
     Promise.resolve(promise).then(
       (v) => {
         clearTimeout(timer);

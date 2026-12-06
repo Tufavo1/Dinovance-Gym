@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 import { ExerciseService } from './exercise.service';
 import type { Exercise } from './models';
+import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 import { e1rm } from './training/strength-math';
 
@@ -200,8 +201,8 @@ export class StatsService {
         .limit(5000),
       this.sb.from('body_metrics').select('measured_on,weight_kg').order('measured_on', { ascending: true }).limit(400),
     ]);
-    if (w.error) throw w.error;
-    if (s.error) throw s.error;
+    if (w.error) throw postgrestFailure(w.error, w.status);
+    if (s.error) throw postgrestFailure(s.error, s.status);
     const weights = ((b.data ?? []) as WeightRow[]).map((r) => ({ ...r, weight_kg: Number(r.weight_kg) }));
     const stats = computeStats(
       (w.data ?? []) as WorkoutRow[],
@@ -216,12 +217,12 @@ export class StatsService {
 
   /** Registra (o corrige) el peso de hoy. */
   async addWeight(kg: number): Promise<void> {
-    const { error } = await this.sb
+    const { error, status } = await this.sb
       .from('body_metrics')
       .upsert(
         { weight_kg: kg, measured_on: new Date().toLocaleDateString('en-CA') },
         { onConflict: 'user_id,measured_on' },
       );
-    if (error) throw error;
+    if (error) throw postgrestFailure(error, status);
   }
 }

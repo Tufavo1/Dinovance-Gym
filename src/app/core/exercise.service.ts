@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { environment } from '../../environments/environment';
 import type { AreaMuscle, Exercise, ExerciseContraindication, ExerciseMuscle } from './models';
 import { fetchAllRows } from './paginate';
+import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 
 const BASE_COLUMNS =
@@ -73,9 +74,9 @@ export class ExerciseService {
     ]);
     // Si la base aún no tiene el catálogo avanzado (migración 013), se usa el catálogo básico.
     const ex = exFull.error ? await this.sb.from('exercises').select(BASE_COLUMNS).range(0, 1999) : exFull;
-    if (ex.error) throw ex.error;
-    if (am.error) throw am.error;
-    if (ci.error) throw ci.error;
+    if (ex.error) throw postgrestFailure(ex.error, ex.status);
+    if (am.error) throw postgrestFailure(am.error, am.status);
+    if (ci.error) throw postgrestFailure(ci.error, ci.status);
     const muscles = new Map<string, ExerciseMuscle[]>();
     for (const row of em) {
       const list = muscles.get(row.exercise_id) ?? [];

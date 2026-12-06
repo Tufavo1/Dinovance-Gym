@@ -1164,3 +1164,22 @@ textarea.pz-input {
     white-space: nowrap;
   }
 }
+
+ion-toast.feedback-toast {
+  --background: var(--pz-mint);
+  --color: var(--pz-ink);
+  --button-color: var(--pz-ink);
+  --border-color: var(--pz-ink);
+  --border-style: solid;
+  --border-width: var(--pz-border-card);
+  --border-radius: var(--pz-radius-control);
+  --box-shadow: var(--pz-shadow);
+}
+
+ion-toast.feedback-toast-warning {
+  --background: var(--pz-yellow);
+}
+
+ion-toast.feedback-toast::part(button) {
+  min-height: var(--pz-target);
+}
