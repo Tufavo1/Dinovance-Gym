@@ -21,6 +21,7 @@ import { trendingDownOutline, trendingUpOutline } from 'ionicons/icons';
 
 import { MUSCLE_LABEL_ES, TRACKED_MUSCLES, weeklyRange } from '../../core/evidence/programming';
 import { ExerciseService } from '../../core/exercise.service';
+import { isAccessDenied } from '../../core/postgrest-failure';
 import { ProfileService } from '../../core/profile.service';
 import { ageFrom } from '../../core/routine.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
@@ -30,7 +31,9 @@ import { formatKg, formatNumber, formatSigned } from '../../shared/format';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
+import { requestErrorText } from '../../shared/request-feedback';
 import { SkeletonComponent } from '../../shared/skeleton.component';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 import { ExplainComponent } from '../workout/parts/explain.component';
@@ -81,9 +84,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
       </ion-refresher>
 
       <div class="page">
-        @if (loading() && !s()) {
-          <app-skeleton [rows]="4" label="Cargando tu progreso"></app-skeleton>
-        } @else if (error()) {
+        @if (error()) {
           <app-state-message
             kind="error"
             title="No pudimos cargar tu progreso"
@@ -91,6 +92,9 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
             actionLabel="Reintentar"
             (action)="load()"
           ></app-state-message>
+        }
+        @if (loading() && !s()) {
+          <app-skeleton [rows]="4" label="Cargando tu progreso"></app-skeleton>
         } @else if (s(); as st) {
           <section class="kpis" aria-label="Resumen">
             <div class="kpi pz-fill-yellow">
@@ -595,8 +599,9 @@ export class ProgressPage implements ViewWillEnter {
       await this.profiles.load().catch(() => undefined);
       await this.catalog.ensureLoaded();
       this.s.set(await this.stats.load());
-    } catch {
-      if (!this.s()) this.error.set('Revisa tu internet e inténtalo de nuevo.');
+    } catch (error) {
+      if (isAccessDenied(error)) this.s.set(null);
+      this.error.set(requestErrorText(error));
     } finally {
       this.loading.set(false);
     }
@@ -720,7 +725,7 @@ export class ProgressPage implements ViewWillEnter {
   async saveWeight() {
     const kg = Number(this.weightInput);
     if (!Number.isFinite(kg) || kg < 20 || kg > 400) {
-      await this.toast('Escribe un peso entre 20 y 400 kg.');
+      await presentFeedbackToast(this.toasts, 'Escribe un peso entre 20 y 400 kg.', 'warning');
       return;
     }
     this.savingWeight.set(true);
@@ -728,16 +733,11 @@ export class ProgressPage implements ViewWillEnter {
       await this.stats.addWeight(Math.round(kg * 10) / 10);
       this.weightInput = null;
       await this.load();
-      await this.toast('Peso guardado.');
-    } catch {
-      await this.toast('No se pudo guardar. Inténtalo de nuevo.');
+      await presentFeedbackToast(this.toasts, 'Peso guardado.');
+    } catch (error) {
+      await presentFeedbackToast(this.toasts, `No se pudo guardar. ${requestErrorText(error)}`, 'warning');
     } finally {
       this.savingWeight.set(false);
     }
-  }
-
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
-    await t.present();
   }
 }

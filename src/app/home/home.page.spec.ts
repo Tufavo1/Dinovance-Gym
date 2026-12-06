@@ -28,6 +28,7 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
   let rejected: RejectedWorkout[];
   let flush: FlushResult;
   let alertRole: string;
+  const loadActive = vi.fn<() => ReturnType<RoutineService['loadActive']>>();
   const dismissRejected = vi.fn(() => {
     rejected = [];
   });
@@ -47,7 +48,7 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
             progress: () => Promise.resolve(null),
           },
         },
-        { provide: RoutineService, useValue: { loadActive: () => Promise.resolve({ routine: null, offline: true }) } },
+        { provide: RoutineService, useValue: { loadActive } },
         { provide: ReportService, useValue: { ensureReports: () => Promise.resolve() } },
         {
           provide: AlertController,
@@ -75,11 +76,28 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
     flush = { sent: 0, rejected: [], pending: 0 };
     alertRole = 'cancel';
     dismissRejected.mockClear();
+    loadActive.mockReset().mockResolvedValue({ routine: null, offline: false });
   });
 
   it('sin pendientes ni rechazados no muestra avisos', async () => {
     const { el } = await setup();
     expect(el.querySelector('.notice')).toBeNull();
+  });
+
+  it('muestra una alerta con reintento si el servidor no responde y luego recupera la pantalla', async () => {
+    loadActive.mockRejectedValueOnce({ status: 503, message: 'detalle interno' });
+    const { fixture, el } = await setup();
+    const alert = el.querySelector('app-state-message [role="alert"]');
+    expect(alert?.textContent).toContain('El servicio no está disponible por el momento.');
+    expect(alert?.textContent).not.toContain('detalle interno');
+    expect(el.textContent).not.toContain('Todavía no tienes rutina');
+
+    (alert?.querySelector('ion-button') as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(loadActive).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-state-message')).toBeNull();
+    expect(el.textContent).toContain('Todavía no tienes rutina');
   });
 
   it('muestra cuántos entrenamientos quedan por enviar', async () => {

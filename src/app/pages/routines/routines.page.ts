@@ -20,12 +20,15 @@ import {
 } from '@ionic/angular';
 
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
+import { isAccessDenied } from '../../core/postgrest-failure';
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
 import { formatDay } from '../../shared/format';
 import { goalLabel } from '../../shared/goal-label';
 import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
 import { plural } from '../../shared/plural';
+import { requestErrorText } from '../../shared/request-feedback';
 import { SkeletonComponent } from '../../shared/skeleton.component';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
@@ -217,8 +220,9 @@ export class RoutinesPage implements ViewDidEnter {
     if (this.items().length === 0) this.loading.set(true);
     try {
       this.items.set(await this.routines.list());
-    } catch {
-      this.error.set('Revisa tu internet e inténtalo de nuevo.');
+    } catch (error) {
+      if (isAccessDenied(error)) this.items.set([]);
+      this.error.set(requestErrorText(error));
     } finally {
       this.loading.set(false);
     }
@@ -238,10 +242,10 @@ export class RoutinesPage implements ViewDidEnter {
     this.busy.set(true);
     try {
       await this.routines.activate(r.id);
-      await this.toast('Listo, esta es tu rutina actual.');
+      await presentFeedbackToast(this.toasts, 'Listo, esta es tu rutina actual.');
       await this.load();
-    } catch {
-      await this.toast('No se pudo cambiar la rutina. Inténtalo de nuevo.');
+    } catch (error) {
+      await presentFeedbackToast(this.toasts, `No se pudo cambiar la rutina. ${requestErrorText(error)}`, 'warning');
     } finally {
       this.busy.set(false);
     }
@@ -263,17 +267,13 @@ export class RoutinesPage implements ViewDidEnter {
     this.busy.set(true);
     try {
       await this.routines.remove(r.id);
+      await presentFeedbackToast(this.toasts, 'Rutina eliminada.');
       await this.load();
-    } catch {
-      await this.toast('No se pudo eliminar. Inténtalo de nuevo.');
+    } catch (error) {
+      await presentFeedbackToast(this.toasts, `No se pudo eliminar. ${requestErrorText(error)}`, 'warning');
     } finally {
       this.busy.set(false);
     }
-  }
-
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
-    await t.present();
   }
 
   days = (r: RoutineSummary) => {

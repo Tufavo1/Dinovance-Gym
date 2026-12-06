@@ -82,6 +82,11 @@ import { Component, computed, input } from '@angular/core';
     .card.thin::before {
       display: none;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .bone {
+        animation: none;
+      }
+    }
     @keyframes sk-shimmer {
       from {
         background-position: 200% 0;

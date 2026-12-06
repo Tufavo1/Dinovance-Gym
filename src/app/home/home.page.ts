@@ -19,6 +19,7 @@ import { addIcons } from 'ionicons';
 import { alertCircleOutline, checkmark, cloudUploadOutline, play } from 'ionicons/icons';
 
 import { ExerciseService } from '../core/exercise.service';
+import { isAccessDenied } from '../core/postgrest-failure';
 import { ProfileService } from '../core/profile.service';
 import { ReportService } from '../core/report.service';
 import { exerciseName } from '../core/routine/exercise-names';
@@ -27,6 +28,9 @@ import { WorkoutService, type WorkoutProgress } from '../core/workout.service';
 import { HeaderActionsComponent } from '../shared/header-actions.component';
 import { goalLabel } from '../shared/goal-label';
 import { count, plural } from '../shared/plural';
+import { requestErrorText } from '../shared/request-feedback';
+import { SkeletonComponent } from '../shared/skeleton.component';
+import { StateMessageComponent } from '../shared/state-message.component';
 import { TabBarComponent } from '../shared/tab-bar.component';
 
 const WEEK_DAYS = [
@@ -58,6 +62,8 @@ const WEEK_DAYS = [
     IonIcon,
     TabBarComponent,
     HeaderActionsComponent,
+    SkeletonComponent,
+    StateMessageComponent,
   ],
 })
 export class HomePage implements ViewWillEnter {
@@ -69,6 +75,9 @@ export class HomePage implements ViewWillEnter {
   private readonly catalog = inject(ExerciseService);
 
   readonly loading = signal(true);
+  readonly loadError = signal('');
+  readonly accessDenied = signal(false);
+  readonly offline = signal(false);
   private readonly routine = signal<StoredRoutine | null>(null);
   private readonly progress = signal<WorkoutProgress | null>(null);
   /** Entrenamientos guardados en el teléfono que aún no llegaron a la cuenta (sin conexión). */
@@ -189,7 +198,9 @@ export class HomePage implements ViewWillEnter {
     void this.load();
   }
 
-  private async load() {
+  async load() {
+    this.loading.set(true);
+    this.loadError.set('');
     // Entrenamientos que quedaron sin enviar por falta de conexión.
     this.rejectedCount.set(this.workouts.rejectedWorkouts().length);
     void this.workouts
@@ -200,14 +211,22 @@ export class HomePage implements ViewWillEnter {
     try {
       const { routine, offline } = await this.routines.loadActive();
       this.routine.set(routine);
+      this.offline.set(offline);
       // Los nombres de la vista previa salen del catálogo; si no llega, se muestra sin nombres.
       if (routine) void this.catalog.ensureLoaded().catch(() => undefined);
       this.progress.set(routine && !offline ? await this.workouts.progress(routine) : null);
       // Análisis semanal automático: cierra en segundo plano los informes de las semanas ya
       // terminadas que falten (no hay tarea programada en el servidor).
       if (!offline) void this.reports.ensureReports().catch(() => undefined);
-    } catch {
-      // Sin conexión y sin copia local: Inicio sigue funcionando con el resumen del plan.
+      this.accessDenied.set(false);
+    } catch (error) {
+      this.progress.set(null);
+      if (isAccessDenied(error)) {
+        this.routine.set(null);
+        this.offline.set(false);
+        this.accessDenied.set(true);
+      }
+      this.loadError.set(requestErrorText(error));
     } finally {
       this.loading.set(false);
     }

@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { AuthService } from './auth.service';
 import { localStore } from './local-store';
 import type { StoredRoutine } from './routine.service';
+import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 import type { IncompleteReason } from './adaptation/analyze';
 import type { SetKind } from './prescription/set-plan';
@@ -285,7 +286,7 @@ export class WorkoutService {
     const empty: WorkoutProgress = { nextDay: 0, doneThisWeek: 0, lastDoneAt: null };
     if (days.length === 0) return empty;
 
-    const { data, error } = await this.sb
+    const { data, error, status } = await this.sb
       .from('workout_logs')
       .select('routine_day_id,finished_at')
       .in(
@@ -295,7 +296,7 @@ export class WorkoutService {
       .not('finished_at', 'is', null)
       .order('finished_at', { ascending: false })
       .limit(50);
-    if (error) throw error;
+    if (error) throw postgrestFailure(error, status);
     const logs = (data ?? []) as { routine_day_id: string; finished_at: string }[];
     if (logs.length === 0) return empty;
 

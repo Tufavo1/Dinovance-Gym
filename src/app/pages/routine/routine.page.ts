@@ -45,6 +45,7 @@ import { ExerciseService } from '../../core/exercise.service';
 import { estimateMinutesFor } from '../../core/routine/estimate';
 import type { Exercise } from '../../core/models';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
+import { isAccessDenied } from '../../core/postgrest-failure';
 import { ProfileService } from '../../core/profile.service';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { techniqueCues } from '../../core/training/technique';
@@ -66,6 +67,7 @@ import { formatDay } from '../../shared/format';
 import { goalLabel } from '../../shared/goal-label';
 import { plural } from '../../shared/plural';
 import { detailLabel, isTimedExercise, setsLabel } from '../../shared/prescription-label';
+import { requestErrorText } from '../../shared/request-feedback';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
@@ -740,8 +742,13 @@ export class RoutinePage implements OnInit, ViewWillEnter {
         this.loading.set(false);
         if (await askGear(this.modals, first)) await this.generate();
       }
-    } catch {
-      this.loadError.set('No se pudo cargar tu rutina. Revisa tu internet e inténtalo de nuevo.');
+    } catch (error) {
+      if (isAccessDenied(error)) {
+        this.routine.set(null);
+        this.progress.set(null);
+        this.offline.set(false);
+      }
+      this.loadError.set(requestErrorText(error));
     } finally {
       this.loading.set(false);
     }

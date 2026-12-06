@@ -12,7 +12,7 @@
   <div class="page home">
     <header class="greet">
       <p class="hint">{{ greeting() }}</p>
-      <h1>{{ firstName() || 'Atleta' }}</h1>
+      <h1>{{ (!accessDenied() && firstName()) || 'Atleta' }}</h1>
     </header>
 
     <!-- Avisos de envío: arriba, con icono, texto llano y la acción que corresponde -->
@@ -40,6 +40,20 @@
       </div>
     }
 
+    @if (loading() && !today()) {
+      <app-skeleton [rows]="1" [heading]="false" label="Cargando tu entrenamiento"></app-skeleton>
+    } @else if (loadError()) {
+      <app-state-message
+        kind="error"
+        title="No pudimos actualizar tu entrenamiento"
+        [text]="loadError()"
+        actionLabel="Reintentar"
+        (action)="load()"
+      ></app-state-message>
+    }
+    @if (offline() && today()) {
+      <p class="hint" role="status">Estás viendo la rutina guardada en tu teléfono.</p>
+    }
     @if (today(); as t) {
       <!-- Una sola acción principal: lo que toca hoy (Hick + Fitts). Hero sticker rosa con EMPEZAR muy visible. -->
       <ion-card class="cta pz-fill-pink">
@@ -69,24 +83,20 @@
           <ion-button class="full" expand="block" fill="clear" routerLink="/rutina">Ver la rutina completa</ion-button>
         </ion-card-content>
       </ion-card>
-    } @else {
+    } @else if (!loading() && !loadError()) {
       <ion-card class="cta empty pz-fill-pink">
         <ion-card-content>
-          @if (loading()) {
-            <p class="loading">Cargando…</p>
-          } @else {
-            <svg class="art" viewBox="0 0 160 100" aria-hidden="true" focusable="false">
-              <rect x="10" y="8" width="140" height="74" rx="8" class="board" />
-              <rect x="10" y="76" width="140" height="8" rx="3" class="ledge" />
-              <path d="M30 30h44M30 44h30M30 58h38" class="chalk" />
-              <rect x="88" y="34" width="8" height="26" rx="2" class="plate" />
-              <rect x="96" y="44" width="30" height="6" class="bar" />
-              <rect x="126" y="34" width="8" height="26" rx="2" class="plate" />
-            </svg>
-            <h2 class="empty-title">Todavía no tienes rutina</h2>
-            <p class="detail">La armamos en segundos con tus respuestas.</p>
-            <ion-button class="go" expand="block" size="large" routerLink="/rutina">Crear mi rutina</ion-button>
-          }
+          <svg class="art" viewBox="0 0 160 100" aria-hidden="true" focusable="false">
+            <rect x="10" y="8" width="140" height="74" rx="8" class="board" />
+            <rect x="10" y="76" width="140" height="8" rx="3" class="ledge" />
+            <path d="M30 30h44M30 44h30M30 58h38" class="chalk" />
+            <rect x="88" y="34" width="8" height="26" rx="2" class="plate" />
+            <rect x="96" y="44" width="30" height="6" class="bar" />
+            <rect x="126" y="34" width="8" height="26" rx="2" class="plate" />
+          </svg>
+          <h2 class="empty-title">Todavía no tienes rutina</h2>
+          <p class="detail">La armamos en segundos con tus respuestas.</p>
+          <ion-button class="go" expand="block" size="large" routerLink="/rutina">Crear mi rutina</ion-button>
         </ion-card-content>
       </ion-card>
     }
@@ -134,7 +144,7 @@
       </ion-card>
     }
 
-    @if (summary(); as s) {
+    @if (accessDenied() ? null : summary(); as s) {
       <!-- Métricas del plan, cada una en su pastel -->
       @if (s.goal || s.days) {
         <div class="metrics">

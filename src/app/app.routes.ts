@@ -109,5 +109,8 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/science/science.page').then((m) => m.SciencePage),
   },
   { path: '', redirectTo: 'home', pathMatch: 'full' },
-  { path: '**', redirectTo: 'home' },
+  {
+    path: '**',
+    loadComponent: () => import('./pages/not-found/not-found.page').then((m) => m.NotFoundPage),
+  },
 ];
