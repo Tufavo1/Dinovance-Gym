@@ -177,6 +177,7 @@ class Backend {
   historyMode: 'mantener' | 'subir' | 'dolor' = 'mantener';
   /** Con vínculo de pareja aceptado y una oferta de rutina recibida (pantalla /pareja). */
   partnerOffers = false;
+  places = ['gimnasio'];
 
   constructor(opts: BackendOptions = {}) {
     this.offline = opts.offline ?? false;
@@ -237,7 +238,7 @@ class Backend {
             experience: 'intermedio',
             days_per_week: 3,
             session_minutes: 60,
-            places: ['gimnasio'],
+            places: this.places,
             goal: 'hipertrofia',
             secondary_goals: [],
             focus_areas: [],
@@ -406,6 +407,57 @@ const heading = (page: Page, name: string | RegExp) => page.getByRole('heading',
 const WAIT = { timeout: 15_000 };
 const draftKey = `avanza.draft.${UID}.session.${DAY_ID}`;
 const pendingKey = `avanza.pending-workouts.${UID}`;
+
+test('crear rutina: busca por nombre, ajusta series y revisa el día a 320 px', async ({ page }) => {
+  const backend = new Backend();
+  backend.places = ['otro_gimnasio'];
+  await boot(page, backend);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/crear-rutina');
+
+  const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+  await expect(search).toBeVisible(WAIT);
+  await expect(page.getByRole('button', { name: /Lugar y equipo/ })).toBeVisible();
+  await expect(page.locator('app-body-map')).toHaveCount(0);
+  await page.getByRole('button', { name: /Día 2/ }).click();
+  await expect(heading(page, 'Agregar al día 2')).toBeVisible();
+
+  await search.fill('extension de piernas');
+  const results = page.getByRole('region', { name: 'Resultados de búsqueda' });
+  await expect(results.getByText(/\d+ × \d+-\d+ · descanso/)).toBeVisible();
+  const add = results.getByRole('button', { name: 'Agregar Extensión de piernas' });
+  expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await add.click();
+  await expect(results.getByRole('button', { name: 'Quitar Extensión de piernas' })).toBeVisible();
+  await page.getByRole('button', { name: 'Borrar búsqueda' }).click();
+  await expect(search).toBeFocused();
+
+  await page.getByRole('button', { name: 'Mi día (1)' }).click();
+  await page.locator('ion-reorder-group ion-item').filter({ hasText: 'Extensión de piernas' }).click();
+  await page.getByRole('button', { name: 'Más Series' }).click();
+  await page.getByRole('button', { name: 'Listo' }).click();
+  await expect(page.getByText('Personalizado', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Revisar rutina (1)' }).click();
+  await expect(page.getByRole('button', { name: 'Guardar rutina' })).toBeVisible();
+  await expect(page.getByText(/Día 2 ·/).last()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('crear rutina: ofrece la lista de zonas cuando el mapa 3D no carga', async ({ page }) => {
+  const backend = new Backend();
+  backend.places = ['otro_gimnasio'];
+  await boot(page, backend);
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { value: () => null });
+  });
+  await page.goto('/crear-rutina');
+  await page.getByRole('button', { name: 'Abrir mapa 3D' }).click();
+  await expect(
+    page.getByText('El mapa 3D no está disponible en este dispositivo. Usa la lista de zonas.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Pecho', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible();
+});
 
 const lsGet = (page: Page, key: string) =>
   page.evaluate((k) => {
