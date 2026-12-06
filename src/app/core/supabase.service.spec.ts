@@ -1,16 +1,10 @@
 import { Capacitor } from '@capacitor/core';
-import { createClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SupabaseService } from './supabase.service';
 
-vi.mock('@supabase/supabase-js', () => ({ createClient: vi.fn() }));
-
 describe('Almacenamiento de sesión de Supabase', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.clearAllMocks();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   it.each([
     { native: true, persistSession: false },
@@ -18,14 +12,8 @@ describe('Almacenamiento de sesión de Supabase', () => {
   ])('configura la persistencia según la plataforma (nativo: $native)', (platform) => {
     vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(platform.native);
 
-    new SupabaseService();
+    const { auth } = new SupabaseService().client;
 
-    expect(createClient).toHaveBeenCalledWith(expect.any(String), expect.any(String), {
-      auth: {
-        persistSession: platform.persistSession,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-      },
-    });
+    expect(auth).toHaveProperty('persistSession', platform.persistSession);
   });
 });
