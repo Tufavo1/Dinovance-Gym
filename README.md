@@ -35,6 +35,35 @@ Las restricciones de salud nunca se relajan para que una rutina "salga". El fluj
 6. Adaptación de las sesiones futuras y progresión.
 7. Informe semanal.
 
+## Revisión del catálogo LogPress
+
+El adaptador [prepare-logpress.mjs](scripts/catalog-review/prepare-logpress.mjs) prepara los datos
+MIT de LogPress para revisión humana. El JSON enumera los candidatos, los posibles duplicados y
+los campos que requieren validación de anatomía, equipo o español de Chile.
+[Licencia original del dataset](scripts/catalog-review/LOGPRESS-LICENSE.txt)
+
+Guarda el resultado de esta consulta al catálogo local como `catalogo-local.json`.
+
+```sql
+select coalesce(json_agg(json_build_object(
+  'id', id, 'name', name, 'name_es', name_es, 'equipment', equipment
+) order by id), '[]'::json)
+from public.exercises;
+```
+
+Descarga el JSON de la [revisión fijada](https://github.com/hasaneyldrm/exercises-dataset/blob/7455efae41b330c265e7cd4b78dfa848e7ce5ebd/data/exercises.json)
+y genera el lote con el adaptador, que comprueba su SHA-256.
+
+```bash
+node scripts/catalog-review/prepare-logpress.mjs exercises.json --existing catalogo-local.json > lote-logpress.json
+```
+
+Para probar la carga en una base desechable con nombre que empiece por `dinovance_catalog_review_`,
+genera el SQL con `--sql`. Este archivo escribe en `catalog_review.logpress_candidates`, que es
+privado y está separado del catálogo que consumen la aplicación y el generador. `--undo-sql` genera
+la reversa de los candidatos de esa revisión. Los GIF y las imágenes tienen licencia separada.
+[Condiciones de los recursos visuales](https://github.com/hasaneyldrm/exercises-dataset/blob/main/NOTICE.md)
+
 ## Funcionamiento sin conexión
 
 La rutina activa está disponible sin red. Los entrenamientos terminados sin conexión quedan en una

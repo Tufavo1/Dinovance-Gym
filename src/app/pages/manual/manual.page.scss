@@ -8,21 +8,11 @@
   gap: 8px;
   overflow-x: auto;
   padding: 8px 12px 12px;
-  scrollbar-width: none;
-  // Ancho mínimo (zoom al 200 %): los días pasan a otra fila en vez de salirse de la pantalla.
-  @media (max-width: 360px) {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
 }
 .day-card {
   flex: 0 0 auto;
-  min-width: 112px;
-  @media (max-width: 360px) {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  min-height: 64px;
+  min-width: 90px;
+  min-height: var(--pz-target);
   padding: 8px 10px;
   border-radius: var(--pz-radius-control);
   border: var(--pz-border-control) solid var(--pz-line-strong);
@@ -39,13 +29,6 @@
 .d-num {
   font-weight: 700;
 }
-.d-name {
-  font-size: var(--pz-text-xs);
-  max-width: 130px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .d-meta {
   font-size: var(--pz-text-xs);
   color: var(--pz-text-2);
@@ -58,6 +41,36 @@
 .mode-bar {
   --min-height: 0;
   padding: 0 12px 8px;
+}
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--pz-space-2);
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pz-space-1);
+    min-height: var(--pz-target);
+    padding: var(--pz-space-1);
+    border-radius: var(--pz-radius-control);
+    border: var(--pz-border-control) solid var(--pz-line-strong);
+    background: var(--pz-surface);
+    color: var(--pz-text);
+    font: inherit;
+    font-size: var(--pz-text-sm);
+    text-align: center;
+  }
+  button[aria-pressed='true'] {
+    background: var(--pz-sky);
+    color: var(--pz-ink);
+    border-color: var(--pz-ink);
+    box-shadow: var(--pz-shadow-btn);
+    font-weight: 700;
+  }
+  ion-icon {
+    flex: none;
+  }
 }
 
 // ---------- Tus respuestas (una línea) ----------
@@ -92,103 +105,51 @@
   margin: var(--pz-space-4) 0 var(--pz-space-1);
   font-size: var(--pz-display-1);
 }
-.ask-sub {
-  margin: 0 0 var(--pz-space-3);
-  color: var(--pz-text-2);
-  font-size: var(--pz-text-sm);
-}
-// Número de paso: círculo amarillo con borde de tinta y la cifra en tinta.
-.n,
-.n3 {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  border: var(--pz-border-control) solid var(--pz-ink);
-  background: var(--pz-yellow);
-  color: var(--pz-ink);
-  font-family: var(--pz-font-display);
-  font-size: var(--pz-text-md);
+.search-label {
+  display: block;
+  margin: var(--pz-space-2) 0 var(--pz-space-1);
   font-weight: 700;
-  line-height: 1;
 }
-// Sobre el botón rosa: el círculo va en tinta con la cifra en papel.
-.n3 {
-  background: var(--pz-ink);
-  color: var(--pz-paper);
-  margin-right: var(--pz-space-2);
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--pz-space-2);
+  ion-button {
+    min-height: var(--pz-target);
+    flex: none;
+    margin: 0;
+  }
+}
+.exercise-search {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--pz-target);
+  &::-webkit-search-cancel-button {
+    appearance: none;
+  }
+}
+.browse-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--pz-space-2);
+  margin-top: var(--pz-space-3);
+  h3 {
+    margin: 0;
+    font-size: var(--pz-text-md);
+  }
+  ion-button {
+    min-height: var(--pz-target);
+  }
 }
 .map-box {
   padding: 10px 8px 4px;
-}
-.view-seg {
-  max-width: 360px;
-  margin: 0 auto 8px;
 }
 .legend {
   text-align: center;
   font-size: var(--pz-text-xs);
   color: var(--pz-text-2);
-}
-.steps {
-  display: flex;
-  gap: var(--pz-space-2);
-  list-style: none;
-  padding: 0;
-  margin: var(--pz-space-3) 0 var(--pz-space-2);
-  @media (max-width: 260px) {
-    flex-direction: column;
-  }
-  li {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--pz-space-1);
-    padding: var(--pz-space-2) var(--pz-space-1);
-    border-bottom: 4px solid var(--pz-line);
-    text-align: center;
-    font-size: var(--pz-text-xs);
-    line-height: 1.2;
-    color: var(--pz-text-2);
-    b {
-      display: grid;
-      place-items: center;
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: var(--pz-border-control) solid var(--pz-line-strong);
-      color: var(--pz-text);
-      font-family: var(--pz-font-display);
-      font-size: var(--pz-text-md);
-    }
-    &.on {
-      border-bottom-color: var(--pz-line-strong);
-      color: var(--pz-text);
-      font-weight: 700;
-      b {
-        border-color: var(--pz-ink);
-        background: var(--pz-yellow);
-        color: var(--pz-ink);
-      }
-    }
-  }
-}
-.sw {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin: 0 4px 0 10px;
-  vertical-align: baseline;
-  &.sel {
-    background: var(--pz-yellow);
-    box-shadow: 0 0 0 2px var(--pz-line-strong);
-  }
 }
 .dot {
   display: inline-block;
@@ -203,11 +164,6 @@
   &.hurt {
     background: var(--pz-danger-fill);
   }
-}
-.or {
-  text-align: center;
-  color: var(--pz-text-2);
-  margin: 16px 0 0;
 }
 .region {
   font-weight: 700;
@@ -530,13 +486,4 @@ ion-reorder {
 }
 .sum-day strong {
   font-size: 1rem;
-}
-
-// Icono y texto del segmento Agregar / Día N centrados en el botón.
-.mode-bar ion-segment-button ion-label {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--pz-space-2);
-  height: 100%;
 }

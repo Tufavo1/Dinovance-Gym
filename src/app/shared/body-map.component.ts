@@ -153,17 +153,43 @@ const CANVAS_RATIO = 1.3;
 @Component({
   selector: 'app-body-map',
   template: `
-    <div class="stage" #stage>
-      <canvas #canvas [attr.aria-label]="'Maniquí 3D: toca un músculo para elegirlo'"></canvas>
-      @if (unsupported()) {
-        <p class="fallback">Sin modelo 3D en este dispositivo. Elige la zona en la lista.</p>
-      }
-      <span class="tip">{{ tip() }}</span>
+    @if (unsupported()) {
+      <p class="fallback" role="status">El mapa 3D no está disponible en este dispositivo. Usa la lista de zonas.</p>
+    } @else {
+      <div class="controls" role="group" aria-label="Orientación del mapa 3D">
+        <button type="button" [attr.aria-pressed]="view() === 'front'" (click)="view.set('front')">Frente</button>
+        <button type="button" [attr.aria-pressed]="view() === 'back'" (click)="view.set('back')">Espalda</button>
+      </div>
+    }
+    <div class="stage" #stage [hidden]="unsupported()">
+      <canvas #canvas role="img" aria-label="Mapa muscular 3D. También puedes usar la lista de zonas."></canvas>
+      <span class="tip" aria-hidden="true">{{ tip() }}</span>
     </div>
   `,
   styles: `
     :host {
       display: block;
+    }
+    .controls {
+      display: flex;
+      gap: var(--pz-space-2);
+      max-width: 340px;
+      margin: 0 auto var(--pz-space-2);
+    }
+    .controls button {
+      flex: 1;
+      min-height: var(--pz-target);
+      border-radius: var(--pz-radius-control);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      font-weight: 700;
+    }
+    .controls button[aria-pressed='true'] {
+      background: var(--pz-sky);
+      color: var(--pz-ink);
+      border-color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
     }
     .stage {
       position: relative;
@@ -193,9 +219,15 @@ const CANVAS_RATIO = 1.3;
     }
     .tip {
       position: absolute;
-      left: 0;
-      right: 0;
+      left: 50%;
+      transform: translateX(-50%);
       bottom: 8px;
+      width: max-content;
+      max-width: calc(100% - 16px);
+      box-sizing: border-box;
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      padding: 4px 8px;
       text-align: center;
       font-size: var(--pz-text-xs);
       font-weight: 600;
@@ -203,14 +235,8 @@ const CANVAS_RATIO = 1.3;
       pointer-events: none;
     }
     .fallback {
-      position: absolute;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      text-align: center;
+      margin: var(--pz-space-2);
       color: var(--pz-text-2);
-      font-weight: 700;
     }
   `,
 })
@@ -225,7 +251,8 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   readonly pick = output<string>();
 
   readonly unsupported = signal(false);
-  readonly tip = signal('Arrastra para girar · toca un músculo');
+  private readonly tipDefault = 'Desliza a los lados para girar. Toca una zona.';
+  readonly tip = signal(this.tipDefault);
 
   private readonly zone = inject(NgZone);
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
@@ -246,8 +273,8 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   private raf = 0;
   private targetRot = 0;
   private hover: string | null = null;
-  private dragging = false;
-  private downAt = { x: 0, y: 0, t: 0 };
+  private pointerId: number | null = null;
+  private downAt = { y: 0, t: 0 };
   private lastX = 0;
   private moved = 0;
 
@@ -290,6 +317,7 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
       canvas.addEventListener('pointerup', this.onUp);
       canvas.addEventListener('pointercancel', this.onCancel);
       canvas.addEventListener('pointerleave', this.onLeave);
+      canvas.addEventListener('webglcontextlost', this.onContextLost);
     });
     this.paint();
     this.model3d.rotation.y = this.targetRot;
@@ -305,6 +333,7 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
     canvas.removeEventListener('pointerup', this.onUp);
     canvas.removeEventListener('pointercancel', this.onCancel);
     canvas.removeEventListener('pointerleave', this.onLeave);
+    canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.geometries.forEach((g) => g.dispose());
     this.mats.forEach((m) => m.dispose());
     this.baseMats.forEach((m) => m.dispose());
@@ -422,9 +451,14 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   /** Gira suavemente hasta la rotación objetivo (frente o espalda). */
   private animate() {
     if (!this.renderer || this.raf) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.model3d.rotation.y = this.targetRot;
+      this.render();
+      return;
+    }
     const step = () => {
       this.raf = 0;
-      if (this.dragging) return;
+      if (this.pointerId !== null) return;
       const cur = this.model3d.rotation.y;
       const diff = this.shortest(this.targetRot - cur);
       if (Math.abs(diff) < 0.004) {
@@ -463,19 +497,25 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   }
 
   private readonly onDown = (ev: PointerEvent) => {
-    this.dragging = true;
+    if (!ev.isPrimary || ev.button !== 0 || this.pointerId !== null) return;
+    this.pointerId = ev.pointerId;
     this.moved = 0;
     this.lastX = ev.clientX;
-    this.downAt = { x: ev.clientX, y: ev.clientY, t: Date.now() };
+    this.downAt = { y: ev.clientY, t: Date.now() };
     this.canvasRef().nativeElement.setPointerCapture(ev.pointerId);
   };
 
   private readonly onMove = (ev: PointerEvent) => {
-    if (this.dragging) {
+    if (this.pointerId !== null) {
+      if (ev.pointerId !== this.pointerId) return;
       const dx = ev.clientX - this.lastX;
       this.lastX = ev.clientX;
       this.moved += Math.abs(dx);
       if (this.moved > 6) {
+        if (this.hover) {
+          this.hover = null;
+          this.paint();
+        }
         this.model3d.rotation.y += dx * 0.012;
         this.render();
       }
@@ -485,16 +525,14 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
     if (part !== this.hover) {
       this.hover = part;
       this.paint();
-      this.zone.run(() =>
-        this.tip.set(part ? (BODY_PARTS[part]?.label ?? part) : 'Arrastra para girar · toca un músculo'),
-      );
+      this.zone.run(() => this.tip.set(part ? (BODY_PARTS[part]?.label ?? part) : this.tipDefault));
     }
   };
 
   private readonly onUp = (ev: PointerEvent) => {
-    if (!this.dragging) return;
-    this.dragging = false;
-    const tap = this.moved < 6 && Date.now() - this.downAt.t < 600;
+    if (ev.pointerId !== this.pointerId) return;
+    this.pointerId = null;
+    const tap = this.moved < 6 && Math.abs(ev.clientY - this.downAt.y) < 10 && Date.now() - this.downAt.t < 600;
     if (tap) {
       const part = this.partAt(ev);
       if (part) {
@@ -508,13 +546,17 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
       const turned = Math.abs(this.shortest(this.model3d.rotation.y)) > Math.PI / 2;
       const next: BodyView = turned ? 'back' : 'front';
       this.targetRot = next === 'front' ? 0 : Math.PI;
-      this.zone.run(() => this.view.set(next));
+      this.zone.run(() => {
+        this.view.set(next);
+        this.tip.set(this.tipDefault);
+      });
     }
     this.animate();
   };
 
-  private readonly onCancel = () => {
-    this.dragging = false;
+  private readonly onCancel = (ev: PointerEvent) => {
+    if (ev.pointerId !== this.pointerId) return;
+    this.pointerId = null;
     this.animate();
   };
 
@@ -523,5 +565,13 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
       this.hover = null;
       this.paint();
     }
+    this.zone.run(() => this.tip.set(this.tipDefault));
+  };
+
+  private readonly onContextLost = () => {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.pointerId = null;
+    this.zone.run(() => this.unsupported.set(true));
   };
 }
