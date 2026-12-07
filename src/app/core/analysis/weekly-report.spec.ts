@@ -176,7 +176,7 @@ describe('informe semanal', () => {
     );
     const of = (id: string) => r.exercises.find((e) => e.exercise_id === id)!;
     expect(of('press').trend).toBe('mejoro');
-    expect(of('press').planned).toBe('Plan 3 × 8-12; hecho 3 × 11, 10, 9.');
+    expect(of('press').planned).toBe('Plan 3 × 8-12 con RIR 2-3; hecho 3 × 11, 10, 9.');
     expect(of('remo').trend).toBe('empeoro');
     expect(of('aductor').trend).toBe('nuevo');
     expect(of('aductor').unit).toBe('nivel');
@@ -198,7 +198,71 @@ describe('informe semanal', () => {
     const text = tired.recommendations.join(' ');
     expect(text).toMatch(/Fatiga alta declarada/);
     expect(text).toMatch(/Molestia en hombro/);
-    expect(text).toMatch(/mantén 30 kg una semana más/);
+    expect(text).toMatch(/Evita aumentar el esfuerzo/);
+    expect(text).not.toContain('32,5 kg');
+    expect(tired.exercises[0].advice).toMatchObject({
+      action: 'mantener',
+      suggestedLoad: 30,
+      evidence: { rule: 'semanal_dolor' },
+    });
+    const fatigueOnly = buildWeeklyReport(input({ workouts: [before, { ...now, fatigue: 5 }], sets: data }));
+    expect(fatigueOnly.exercises[0].advice).toMatchObject({
+      action: 'mantener',
+      suggestedLoad: 30,
+      evidence: { rule: 'semanal_fatiga' },
+    });
+  });
+
+  it('omite cambios de ejercicios externos a la rutina y conserva esfuerzo sin carga', () => {
+    const before = workout(-7);
+    const now = workout(0);
+    const r = buildWeeklyReport(
+      input({
+        workouts: [before, now],
+        plan: new Map(),
+        sets: [
+          ...sets(before, 'press', 30, [12, 12, 11]),
+          ...sets(now, 'press', 30, [12, 12, 12]),
+          ...sets(now, 'remo', null, [7, 6], 2),
+        ],
+      }),
+    );
+    expect(r.exercises.find((item) => item.exercise_id === 'press')?.advice).toMatchObject({
+      action: 'sin_datos',
+      suggestedLoad: null,
+      evidence: { rule: 'fuera_de_rutina_activa' },
+    });
+    expect(r.exercises.find((item) => item.exercise_id === 'remo')).toMatchObject({
+      load: null,
+      reps: [7, 6],
+      effort: { ratedSets: 2, averageRpe: 8, strength: null },
+    });
+  });
+
+  it('deja constancia de series con dolor aunque no se haya declarado una zona', () => {
+    const before = workout(-7);
+    const now = workout(0);
+    const current = sets(now, 'press', 30, [12, 12, 12]);
+    current[0].shortfall_reason = 'dolor';
+    const r = buildWeeklyReport(
+      input({ workouts: [before, now], sets: [...sets(before, 'press', 30, [12, 12, 11]), ...current] }),
+    );
+    expect(r.exercises[0].advice.action).not.toBe('subir');
+  });
+
+  it('conserva esfuerzo declarado y omite las comparaciones de una sesión con cargas mezcladas', () => {
+    const before = workout(-7);
+    const now = workout(0);
+    const current = sets(now, 'press', 30, [8, 8, 8]);
+    current[1].load_unit = 'lb';
+    const r = buildWeeklyReport(
+      input({ workouts: [before, now], sets: [...sets(before, 'press', 30, [8, 8, 8]), ...current] }),
+    );
+    expect(r.exercises[0]).toMatchObject({
+      load: null,
+      effort: { averageRpe: 8, ratedSets: 3, strength: null },
+      advice: { action: 'sin_datos' },
+    });
   });
 
   it('detecta estancamiento y aumentos bruscos de volumen', () => {
@@ -259,5 +323,12 @@ describe('informe semanal', () => {
     const pending = pendingWeeks(dates, new Set(['2026-02-16']), now);
     expect(pending.map((d) => d.getDate())).toEqual([23, 2]);
     expect(mondayOfWeek(now).getDate()).toBe(9);
+  });
+
+  it('agrega solo la última semana cerrada sin entrenamientos si se habilita', () => {
+    const now = new Date(2026, 2, 18);
+    expect(pendingWeeks([], new Set(), now, 8, true).map((d) => d.getDate())).toEqual([9]);
+    expect(pendingWeeks([], new Set(['2026-03-09']), now, 8, true)).toEqual([]);
+    expect(pendingWeeks([], new Set(), now)).toEqual([]);
   });
 });

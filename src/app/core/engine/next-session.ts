@@ -71,6 +71,10 @@ export const ENGINE_RULES: Record<string, { description: string; evidence: strin
       'Cantidad de series: +1 al primer ejercicio compuesto de cada grupo grande y -1 al último (mínimo 2). Los aislamientos no suben.',
     evidence: ['R-01'],
   },
+  E4: {
+    description: 'Fatiga o molestias de la semana anterior frenan la progresión hasta que haya datos de recuperación.',
+    evidence: ['R-04', 'R-10'],
+  },
 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);

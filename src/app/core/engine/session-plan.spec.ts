@@ -210,6 +210,27 @@ describe('toExerciseHistory', () => {
 });
 
 describe('planSessionExercise', () => {
+  it('frena la progresión tras una semana de fatiga hasta registrar recuperación reciente', () => {
+    const weekly_recovery = { highFatigue: true, discomfort: false, current_week_start: '2026-03-09T00:00:00Z' };
+    const item = { ...ITEM_P, prescription: { ...PRESC, set_plan: [...PRESC.set_plan, drop()] } };
+    const blocked = plan({ item, weekly_recovery, week: { ...ACC, rir_offset: -1 } });
+    expect(blocked).toMatchObject({
+      load: 30,
+      rir: [1, 2],
+      progression_blocked: true,
+      decisions: expect.arrayContaining([expect.objectContaining({ rule: 'E4' })]),
+    });
+    expect(blocked.set_plan.some((set) => set.kind === 'drop')).toBe(false);
+
+    const resumed = plan({
+      weekly_recovery,
+      workouts: [PERFECT_W[0], wk('w2', 10, { readiness: 4, fatigue: 2 })],
+      last_session_date: '2026-03-10',
+    });
+    expect(resumed.load).toBe(32.5);
+    expect(resumed.decisions.some((d) => d.rule === 'E4')).toBe(false);
+  });
+
   it('semana de acumulación con dos sesiones perfectas: sube la carga y explica con la justificación real', () => {
     const r = plan();
     expect(r.decisions.some((d) => d.kind === 'subir_carga')).toBe(true);

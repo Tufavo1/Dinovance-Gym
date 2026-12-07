@@ -1,7 +1,7 @@
 import { volumeKeyName } from '../anatomy/muscles';
 import { formatDecimal, plural } from '../format-number';
 import type { Exercise } from '../models';
-import { DEFAULT_LOAD_SETTINGS, formatLoad, type LoadSettings, type LoadUnit } from '../progression/load-units';
+import { formatLoad, type LoadSettings, type LoadUnit } from '../progression/load-units';
 import { adviceFromEngine, type EngineLevel } from '../engine/advice';
 import {
   summarize,
@@ -11,6 +11,12 @@ import {
   type RecordedSet,
 } from '../progression/progression';
 import { exerciseName } from '../routine/exercise-names';
+import { defaultSettingsFor } from '../progression/session-advice';
+import { loadModeOf } from '../training/load-advisor';
+import { exerciseEffortMetrics, type ExerciseEffortMetrics } from './effort-metrics';
+import { mondayOfWeek, recoveryOverWeek } from './recovery-over-week';
+
+export { mondayOfWeek };
 
 /**
  * Análisis semanal de UNA persona, calculado solo con sus registros reales.
@@ -96,7 +102,7 @@ export interface ExerciseReport {
   name: string;
   sessions: number;
   unit: LoadUnit;
-  load: number;
+  load: number | null;
   reps: number[];
   trend: Trend;
   /** Comparación con la sesión anterior a la semana, en palabras. */
@@ -104,6 +110,8 @@ export interface ExerciseReport {
   /** Comparación con lo planificado en la rutina (null si el ejercicio no está en ella). */
   planned: string | null;
   advice: ProgressionAdvice;
+  /** Ausente en informes guardados antes de incorporar el análisis de esfuerzo. */
+  effort?: ExerciseEffortMetrics;
 }
 
 export interface RoutineChange {
@@ -148,8 +156,11 @@ export interface WeeklyReport {
   routineChanges: RoutineChange[];
 }
 
-const DAY = 86_400_000;
-const WEEK = 7 * DAY;
+const plusDays = (date: Date, days: number) => {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+};
 
 export function isoDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -186,7 +197,7 @@ const HIP = new Set(['dominante_cadera', 'extension_cadera', 'flexion_rodilla'])
 
 export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   const start = input.weekStart.getTime();
-  const end = start + WEEK;
+  const end = plusDays(input.weekStart, 7).getTime();
   const done = input.workouts.filter((w) => w.finished_at);
   const inWeek = (iso: string) => {
     const t = new Date(iso).getTime();
@@ -196,12 +207,15 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   const weekIds = new Set(weekWorkouts.map((w) => w.id));
   const byWorkout = new Map(done.map((w) => [w.id, w]));
   const weekSets = input.sets.filter((s) => weekIds.has(s.workout_id));
+  const readiness = weekWorkouts.map((w) => w.readiness).filter((x): x is number => x !== null);
+  const fatigue = weekWorkouts.map((w) => w.fatigue).filter((x): x is number => x !== null);
+  const { highFatigue, discomfort } = recoveryOverWeek(weekWorkouts);
   const dataNotes: string[] = [];
 
   const report: WeeklyReport = {
     version: 1,
     weekStart: isoDate(input.weekStart),
-    weekEnd: isoDate(new Date(end - DAY)),
+    weekEnd: isoDate(plusDays(input.weekStart, 6)),
     hasData: weekWorkouts.length > 0,
     dataNotes,
     summary: '',
@@ -264,12 +278,13 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   const now = volumeOf(weekSets, input.exercises);
   const prevWeeks: ReturnType<typeof volumeOf>[] = [];
   for (let i = 1; i <= 3; i++) {
-    const a = start - i * WEEK;
+    const a = plusDays(input.weekStart, -7 * i).getTime();
+    const b = plusDays(input.weekStart, -7 * (i - 1)).getTime();
     const ids = new Set(
       done
         .filter((w) => {
           const t = new Date(w.started_at).getTime();
-          return t >= a && t < a + WEEK;
+          return t >= a && t < b;
         })
         .map((w) => w.id),
     );
@@ -350,6 +365,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
 
   // ---------- Rendimiento por ejercicio ----------
   const sessionsOf = new Map<string, ExerciseSession[]>();
+  const mixedUnitSessions = new Set<ExerciseSession>();
   const ordered = [...input.sets].sort((a, b) => {
     const wa = byWorkout.get(a.workout_id)?.started_at ?? '';
     const wb = byWorkout.get(b.workout_id)?.started_at ?? '';
@@ -365,6 +381,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       list.push(session);
       sessionsOf.set(s.exercise_id, list);
     }
+    if (s.load_unit !== session.unit) mixedUnitSessions.add(session);
     session.sets.push({
       reps: s.reps,
       load: s.load_value,
@@ -380,25 +397,28 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     if (!isStrength(ex)) continue;
     const thisWeek = sessions.filter((s) => weekIds.has(s.workoutId));
     if (thisWeek.length === 0) continue;
-    const lastSummary = summarize(thisWeek[thisWeek.length - 1]);
-    if (!lastSummary) {
-      withoutLoad++;
-      continue;
-    }
-    const unit = thisWeek[thisWeek.length - 1].unit;
-    const settings = input.settings.get(exerciseId) ?? DEFAULT_LOAD_SETTINGS;
+    const lastSession = thisWeek[thisWeek.length - 1];
+    const lastSummary = mixedUnitSessions.has(lastSession) ? null : summarize(lastSession);
+    if (!lastSummary) withoutLoad++;
+    const reps =
+      lastSummary?.reps ??
+      lastSession.sets
+        .filter((s) => s.kind !== 'aproximacion' && s.kind !== 'drop' && (s.reps ?? 0) > 0)
+        .map((s) => s.reps!);
+    const unit = lastSession.unit;
+    const settings = input.settings.get(exerciseId) ?? defaultSettingsFor(ex, loadModeOf(ex, false, false));
     const planned = input.plan.get(exerciseId);
     const target: ProgressionTarget = planned ?? {
-      sets: lastSummary.reps.length,
+      sets: reps.length,
       repsMin: ex.rep_range_min ?? 8,
       repsMax: ex.rep_range_max ?? 12,
       rirMin: input.defaultRir[0],
       rirMax: input.defaultRir[1],
     };
     const areas = input.engine?.areasOf?.(exerciseId) ?? [];
-    const advice = adviceFromEngine({
+    const engineAdvice = adviceFromEngine({
       exerciseId,
-      sessions,
+      sessions: lastSummary ? sessions.filter((session) => !mixedUnitSessions.has(session)) : [],
       target,
       settings,
       isolation: ex.mechanic === 'isolation',
@@ -408,7 +428,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       contextOf: (workoutId) => {
         const w = byWorkout.get(workoutId);
         if (!w) return undefined;
-        const pain = w.discomfort_areas
+        const pain = (w.discomfort_areas ?? [])
           .filter((a) => areas.includes(a))
           .map((area) => ({
             area,
@@ -422,16 +442,47 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       },
     });
 
-    const before = sessions
-      .filter((s) => !weekIds.has(s.workoutId) && s.unit === unit)
+    const previous = sessions.filter((s) => !weekIds.has(s.workoutId));
+    const excludedStrengthWorkoutIds = new Set(
+      sessions
+        .filter((s) => {
+          const w = byWorkout.get(s.workoutId);
+          const reported = w?.discomfort_areas ?? [];
+          return (
+            mixedUnitSessions.has(s) ||
+            s.sets.some((set) => set.shortfall === 'dolor') ||
+            reported.some((area) => areas.includes(area)) ||
+            (reported.length === 0 && (w?.discomfort_score ?? 0) > 0)
+          );
+        })
+        .map((s) => s.workoutId),
+    );
+    const effort = exerciseEffortMetrics(thisWeek, previous, settings.kind, excludedStrengthWorkoutIds);
+    const before = previous
+      .filter((s) => s.unit === unit && !mixedUnitSessions.has(s))
       .map(summarize)
       .filter((x) => x !== null)
       .at(-1);
     const show = (v: number) => formatLoad(v, unit, settings.unitLabel);
+    const reportContext = {
+      highFatigue,
+      pain: discomfort || thisWeek.some((session) => session.sets.some((s) => s.shortfall === 'dolor')),
+      completeEffort: Boolean(
+        lastSummary &&
+        lastSummary.rir.length >= target.sets &&
+        lastSummary.rir.every((rir) => rir !== null && Number.isFinite(rir) && rir >= 0),
+      ),
+      planned: Boolean(planned),
+    };
+    const advice = weeklyAdvice(engineAdvice, reportContext);
     const assisted = settings.kind === 'asistido';
     let trend: Trend = 'nuevo';
-    let detail = 'Primera semana con registros: aún no hay con qué comparar.';
-    if (before) {
+    let detail = lastSummary
+      ? 'Primera semana con registros: aún no hay con qué comparar.'
+      : mixedUnitSessions.has(lastSession)
+        ? 'La sesión mezcló unidades de carga: no se puede comparar el avance.'
+        : 'Sin carga registrada para comparar el avance.';
+    if (before && lastSummary) {
       const n = Math.min(before.reps.length, lastSummary.reps.length);
       const diffReps = sum(lastSummary.reps.slice(0, n)) - sum(before.reps.slice(0, n));
       const loadDiff = (lastSummary.load - before.load) * (assisted ? -1 : 1);
@@ -459,18 +510,19 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       name,
       sessions: thisWeek.length,
       unit,
-      load: lastSummary.load,
-      reps: lastSummary.reps,
+      load: lastSummary?.load ?? null,
+      reps,
       trend,
       detail,
       planned: planned
-        ? `Plan ${planned.sets} × ${planned.repsMin}-${planned.repsMax}; hecho ${lastSummary.reps.length} × ${lastSummary.reps.join(', ')}.`
+        ? `Plan ${planned.sets} × ${planned.repsMin}-${planned.repsMax} con RIR ${planned.rirMin}-${planned.rirMax}; hecho ${reps.length} × ${reps.join(', ')}.`
         : null,
       advice,
+      effort,
     });
     if (trend === 'mejoro') report.improved.push(`${name}: ${detail}`);
     if (trend === 'empeoro') report.worsened.push(`${name}: ${detail}`);
-    if (advice.flags.includes('estancamiento')) {
+    if (planned && lastSummary && advice.flags.includes('estancamiento')) {
       report.stalled.push(`${name}: 3 sesiones con ${show(lastSummary.load)} sin sumar repeticiones.`);
       report.routineChanges.push({
         exercise_id: exerciseId,
@@ -482,13 +534,11 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   report.exercises.sort((a, b) => a.name.localeCompare(b.name));
   if (withoutLoad > 0) {
     dataNotes.push(
-      `${withoutLoad} ${plural(withoutLoad, 'ejercicio', 'ejercicios')} sin carga registrada: no se analizó su avance.`,
+      `${withoutLoad} ${plural(withoutLoad, 'ejercicio', 'ejercicios')} sin carga comparable: no se analizó su avance.`,
     );
   }
 
   // ---------- Recuperación, fatiga y molestias (solo lo que la persona declaró) ----------
-  const readiness = weekWorkouts.map((w) => w.readiness).filter((x): x is number => x !== null);
-  const fatigue = weekWorkouts.map((w) => w.fatigue).filter((x): x is number => x !== null);
   const rpes = weekWorkouts.map((w) => w.session_rpe).filter((x): x is number => x !== null);
   const rirs = weekSets.map((s) => s.rir).filter((x): x is number => x !== null);
   const areaCount = new Map<string, number>();
@@ -518,7 +568,6 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       `Hiciste ${s.done} de ${s.planned} ${plural(s.planned ?? 0, 'sesión', 'sesiones')} (${s.adherencePct} %): completa el plan antes de sumar series.`,
     );
   }
-  const highFatigue = (report.recovery.avgFatigue ?? 0) >= 4 || (report.recovery.avgReadiness ?? 5) <= 2;
   if (highFatigue) {
     rec.push(
       `Fatiga alta declarada (fatiga ${report.recovery.avgFatigue ?? '–'}/5, recuperación ${report.recovery.avgReadiness ?? '–'}/5): no subas cargas ni series.`,
@@ -549,15 +598,8 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
     }
   }
   for (const i of report.imbalances) rec.push(i);
-  const blocked = highFatigue || report.recovery.discomfortAreas.length > 0;
   for (const e of report.exercises) {
-    if (e.advice.action === 'subir') {
-      rec.push(
-        blocked
-          ? `${e.name}: podrías subir, pero con fatiga o molestias mantén ${formatLoad(e.load, e.unit)} una semana más.`
-          : `${e.name}: ${e.advice.reason}`,
-      );
-    } else if (e.advice.action === 'bajar') {
+    if (e.advice.action === 'subir' || e.advice.action === 'bajar' || e.advice.evidence.rule.startsWith('semanal_')) {
       rec.push(`${e.name}: ${e.advice.reason}`);
     }
   }
@@ -580,24 +622,62 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
   return report;
 }
 
-/** Lunes (00:00 local) de la semana de una fecha. */
-export function mondayOfWeek(d: Date): Date {
-  const x = new Date(d);
-  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-  x.setHours(0, 0, 0, 0);
-  return x;
+function weeklyAdvice(
+  advice: ProgressionAdvice,
+  context: { highFatigue: boolean; pain: boolean; completeEffort: boolean; planned: boolean },
+): ProgressionAdvice {
+  if (!context.planned) {
+    return {
+      ...advice,
+      action: 'sin_datos',
+      suggestedLoad: null,
+      reason: 'El ejercicio está fuera de tu rutina activa.',
+      nextGoal: '',
+      evidence: { ...advice.evidence, rule: 'fuera_de_rutina_activa' },
+    };
+  }
+  if (advice.action !== 'subir' && advice.action !== 'progresar_reps') return advice;
+  const restriction = context.pain
+    ? { rule: 'dolor', reason: 'Hubo molestias en la semana. Evita aumentar el esfuerzo y revisa la zona.' }
+    : context.highFatigue
+      ? { rule: 'fatiga', reason: 'Con fatiga alta, mantén la carga y las repeticiones hasta recuperarte.' }
+      : !context.completeEffort
+        ? { rule: 'esfuerzo_incompleto', reason: 'Registra las repeticiones en reserva antes de aumentar el esfuerzo.' }
+        : null;
+  if (!restriction) return advice;
+  return {
+    ...advice,
+    action: 'mantener',
+    suggestedLoad: advice.currentLoad,
+    reason: restriction.reason,
+    nextGoal: restriction.reason,
+    evidence: { ...advice.evidence, rule: `semanal_${restriction.rule}` },
+  };
 }
 
 /** Semanas ya terminadas (lunes) con entrenamientos y sin informe guardado, de la más antigua a la más reciente. */
-export function pendingWeeks(workoutDates: string[], existing: Set<string>, now = new Date(), maxWeeks = 8): Date[] {
-  const current = mondayOfWeek(now).getTime();
+export function pendingWeeks(
+  workoutDates: string[],
+  existing: Set<string>,
+  now = new Date(),
+  maxWeeks = 8,
+  includeLastEmpty = false,
+): Date[] {
+  const current = mondayOfWeek(now);
+  const first = new Date(current);
+  first.setDate(first.getDate() - maxWeeks * 7);
   const weeks = new Map<string, Date>();
   for (const iso of workoutDates) {
     const monday = mondayOfWeek(new Date(iso));
-    if (monday.getTime() >= current) continue; // la semana en curso aún no terminó
-    if (current - monday.getTime() > maxWeeks * WEEK) continue;
+    if (!Number.isFinite(monday.getTime()) || monday >= current || monday < first) continue;
     const key = isoDate(monday);
     if (!existing.has(key)) weeks.set(key, monday);
+  }
+  if (includeLastEmpty) {
+    const last = new Date(current);
+    last.setDate(last.getDate() - 7);
+    const key = isoDate(last);
+    if (last >= first && !existing.has(key)) weeks.set(key, last);
   }
   return [...weeks.values()].sort((a, b) => a.getTime() - b.getTime());
 }

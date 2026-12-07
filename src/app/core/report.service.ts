@@ -21,6 +21,7 @@ import { RoutineService, ageFrom } from './routine.service';
 import { areasOfExercise, engineLevel } from './engine/advice';
 import { buildAthleteProfile } from './routine/athlete-profile';
 import { SupabaseService } from './supabase.service';
+import { WorkoutService } from './workout.service';
 
 const WEEK = 7 * 86_400_000;
 const WORKOUT_COLUMNS =
@@ -45,53 +46,80 @@ export class ReportService {
   private readonly profiles = inject(ProfileService);
   private readonly routines = inject(RoutineService);
   private readonly progression = inject(ProgressionService);
+  private readonly workouts = inject(WorkoutService);
 
-  private running: Promise<number> | null = null;
+  private running: { owner: string; task: Promise<number> } | null = null;
 
   /** Genera y guarda los informes de las semanas terminadas que aún no lo tienen. Devuelve cuántos. */
   ensureReports(): Promise<number> {
-    if (!this.running) {
-      this.running = this.generateMissing().finally(() => (this.running = null));
+    const owner = this.auth.user()?.id;
+    if (!owner) return Promise.resolve(0);
+    if (this.running?.owner !== owner) {
+      const task = this.generateMissing(owner).finally(() => {
+        if (this.running?.task === task) this.running = null;
+      });
+      this.running = { owner, task };
     }
-    return this.running;
+    return this.running.task;
   }
 
-  private async generateMissing(): Promise<number> {
-    if (!this.auth.user()) return 0;
-    const since = new Date(Date.now() - 9 * WEEK).toISOString();
+  private async generateMissing(owner: string): Promise<number> {
+    const sync = await this.workouts.flushPending();
+    if (this.auth.user()?.id !== owner || sync.pending > 0) return 0;
+    const now = new Date();
+    const current = mondayOfWeek(now);
+    const since = new Date(now.getTime() - 9 * WEEK).toISOString();
     const [dates, existing] = await Promise.all([
       this.sb
         .from('workout_logs')
         .select('started_at')
+        .eq('user_id', owner)
         .not('finished_at', 'is', null)
         .gte('started_at', since)
         .limit(500),
-      this.sb.from('weekly_reports').select('week_start').gte('week_start', since.slice(0, 10)),
+      this.sb.from('weekly_reports').select('week_start').eq('user_id', owner).gte('week_start', since.slice(0, 10)),
     ]);
+    if (this.auth.user()?.id !== owner) return 0;
     if (dates.error) throw dates.error;
     if (existing.error) throw existing.error;
+    const workoutDates = (dates.data ?? []).map((r) => r.started_at as string);
+    const hasPriorActivity = workoutDates.some((date) => new Date(date) < current);
+    const active = hasPriorActivity ? null : await this.routines.loadActive().catch(() => null);
+    if (this.auth.user()?.id !== owner) return 0;
+    const createdAt = active?.routine?.created_at;
+    const includeLastEmpty = hasPriorActivity || (createdAt !== undefined && new Date(createdAt) < current);
     const weeks = pendingWeeks(
-      (dates.data ?? []).map((r) => r.started_at as string),
+      workoutDates,
       new Set((existing.data ?? []).map((r) => r.week_start as string)),
+      now,
+      8,
+      includeLastEmpty,
     );
+    let generated = 0;
     for (const week of weeks) {
-      const report = await this.build(week);
+      const report = await this.build(week, owner);
+      if (this.auth.user()?.id !== owner) break;
+      // El informe marca el cierre solo después de guardar todos los cambios de carga posibles.
+      for (const e of report.exercises) {
+        if (e.advice.action !== 'subir' && e.advice.action !== 'bajar') continue;
+        if (this.auth.user()?.id !== owner) return generated;
+        await this.progression.storeRecommendation(e.exercise_id, report.weekStart, e.advice, owner);
+      }
+      if (this.auth.user()?.id !== owner) break;
       const { error } = await this.sb
         .from('weekly_reports')
-        .upsert({ week_start: report.weekStart, report }, { onConflict: 'user_id,week_start' });
+        .upsert({ user_id: owner, week_start: report.weekStart, report }, { onConflict: 'user_id,week_start' });
       if (error) throw error;
-      // Cada recomendación queda guardada para que la persona la acepte o la rechace.
-      for (const e of report.exercises) {
-        if (e.advice.action === 'sin_datos') continue;
-        await this.progression.storeRecommendation(e.exercise_id, report.weekStart, e.advice);
-      }
+      generated++;
     }
-    return weeks.length;
+    return generated;
   }
 
   /** Informe de la semana en curso (no se guarda: la semana aún no termina). */
   current(): Promise<WeeklyReport> {
-    return this.build(mondayOfWeek(new Date()));
+    const owner = this.auth.user()?.id;
+    if (!owner) return Promise.reject(new Error('Vuelve a iniciar sesión para ver el informe.'));
+    return this.build(mondayOfWeek(new Date()), owner);
   }
 
   async list(limit = 12): Promise<StoredReport[]> {
@@ -106,26 +134,32 @@ export class ReportService {
 
   /** Vuelve a calcular el informe de una semana (por ejemplo, tras importar entrenamientos). */
   async regenerate(weekStart: string): Promise<WeeklyReport> {
-    const report = await this.build(new Date(weekStart + 'T00:00:00'));
+    const owner = this.auth.user()?.id;
+    if (!owner) throw new Error('Vuelve a iniciar sesión para recalcular el informe.');
+    const report = await this.build(new Date(weekStart + 'T00:00:00'), owner);
+    if (this.auth.user()?.id !== owner) throw new Error('La sesión cambió al recalcular el informe.');
     const { error } = await this.sb
       .from('weekly_reports')
       .upsert(
-        { week_start: report.weekStart, report, generated_at: new Date().toISOString() },
+        { user_id: owner, week_start: report.weekStart, report, generated_at: new Date().toISOString() },
         { onConflict: 'user_id,week_start' },
       );
     if (error) throw error;
     return report;
   }
 
-  private async build(weekStart: Date): Promise<WeeklyReport> {
+  private async build(weekStart: Date, owner: string): Promise<WeeklyReport> {
     await Promise.all([this.catalog.ensureLoaded(), this.profiles.load()]);
-    const from = new Date(weekStart.getTime() - 6 * WEEK).toISOString();
-    const to = new Date(weekStart.getTime() + WEEK).toISOString();
+    const from = new Date(weekStart);
+    const to = new Date(weekStart);
+    from.setDate(from.getDate() - 42);
+    to.setDate(to.getDate() + 7);
     const w = await this.sb
       .from('workout_logs')
       .select(WORKOUT_COLUMNS)
-      .gte('started_at', from)
-      .lt('started_at', to)
+      .eq('user_id', owner)
+      .gte('started_at', from.toISOString())
+      .lt('started_at', to.toISOString())
       .order('started_at', { ascending: true })
       .limit(300);
     if (w.error) throw w.error;

@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 
 import { adaptNextSession, type Decision } from './adaptation/analyze';
+import { mondayOfWeek, recoveryOverWeek } from './analysis/recovery-over-week';
 import { areasOfExercise, engineLevel, type EngineLevel } from './engine/advice';
 import {
   lastWorkingLoad,
@@ -101,8 +102,16 @@ export class AdaptationService {
       this.a5Dates(),
       this.progression.loadSettings().catch(() => new Map()),
     ]);
+    if (this.auth.user()?.id !== owner) return out;
 
     const now = new Date().toISOString();
+    const currentWeek = mondayOfWeek(new Date(now));
+    const previousWeek = new Date(currentWeek);
+    previousWeek.setDate(previousWeek.getDate() - 7);
+    const previousWorkouts = data.workouts.filter((workout) => {
+      const time = new Date(workout.started_at);
+      return time >= previousWeek && time < currentWeek;
+    });
     const state = weekState({
       week_index: weekIndexOf(routine.created_at, now),
       level: profile.level,
@@ -145,6 +154,10 @@ export class AdaptationService {
         },
         today: now,
         last_session_date: history.length ? history[history.length - 1]!.date : null,
+        weekly_recovery: {
+          ...recoveryOverWeek(previousWorkouts, areas),
+          current_week_start: currentWeek.toISOString(),
+        },
       });
       // Sin salto definido para la unidad no se inventa una carga nueva: se conserva la última.
       if (inc === null && history.length) {

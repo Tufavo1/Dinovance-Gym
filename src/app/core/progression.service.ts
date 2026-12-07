@@ -195,17 +195,25 @@ export class ProgressionService {
   }
 
   /** Guarda (o actualiza si sigue pendiente) la recomendación de una semana para un ejercicio. */
-  async storeRecommendation(exerciseId: string, weekStart: string, advice: ProgressionAdvice): Promise<void> {
+  async storeRecommendation(
+    exerciseId: string,
+    weekStart: string,
+    advice: ProgressionAdvice,
+    owner: string,
+  ): Promise<void> {
     const existing = await this.sb
       .from('load_recommendations')
       .select('id,status')
+      .eq('user_id', owner)
       .eq('exercise_id', exerciseId)
       .eq('week_start', weekStart)
       .maybeSingle();
     if (existing.error) throw existing.error;
+    if (this.auth.user()?.id !== owner) return;
     // Una recomendación ya aceptada o rechazada no se reescribe: queda como historial.
     if (existing.data && existing.data.status !== 'pendiente') return;
     const row = {
+      user_id: owner,
       exercise_id: exerciseId,
       week_start: weekStart,
       action: advice.action,
@@ -213,11 +221,13 @@ export class ProgressionService {
       suggested_value: advice.suggestedLoad,
       load_unit: advice.unit,
       reason: advice.reason.slice(0, 600),
-      evidence: advice.evidence,
+      evidence: { ...advice.evidence, weekly_policy: 1 },
     };
     const { error } = existing.data
-      ? await this.sb.from('load_recommendations').update(row).eq('id', existing.data.id)
-      : await this.sb.from('load_recommendations').insert(row);
+      ? await this.sb.from('load_recommendations').update(row).eq('id', existing.data.id).eq('status', 'pendiente')
+      : await this.sb
+          .from('load_recommendations')
+          .upsert(row, { onConflict: 'user_id,exercise_id,week_start', ignoreDuplicates: true });
     if (error) throw error;
   }
 
@@ -225,29 +235,35 @@ export class ProgressionService {
     const { data, error } = await this.sb
       .from('load_recommendations')
       .select(
-        'id,exercise_id,week_start,action,current_value,suggested_value,load_unit,reason,status,decided_at,created_at',
+        'id,exercise_id,week_start,action,current_value,suggested_value,load_unit,reason,status,decided_at,created_at,evidence',
       )
       .order('week_start', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error) throw error;
-    return ((data ?? []) as StoredRecommendation[]).map((r) => ({
-      ...r,
-      current_value: num(r.current_value),
-      suggested_value: num(r.suggested_value),
-    }));
+    return ((data ?? []) as (StoredRecommendation & { evidence?: { weekly_policy?: number } })[])
+      .filter((r) => r.status !== 'pendiente' || r.evidence?.weekly_policy === 1)
+      .map(({ evidence: _evidence, ...r }) => ({
+        ...r,
+        current_value: num(r.current_value),
+        suggested_value: num(r.suggested_value),
+      }));
   }
 
   /**
-   * Registra la decisión de la persona. Ni aceptar ni rechazar cambia registros ya hechos: la
-   * decisión solo se tiene en cuenta al proponer la carga de la próxima sesión.
+   * Registra la decisión de la persona. El plan de la próxima sesión se calcula con sus registros.
    */
   async decide(id: string, accepted: boolean): Promise<void> {
-    const { error } = await this.sb
+    const { data, error } = await this.sb
       .from('load_recommendations')
       .update({ status: accepted ? 'aceptada' : 'rechazada', decided_at: new Date().toISOString() })
-      .eq('id', id);
+      .eq('id', id)
+      .eq('status', 'pendiente')
+      .eq('evidence->>weekly_policy', '1')
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error('Esta recomendación ya no está pendiente.');
   }
 
   /** Cargas que la persona rechazó (la recomendación más reciente de cada ejercicio). */
