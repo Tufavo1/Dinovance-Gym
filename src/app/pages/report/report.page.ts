@@ -25,7 +25,7 @@ import { ProgressionService, type StoredRecommendation } from '../../core/progre
 import { formatLoad } from '../../core/progression/load-units';
 import { ReportService } from '../../core/report.service';
 import { exerciseName } from '../../core/routine/exercise-names';
-import { formatDay } from '../../shared/format';
+import { formatDay, formatNumber } from '../../shared/format';
 import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
@@ -117,9 +117,10 @@ const TREND_LABEL: Record<string, string> = {
 
           <section class="decisions" aria-labelledby="t-dec">
             <h2 id="t-dec">Decisiones de carga</h2>
-            <p class="hint">Aceptar o mantener no cambia lo que ya registraste.</p>
+            <p class="hint">Tu decisión queda registrada. La próxima sesión se ajusta con tus datos recientes.</p>
             <app-explain label="¿Qué pasa si mantengo?">
-              La app deja tu carga actual hasta que tus registros indiquen otra cosa.
+              Guardas tu preferencia de mantener la carga. Si tus últimos registros indican que conviene ajustarla, la
+              app vuelve a calcular la sugerencia.
             </app-explain>
             @if (notice(); as n) {
               <p class="notice" [class.err]="n.kind === 'error'" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
@@ -252,24 +253,93 @@ const TREND_LABEL: Record<string, string> = {
                 <summary>Rendimiento por ejercicio</summary>
                 <div class="fold-body">
                   @if (r.exercises.length === 0) {
-                    <p>No hay ejercicios con carga registrada esta semana.</p>
+                    <p>No hay series de fuerza registradas esta semana.</p>
                   }
                   @for (e of r.exercises; track e.exercise_id) {
                     <div class="ex">
                       <p class="ex-head">
                         <strong>{{ e.name }}</strong>
-                        <span class="tag" [class]="e.trend">{{ trend(e.trend) }}</span>
+                        @if (e.load !== null) {
+                          <span class="tag" [class]="e.trend">{{ trend(e.trend) }}</span>
+                        }
                       </p>
                       <p>{{ loadText(e.load, e.unit) }} · {{ e.reps.join(', ') }} repeticiones</p>
                       <p class="small">{{ e.detail }}</p>
                       @if (e.planned) {
                         <p class="small">{{ e.planned }}</p>
                       }
+                      @if (e.effort; as effort) {
+                        <dl class="facts">
+                          <dt>
+                            RPE de fuerza promedio ({{ effort.ratedSets - effort.reserveFourOrMore }} con RIR exacto)
+                          </dt>
+                          <dd>
+                            {{ effort.averageRpe === null ? 'Sin RIR exacto' : number(effort.averageRpe, 1) + ' / 10' }}
+                          </dd>
+                          <dt>Series con esfuerzo informado</dt>
+                          <dd>{{ effort.ratedSets }}</dd>
+                          @if (effort.reserveFourOrMore) {
+                            <dt>Series con 4 o más repeticiones en reserva</dt>
+                            <dd>{{ effort.reserveFourOrMore }}</dd>
+                          }
+                          @if (effort.atLimit) {
+                            <dt>Series con 0 repeticiones en reserva declaradas</dt>
+                            <dd>{{ effort.atLimit }}</dd>
+                          }
+                          @if (effort.strength; as strength) {
+                            <dt>1RM estimado de esta semana</dt>
+                            <dd>
+                              {{ loadText(strength.estimatedMax, strength.unit) }} ({{ strength.estimateSessions }}
+                              sesiones)
+                            </dd>
+                            @if (strength.reference; as reference) {
+                              <dt>Carga reciente respecto a tu 1RM estimado previo</dt>
+                              <dd>{{ loadText(reference.recentLoad, strength.unit) }} · {{ reference.percent }} %</dd>
+                              @if (reference.percent > 100) {
+                                <dt>Referencia previa</dt>
+                                <dd>
+                                  Tu carga reciente supera la estimación. Revisa que las sesiones sean comparables.
+                                </dd>
+                              }
+                              <dt>8RM y 10RM estimados</dt>
+                              <dd>
+                                {{ loadText(reference.estimated8Rm, strength.unit) }} y
+                                {{ loadText(reference.estimated10Rm, strength.unit) }}
+                              </dd>
+                            }
+                          }
+                        </dl>
+                      }
                       <p class="small">
                         <strong>{{ action(e.advice.action) }}.</strong> {{ e.advice.reason }} {{ e.advice.nextGoal }}
                       </p>
                     </div>
                   }
+                  <details>
+                    <summary>Cuándo usar cada métrica</summary>
+                    <ul>
+                      <li>
+                        <strong>RPE de fuerza y RIR.</strong> Úsalos para ajustar el esfuerzo del día. RPE 8 equivale a
+                        unas 2 repeticiones en reserva. El promedio usa series con un RIR exacto.
+                      </li>
+                      <li>
+                        <strong>% de 1RM.</strong> Sirve como referencia de carga en fuerza cuando hay al menos dos
+                        sesiones anteriores comparables. Usa el mismo ejercicio, equipo y forma de registrar la carga.
+                      </li>
+                      <li>
+                        <strong>8RM y 10RM.</strong> Sirven para entender cómo cambia la carga con las repeticiones. Son
+                        estimaciones de capacidad, nunca metas de carga ni pruebas máximas.
+                      </li>
+                      <li>
+                        <strong>Cercanía al fallo.</strong> RIR 0 indica que declaraste no tener otra repetición
+                        disponible. Detén la serie si la técnica se deteriora o aparece dolor.
+                      </li>
+                      <li>
+                        <strong>VBT.</strong> Requiere un sensor que mida la velocidad de cada repetición. La app
+                        todavía no registra esa señal.
+                      </li>
+                    </ul>
+                  </details>
                 </div>
               </details>
 
@@ -572,7 +642,7 @@ export class ReportPage implements ViewDidEnter {
       );
       this.notice.set({
         kind: 'ok',
-        text: accepted ? 'Listo: aceptaste el cambio de carga.' : 'Listo: mantienes tu carga como está.',
+        text: accepted ? 'Guardamos tu aceptación.' : 'Guardamos tu preferencia de mantener la carga.',
       });
     } catch {
       this.notice.set({ kind: 'error', text: 'No se pudo guardar tu decisión. Inténtalo de nuevo.' });
@@ -599,6 +669,7 @@ export class ReportPage implements ViewDidEnter {
   trend = (t: string) => TREND_LABEL[t] ?? t;
   area = (a: string) => labelOf(BODY_AREA_OPTIONS, a);
   loadText = (v: number | null, unit: StoredRecommendation['load_unit']) => formatLoad(v, unit);
+  readonly number = formatNumber;
 
   exercise(id: string): string {
     const ex = this.catalog.byId().get(id);

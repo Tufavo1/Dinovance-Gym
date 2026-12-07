@@ -13,9 +13,10 @@ import {
   type SessionContext,
   type SetLog,
 } from '../adaptation/analyze';
+import { weeklyRecoveryReason, type WeeklyRecovery } from '../analysis/recovery-over-week';
 import type { WeekPlan } from '../planning/mesocycle';
-import type { SetKind, SetSpec } from '../prescription/set-plan';
-import { applyDecisions, shiftRir, type ExerciseState } from './next-session';
+import { ENGINE_VERSION, type SetKind, type SetSpec } from '../prescription/set-plan';
+import { ENGINE_RULES, applyDecisions, shiftRir, type ExerciseState } from './next-session';
 
 // ---------------------------------------------------------------- Tipos de filas
 
@@ -86,6 +87,8 @@ export interface PlanInput {
   today: string;
   /** Fecha de la última sesión con este ejercicio; null si nunca. */
   last_session_date: string | null;
+  /** Señales de la semana anterior, mientras no se registre recuperación en este ejercicio. */
+  weekly_recovery?: WeeklyRecovery & { current_week_start: string };
 }
 
 export interface PlannedExercise {
@@ -213,11 +216,11 @@ function daysBetween(from: string, to: string): number | undefined {
   return Number.isFinite(a) && Number.isFinite(b) ? Math.floor((b - a) / MS_PER_DAY) : undefined;
 }
 
-/** set_plan resultante: aproximaciones se mantienen, drops se quitan en descarga, efectivas = `n`. */
+/** Conserva las aproximaciones y ajusta el número de series efectivas. */
 function buildSetPlan(
   item: RoutineItemRow,
   n: number,
-  deload: boolean,
+  omitDrops: boolean,
   week: WeekPlan,
   ctx: PlanCtx,
   rest: number,
@@ -243,7 +246,7 @@ function buildSetPlan(
   base.forEach((s, i) => {
     if (s.kind === 'aproximacion') out.push({ ...s, reps: [s.reps[0], s.reps[1]] });
     else if (s.kind === 'drop') {
-      if (!deload) out.push({ ...s, reps: [s.reps[0], s.reps[1]] });
+      if (!omitDrops) out.push({ ...s, reps: [s.reps[0], s.reps[1]] });
     } else if (kept < n) {
       out.push(adjust(s));
       kept++;
@@ -282,8 +285,35 @@ export function planSessionExercise(input: PlanInput): PlannedExercise {
     rest_sec: item.rest_seconds,
     increment: ctx.increment,
   };
+  const weekly = input.weekly_recovery;
+  const lastContext = sessions.at(-1);
+  const recovered =
+    weekly &&
+    last_session_date &&
+    Date.parse(last_session_date) >= Date.parse(weekly.current_week_start) &&
+    lastContext &&
+    lastContext.readiness !== undefined &&
+    lastContext.readiness > 2 &&
+    lastContext.fatigue !== undefined &&
+    lastContext.fatigue < 4 &&
+    !lastContext.pain?.length &&
+    history.at(-1)?.incomplete_reason !== 'dolor';
+  const weeklyReason = weekly && history.length && !recovered ? weeklyRecoveryReason(weekly) : null;
+  const safeWeek = weeklyReason && week.rir_offset < 0 ? { ...week, rir_offset: 0 } : week;
+  if (weeklyReason && !proposed.some((d) => d.kind === 'bloquear_progresion')) {
+    proposed.push({
+      kind: 'bloquear_progresion',
+      rule: 'E4',
+      scope: 'proxima',
+      engine_version: ENGINE_VERSION,
+      data_used: { ...weekly, evidence: ENGINE_RULES['E4'].evidence },
+      previous: { load: state.load, rir: state.rir },
+      change: { load: state.load, rir_offset: safeWeek.rir_offset },
+      justification: weeklyReason,
+    });
+  }
   const days = last_session_date !== null && history.length ? daysBetween(last_session_date, today) : undefined;
-  const r = applyDecisions(state, proposed, week, {
+  const r = applyDecisions(state, proposed, safeWeek, {
     cautious: ctx.cautious,
     level: ctx.level,
     ...(ctx.unit_label !== undefined ? { unit_label: ctx.unit_label } : {}),
@@ -298,7 +328,7 @@ export function planSessionExercise(input: PlanInput): PlannedExercise {
     reps: r.next.reps,
     rir: r.next.rir,
     rest_sec: r.next.rest_sec,
-    set_plan: buildSetPlan(item, r.next.sets, deload, week, ctx, r.next.rest_sec),
+    set_plan: buildSetPlan(item, r.next.sets, deload || Boolean(weeklyReason), safeWeek, ctx, r.next.rest_sec),
     decisions: r.applied,
     explanation,
     load_explanation: loadDecision?.justification ?? null,
