@@ -186,14 +186,14 @@ function workout(note: string): SessionPayload & { client_id: string } {
 }
 
 /** Datos personales que la app deja en el teléfono, con las claves que usa HOY. */
-const SECRET = 'SECRETO-SINTETICO';
+const MARCA = 'MARCA-SINTETICA';
 function seedLocalData(p: Person): void {
   const put = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
-  put(`avanza.routine.${p.id}`, { routine: { name: `${SECRET}-rutina` }, exercises: [] });
-  put('avanza.onboarding.draft', { hasMedical: true, medicalNotes: `${SECRET}-salud` });
-  put('avanza.session.00000000-0000-4000-a000-0000000000d1', { note: `${SECRET}-sesion` });
-  put('avanza.manual.draft', { name: `${SECRET}-manual` });
-  put(`avanza.messages.read.${p.id}`, [`${SECRET}-mensaje`]);
+  put(`avanza.routine.${p.id}`, { routine: { name: `${MARCA}-rutina` }, exercises: [] });
+  put('avanza.onboarding.draft', { hasMedical: true, medicalNotes: `${MARCA}-salud` });
+  put('avanza.session.00000000-0000-4000-a000-0000000000d1', { note: `${MARCA}-sesion` });
+  put('avanza.manual.draft', { name: `${MARCA}-manual` });
+  put(`avanza.messages.read.${p.id}`, [`${MARCA}-mensaje`]);
 }
 
 /** Claves del teléfono que todavía guardan datos personales sembrados por `seedLocalData`. */
@@ -201,7 +201,7 @@ function leftovers(): string[] {
   const keys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)!;
-    if ((localStorage.getItem(key) ?? '').includes(SECRET)) keys.push(key);
+    if ((localStorage.getItem(key) ?? '').includes(MARCA)) keys.push(key);
   }
   return keys.sort();
 }
@@ -384,10 +384,10 @@ describe('Caracterización · borrador del cuestionario', () => {
     page1.experience.set('intermedio');
     page1.pregnancy.set('embarazada');
     page1.hasMedical.set(true);
-    page1.medicalNotes.set(`${SECRET}-salud`);
+    page1.medicalNotes.set(`${MARCA}-salud`);
     page1.hasInjuries.set(true);
     page1.injuries.set([
-      { body_area: 'rodilla', kind: 'lesion', status: 'activa', year: 2024, description: `${SECRET}-lesion` },
+      { body_area: 'rodilla', kind: 'lesion', status: 'activa', year: 2024, description: `${MARCA}-lesion` },
       { body_area: 'hombro', kind: 'cirugia', status: 'recuperada', year: 2019, description: '' },
     ]);
     first.detectChanges();
@@ -581,7 +581,7 @@ describe('Etapa 0 — AuthService.signOut y datos locales', () => {
     const { auth, client } = await boot(backend);
     await signIn(auth, ANA);
     const draft = `avanza.draft.${ANA.id}.workout`;
-    localStorage.setItem(draft, JSON.stringify({ note: `${SECRET}-en-curso` }));
+    localStorage.setItem(draft, JSON.stringify({ note: `${MARCA}-en-curso` }));
     seedLocalData(ANA);
 
     // La librería emite SIGNED_OUT (refresco fallido, revocada…): nadie llamó a AuthService.signOut().
@@ -607,7 +607,7 @@ describe('Etapa 0 — AuthService.signOut y datos locales', () => {
     const { auth } = await boot(backend);
     await signIn(auth, ANA);
     seedLocalData(ANA);
-    localStorage.setItem(`avanza.draft.${ANA.id}.workout`, JSON.stringify({ note: SECRET }));
+    localStorage.setItem(`avanza.draft.${ANA.id}.workout`, JSON.stringify({ note: MARCA }));
     await auth.signOut();
     expect(leftovers()).toEqual([]);
   });
@@ -621,10 +621,10 @@ describe('Etapa 0 — Borradores con datos de salud', () => {
 
     const ana = TestBed.createComponent(OnboardingPage);
     ana.componentInstance.hasMedical.set(true);
-    ana.componentInstance.medicalNotes.set(`${SECRET}-salud`);
+    ana.componentInstance.medicalNotes.set(`${MARCA}-salud`);
     ana.componentInstance.hasInjuries.set(true);
     ana.componentInstance.injuries.set([
-      { body_area: 'rodilla', kind: 'lesion', status: 'activa', year: null, description: `${SECRET}-lesion` },
+      { body_area: 'rodilla', kind: 'lesion', status: 'activa', year: null, description: `${MARCA}-lesion` },
     ]);
     ana.componentInstance.pregnancy.set('embarazada');
     ana.detectChanges();
