@@ -62,15 +62,15 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "^24.0.0",
     "@types/three": "^0.170.0",
-    "@vitest/coverage-v8": "5.1.0",
+    "@vitest/coverage-v8": "5.1.2",
     "angular-eslint": "^22.8.0",
     "eslint": "^10.16.0",
     "jsdom": "^30.1.1",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.2",
     "typescript": "~6.0.0",
-    "typescript-eslint": "^8.72.1",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.0",
-    "wrangler": "^4.159.0"
+    "wrangler": "^4.172.1"
   },
   "overrides": {
     "@capacitor/cli": {
