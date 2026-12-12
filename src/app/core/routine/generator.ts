@@ -88,6 +88,11 @@ export interface GeneratorInput {
   previous?: string[];
   /** Lo que dicen los registros reales de la persona (nunca de otra). Sin historial se omite. */
   history?: TrainingHistory;
+  /**
+   * Admite los ejercicios propios (owner_id) de la persona o de su pareja. Solo lo activan el creador
+   * manual y el editor. El generador automático (generateRoutine) lo ignora: solo lo aprobado lo alimenta.
+   */
+  includeOwnExercises?: boolean;
 }
 
 /** Resumen del historial de entrenamiento de UNA persona, para que la rutina lo tenga en cuenta. */
@@ -173,6 +178,11 @@ function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | 
 
 export { pregnancyUnsafe };
 
+/** Ejercicio creado por una persona (no pertenece al catálogo revisado). */
+export function isOwnExercise(ex: Pick<Exercise, 'owner_id'>): boolean {
+  return !!ex.owner_id;
+}
+
 /**
  * Contexto común: perfil del atleta, equipo efectivo y ejercicios posibles (ya filtrados por
  * equipamiento, nivel, salud y preferencias). Lo usan el generador y la búsqueda de alternativas.
@@ -218,6 +228,7 @@ function buildContext(input: GeneratorInput) {
   const exerciseNote = new Map<string, string>();
   const pool: Exercise[] = [];
   for (const raw of input.exercises) {
+    if (isOwnExercise(raw) && !input.includeOwnExercises) continue;
     if (NOT_FOR_ROUTINE.test(raw.name)) continue;
     const need = gearFor(raw, gear, p.maxRank);
     if (!need || !need.every((g) => gear.has(g))) continue;
@@ -531,7 +542,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     mainPool,
     stretchPool,
     cardioPool,
-  } = buildContext(input);
+  } = buildContext({ ...input, includeOwnExercises: false });
 
   // ---- 4. Objetivo, zonas y género ----
   const wantsCardio = styles.includes('cardio') || goals.includes('perder_grasa') || goals.includes('resistencia');

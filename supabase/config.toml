@@ -114,16 +114,15 @@ port = 54424
 # sender_name = "Admin"
 
 [storage]
-enabled = false
+enabled = true
 # The maximum file size allowed (e.g. "5MB", "500KB").
 file_size_limit = "50MiB"
 
-# Uncomment to configure local storage buckets
-# [storage.buckets.images]
-# public = false
-# file_size_limit = "50MiB"
-# allowed_mime_types = ["image/png", "image/jpeg"]
-# objects_path = "./images"
+# Imágenes de ejercicios propios (migración 024): bucket PRIVADO. Las políticas están en la migración.
+[storage.buckets.exercise-images]
+public = false
+file_size_limit = "1MiB"
+allowed_mime_types = ["image/webp", "image/jpeg"]
 
 # Allow connections via S3 compatible clients
 [storage.s3_protocol]
@@ -161,7 +160,12 @@ site_url = "http://127.0.0.1:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# /restablecer es la pantalla de la app que recibe el enlace de recuperación de contraseña (ng serve: 4200).
+additional_redirect_urls = [
+  "https://127.0.0.1:3000",
+  "http://localhost:4200/restablecer",
+  "http://127.0.0.1:4200/restablecer",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -227,7 +231,9 @@ double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
 enable_confirmations = false
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
-secure_password_change = false
+# La sesión de recuperación (enlace del correo) es reciente, así que no exige reautenticación: el flujo
+# /restablecer no se rompe. Activarlo también en producción (Authentication > Providers > Email).
+secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
 max_frequency = "1s"
 # Number of characters used in the email OTP.

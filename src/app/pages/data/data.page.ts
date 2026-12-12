@@ -18,7 +18,10 @@ import {
   ToastController,
   type ViewDidEnter,
 } from '@ionic/angular';
+import { Router } from '@angular/router';
 
+import { AccountService } from '../../core/account.service';
+import { MessageService } from '../../core/message.service';
 import { DataService, type AuditEntry, type ImportResult } from '../../core/data.service';
 import { ExerciseService } from '../../core/exercise.service';
 import { ProfileService } from '../../core/profile.service';
@@ -33,9 +36,11 @@ import {
 } from '../../core/progression/load-units';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { ExplainComponent } from '../workout/parts/explain.component';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { formatDay } from '../../shared/format';
+import { DeleteAccountModalComponent } from '../../shared/delete-account-modal.component';
 import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
@@ -77,6 +82,7 @@ const FIELD_LABEL: Record<string, string> = {
     SkeletonComponent,
     StateMessageComponent,
     LoadSettingsModalComponent,
+    DeleteAccountModalComponent,
     TabBarComponent,
   ],
   template: `
@@ -237,14 +243,31 @@ const FIELD_LABEL: Record<string, string> = {
               }
             </ion-card-content>
           </ion-card>
+
+          <section class="danger" aria-labelledby="del-h">
+            <h2 id="del-h">Eliminar mi cuenta</h2>
+            <p class="hint">Borra tu cuenta y todos tus datos. No se puede deshacer.</p>
+            <ion-button expand="block" fill="outline" color="danger" [disabled]="busy()" (click)="deleting.set(true)"
+              >Eliminar mi cuenta</ion-button
+            >
+          </section>
         }
       </div>
     </ion-content>
+
+    <app-delete-account-modal
+      [open]="deleting()"
+      [busy]="deletingBusy()"
+      [error]="deleteError()"
+      (confirmed)="deleteAccount()"
+      (closed)="closeDelete()"
+    ></app-delete-account-modal>
 
     <app-load-settings-modal
       [open]="editing() !== null"
       [exerciseName]="editingName()"
       [settings]="editingSettings()"
+      [saving]="savingMachine()"
       (saved)="saveMachine($event)"
       (closed)="editing.set(null)"
     ></app-load-settings-modal>
@@ -295,6 +318,17 @@ const FIELD_LABEL: Record<string, string> = {
     }
     .small {
       font-size: var(--pz-text-sm);
+    }
+    /* Zona de peligro: al final y aparte de las acciones habituales. */
+    .danger {
+      margin: var(--pz-space-7) 0 var(--pz-space-4);
+      padding-top: var(--pz-space-4);
+      border-top: var(--pz-border-control) dashed var(--pz-line);
+    }
+    .danger h2 {
+      margin: 0 0 var(--pz-space-2);
+      font-size: 1.4rem;
+      color: var(--pz-danger);
     }
     /* Aviso suave (amarillo) con ícono y texto: la copia lleva datos de salud. */
     .notice {
@@ -374,6 +408,9 @@ export class DataPage implements ViewDidEnter {
   private readonly catalog = inject(ExerciseService);
   private readonly toasts = inject(ToastController);
   private readonly alerts = inject(AlertController);
+  private readonly account = inject(AccountService);
+  private readonly messages = inject(MessageService);
+  private readonly router = inject(Router);
 
   readonly loading = signal(true);
   readonly error = signal('');
@@ -385,6 +422,9 @@ export class DataPage implements ViewDidEnter {
   readonly editing = signal<string | null>(null);
   readonly importResult = signal<ImportResult | null>(null);
   readonly audit = signal<AuditEntry[]>([]);
+  readonly deleting = signal(false);
+  readonly deletingBusy = signal(false);
+  readonly deleteError = signal('');
 
   constructor() {
     addIcons({ shieldCheckmarkOutline });
@@ -446,11 +486,11 @@ export class DataPage implements ViewDidEnter {
       (this.weight() !== '' && (weight === null || weight < 20 || weight > 400)) ||
       (this.height() !== '' && (height === null || height < 80 || height > 250))
     ) {
-      await this.toast('Revisa el peso (20 a 400 kg) y la estatura (80 a 250 cm).');
+      await this.toast('Revisa el peso (20 a 400 kg) y la estatura (80 a 250 cm).', 'warning');
       return;
     }
     if (this.birth() && this.birth() > new Date().toLocaleDateString('en-CA')) {
-      await this.toast('La fecha de nacimiento no puede ser futura.');
+      await this.toast('La fecha de nacimiento no puede ser futura.', 'warning');
       return;
     }
     this.busy.set(true);
@@ -459,7 +499,7 @@ export class DataPage implements ViewDidEnter {
       this.audit.set(await this.data.audit().catch(() => []));
       await this.toast('Datos guardados.');
     } catch {
-      await this.toast('No se pudieron guardar los datos.');
+      await this.toast('No se pudieron guardar los datos.', 'warning');
     } finally {
       this.busy.set(false);
     }
@@ -469,16 +509,21 @@ export class DataPage implements ViewDidEnter {
     this.editing.set(id);
   }
 
+  readonly savingMachine = signal(false);
+
   async saveMachine(s: LoadSettings) {
     const id = this.editing();
-    if (!id) return;
+    if (!id || this.savingMachine()) return;
+    this.savingMachine.set(true);
     try {
       await this.progression.saveSettings(id, s);
       this.settings.update((m) => new Map(m).set(id, s));
       this.editing.set(null);
       await this.toast('Configuración guardada. Tu historial no cambió.');
     } catch {
-      await this.toast('No se pudo guardar la configuración.');
+      await this.toast('No se pudo guardar la configuración.', 'warning');
+    } finally {
+      this.savingMachine.set(false);
     }
   }
 
@@ -499,7 +544,7 @@ export class DataPage implements ViewDidEnter {
         return next;
       });
     } catch {
-      await this.toast('No se pudo quitar la configuración.');
+      await this.toast('No se pudo quitar la configuración.', 'warning');
     }
   }
 
@@ -516,14 +561,48 @@ export class DataPage implements ViewDidEnter {
   }
 
   private async export(run: () => Promise<void>) {
+    // El archivo queda en el teléfono sin protección: se avisa antes de descargar.
+    if (
+      !(await this.confirm(
+        'Descargar mis datos',
+        'El archivo incluye tus datos de salud y queda sin protección en este teléfono. Guárdalo en un lugar seguro.',
+        'Continuar',
+      ))
+    )
+      return;
     this.busy.set(true);
     try {
       await run();
     } catch {
-      await this.toast('No se pudo exportar. Revisa tu internet.');
+      await this.toast('No se pudo exportar. Revisa tu internet.', 'warning');
     } finally {
       this.busy.set(false);
     }
+  }
+
+  closeDelete() {
+    if (this.deletingBusy()) return;
+    this.deleting.set(false);
+    this.deleteError.set('');
+  }
+
+  async deleteAccount() {
+    if (this.deletingBusy()) return;
+    this.deletingBusy.set(true);
+    this.deleteError.set('');
+    try {
+      await this.account.deleteAccount();
+    } catch {
+      this.deleteError.set('No se pudo eliminar tu cuenta. Revisa tu internet e inténtalo de nuevo.');
+      return;
+    } finally {
+      this.deletingBusy.set(false);
+    }
+    this.deleting.set(false);
+    this.profiles.reset();
+    this.messages.reset();
+    await this.router.navigateByUrl('/login', { replaceUrl: true });
+    await this.toast('Tu cuenta y tus datos se eliminaron.');
   }
 
   async importFile(ev: Event) {
@@ -532,7 +611,7 @@ export class DataPage implements ViewDidEnter {
     input.value = '';
     if (!file) return;
     if (file.size > 5_000_000) {
-      await this.toast('El archivo es demasiado grande (máximo 5 MB).');
+      await this.toast('El archivo es demasiado grande (máximo 5 MB).', 'warning');
       return;
     }
     if (
@@ -548,7 +627,7 @@ export class DataPage implements ViewDidEnter {
     try {
       this.importResult.set(await this.data.importFile(file.name, await file.text()));
     } catch {
-      await this.toast('No se pudo importar el archivo.');
+      await this.toast('No se pudo importar el archivo.', 'warning');
     } finally {
       this.busy.set(false);
     }
@@ -604,8 +683,7 @@ export class DataPage implements ViewDidEnter {
   text = (v: unknown): string => (typeof v === 'string' ? v : '');
   when = (iso: string) => new Date(iso).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' });
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

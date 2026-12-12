@@ -34,6 +34,42 @@ export function rejectedExpired(rejectedAt: string | null | undefined, now = Dat
   return !Number.isFinite(t) || now - t >= REJECTED_RETENTION_DAYS * DAY_MS;
 }
 
+/**
+ * Cabecera de un entrenamiento rechazado por el servidor. Es TODO lo que se guarda del rechazo: el
+ * contenido del entrenamiento (series, notas, molestias: datos de salud) nunca queda en el teléfono.
+ */
+export interface RejectedHeader {
+  client_id: string | null;
+  finished_at: string;
+  day_name: string | null;
+  sets_count: number;
+  /** Código de Postgres/PostgREST (22023, 42501…) y mensaje, para poder avisar a la persona. */
+  code: string;
+  message: string;
+  rejected_at: string;
+}
+
+/**
+ * Reduce una entrada guardada (formato actual o el anterior, que traía `payload`) a su cabecera.
+ * Descarta el payload y todo campo desconocido.
+ */
+export function toRejectedHeader(raw: unknown): RejectedHeader {
+  const r = (raw ?? {}) as Partial<RejectedHeader> & {
+    payload?: { sets?: unknown[]; day_name?: unknown; client_id?: unknown; finished_at?: unknown };
+  };
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  return {
+    client_id: str(r.client_id) ?? str(r.payload?.client_id),
+    finished_at: str(r.finished_at) ?? str(r.payload?.finished_at) ?? '',
+    day_name: str(r.day_name) ?? str(r.payload?.day_name),
+    sets_count:
+      typeof r.sets_count === 'number' ? r.sets_count : Array.isArray(r.payload?.sets) ? r.payload.sets.length : 0,
+    code: str(r.code) ?? '',
+    message: str(r.message) ?? '',
+    rejected_at: str(r.rejected_at) ?? '',
+  };
+}
+
 export const localStore = {
   get<T>(key: string): T | null {
     try {
@@ -106,10 +142,13 @@ export const localStore = {
   purgeExpiredRejected(now = Date.now()): void {
     for (const key of this.keys()) {
       if (!key.startsWith(PENDING_PREFIX) || !key.endsWith('.rejected')) continue;
-      const list = this.get<{ rejected_at?: string }[]>(key);
+      const list = this.get<{ rejected_at?: string; payload?: unknown }[]>(key);
       const keep = Array.isArray(list) ? list.filter((r) => !rejectedExpired(r?.rejected_at, now)) : [];
       if (keep.length === 0) this.remove(key);
-      else if (keep.length !== list?.length) this.set(key, keep);
+      else if (keep.length !== list?.length || keep.some((r) => 'payload' in r)) {
+        // También migra el formato anterior: los rechazados dejan de guardar el payload con datos de salud.
+        this.set(key, keep.map(toRejectedHeader));
+      }
     }
   },
 };

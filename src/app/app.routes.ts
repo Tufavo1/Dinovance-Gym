@@ -1,6 +1,7 @@
 import type { Routes } from '@angular/router';
 
 import { authGuard, guestGuard, onboardedGuard } from './core/guards';
+import { recoveryGuard } from './pages/reset/recovery.guard';
 
 export const routes: Routes = [
   {
@@ -12,6 +13,17 @@ export const routes: Routes = [
     path: 'registro',
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/register/register.page').then((m) => m.RegisterPage),
+  },
+  {
+    path: 'recuperar',
+    canActivate: [guestGuard],
+    loadComponent: () => import('./pages/recover/recover.page').then((m) => m.RecoverPage),
+  },
+  {
+    // Destino del enlace del correo: solo se abre con una sesión de recuperación.
+    path: 'restablecer',
+    canActivate: [recoveryGuard],
+    loadComponent: () => import('./pages/reset/reset.page').then((m) => m.ResetPage),
   },
   {
     path: 'onboarding',

@@ -1219,3 +1219,261 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     await axeScan(page, 'pareja con ofertas');
   });
 });
+
+/**
+ * Rama feat/ux-optimizacion: cabecera compacta del creador manual, ejercicio propio, diálogo de salida
+ * del entrenamiento y accesibilidad de las pantallas nuevas (mismo backend simulado, sin red real).
+ * Las capturas se guardan en SHOTS (por defecto test-results/shots).
+ */
+async function openManual(page: Page, size = { width: 360, height: 640 }) {
+  const backend = new Backend();
+  backend.places = ['otro_gimnasio'];
+  await boot(page, backend);
+  await page.setViewportSize(size);
+  await page.goto('/crear-rutina');
+  await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
+  return backend;
+}
+
+async function openOwnForm(page: Page, query: string) {
+  await page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' }).fill(query);
+  const results = page.getByRole('region', { name: 'Resultados de búsqueda' });
+  await results.getByRole('button', { name: 'Crear ejercicio' }).click();
+  const nameInput = page.getByLabel('Nombre del ejercicio');
+  await expect(nameInput).toBeVisible(WAIT);
+  return nameInput;
+}
+
+test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga', () => {
+  test('crear mi rutina a 360x640: cabecera compacta y contenido no tapado', async ({ page }) => {
+    await openManual(page);
+    const header = await page.locator('ion-header').first().boundingBox();
+    expect(header, 'ion-header visible').toBeTruthy();
+    expect(header!.height, `alto de ion-header = ${header!.height}`).toBeLessThanOrEqual(130);
+    // Ambas barras fijas: título + chips de día.
+    await expect(page.locator('ion-header ion-toolbar')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /Día 1/ }).first()).toBeVisible();
+    // El primer bloque del contenido (selector de plan) arranca bajo la cabecera y se ve.
+    const first = page.locator('ion-content app-plan-switcher').first();
+    await expect(first).toBeVisible();
+    const fb = await first.boundingBox();
+    expect(fb!.y, 'el contenido no queda bajo la cabecera').toBeGreaterThanOrEqual(header!.y + header!.height - 1);
+    const covered = await first.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 10));
+      return !!top && !el.contains(top) && top !== el;
+    });
+    expect(covered, 'el primer elemento del contenido no está tapado').toBe(false);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  });
+
+  test('"¿No está? Crear ejercicio" abre el formulario con el nombre buscado', async ({ page }) => {
+    await openManual(page);
+    const nameInput = await openOwnForm(page, 'zzz remo inventado');
+    await expect(nameInput).toHaveValue('zzz remo inventado');
+    await expect(
+      page.getByRole('heading', { name: 'Crear ejercicio' }).or(page.getByText('Crear ejercicio').first()),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    // Con el nombre precargado el formulario cuenta como modificado: pide confirmar antes de descartar.
+    await page.locator('ion-alert').getByRole('button', { name: 'Descartar' }).click();
+    await expect(nameInput).toBeHidden(WAIT);
+  });
+
+  test('diálogo de salida del entrenamiento: "Seguir entrenando" es el primer botón', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Salir del entrenamiento' }).click();
+    const alert = page.locator('ion-alert');
+    await expect(alert).toBeVisible(WAIT);
+    const labels = (await alert.locator('.alert-button').allTextContents()).map((t) => t.trim());
+    expect(labels).toEqual(['Seguir entrenando', 'Salir y seguir después', 'Terminar el día ahora']);
+    await expect(alert).toContainText('Tu avance queda guardado en este teléfono.');
+    await alert.getByRole('button', { name: 'Seguir entrenando' }).click();
+    await expect(alert).toBeHidden(WAIT);
+    await expect(page).toHaveURL(/\/entrenar\//);
+  });
+
+  async function openLoadSettings(page: Page) {
+    await boot(page, new Backend());
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Calentamiento 1 de 2');
+    await page.getByRole('button', { name: /Ajustar kg \/ lb/ }).click();
+    await expect(page.getByText('Ajustar carga')).toBeVisible(WAIT);
+  }
+
+  test('ajustes de carga: Guardar en el pie y Cancelar en la cabecera', async ({ page }) => {
+    await openLoadSettings(page);
+    const modal = page.locator('ion-modal').filter({ hasText: 'Ajustar carga' });
+    await expect(modal.locator('ion-footer').getByRole('button', { name: 'Guardar' })).toBeVisible();
+    await expect(modal.locator('ion-header').getByRole('button', { name: 'Cancelar' })).toBeVisible();
+  });
+
+  test.describe('accesibilidad (axe) de las pantallas nuevas', () => {
+    test('creador manual', async ({ page }) => {
+      await openManual(page);
+      await axeScan(page, 'manual');
+    });
+    test('formulario de ejercicio propio', async ({ page }) => {
+      await openManual(page);
+      await openOwnForm(page, 'press de prueba');
+      await axeScan(page, 'formulario de ejercicio propio');
+    });
+    test('ajustes de carga', async ({ page }) => {
+      await openLoadSettings(page);
+      await axeScan(page, 'ajustes de carga');
+    });
+  });
+
+  test('capturas 360x640 claro/oscuro y manual a 768 y 1280', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openManual(page);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 360, height: 640 });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: shot(`manual-360-${scheme}`) });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    for (const [w, h] of [
+      [768, 1024],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: shot(`manual-${w}`) });
+    }
+    await page.setViewportSize({ width: 360, height: 640 });
+    await openOwnForm(page, 'press de prueba');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: shot(`ejercicio-propio-360-${scheme}`) });
+    }
+  });
+
+  test('capturas: ajustes de carga y evolución (metas y chips de rango), claro y oscuro', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, new Backend());
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/evolucion');
+    await expect(page.getByRole('button', { name: '4 semanas' })).toBeVisible(WAIT);
+    await page.getByRole('button', { name: '12 semanas' }).click();
+    await expect(page.getByRole('button', { name: '12 semanas' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '4 semanas' })).toHaveAttribute('aria-pressed', 'false');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: shot(`evolucion-chips-360-${scheme}`) });
+    }
+    await page.locator('summary', { hasText: 'Metas' }).click();
+    await page.locator('summary', { hasText: 'Metas' }).scrollIntoViewIfNeeded();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: shot(`evolucion-metas-360-${scheme}`) });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await begin(page, 'Calentamiento 1 de 2');
+    await page.getByRole('button', { name: /Ajustar kg \/ lb/ }).click();
+    await expect(page.getByText('Ajustar carga')).toBeVisible(WAIT);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shot(`ajustes-carga-360-${scheme}`) });
+    }
+  });
+});
+
+const QA_SHOTS = '/tmp/claude-1000/s/767703701152/scratchpad/ux/capturas';
+
+test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportación y borrado (backend simulado)', () => {
+  test.use({ viewport: { width: 360, height: 640 } });
+
+  test('recuperar contraseña muestra el mensaje neutro, sin revelar si la cuenta existe', async ({ page }) => {
+    await boot(page, new Backend(), { seedSession: false });
+    await page.goto('/recuperar');
+    await expect(
+      page.getByRole('heading', { name: 'Recuperar contraseña' }).or(page.getByText('Recuperar contraseña').first()),
+    ).toBeVisible(WAIT);
+    await page.locator('#rec-email').fill('alguien@example.test');
+    await page.getByRole('button', { name: 'Enviar enlace' }).click();
+    await expect(
+      page.getByText('Si el correo tiene una cuenta, te llegará un enlace para crear una contraseña nueva.'),
+    ).toBeVisible(WAIT);
+  });
+
+  test('/restablecer sin enlace redirige a /recuperar con el aviso de enlace inválido', async ({ page }) => {
+    await boot(page, new Backend(), { seedSession: false });
+    await page.goto('/restablecer');
+    await expect(page).toHaveURL(/\/recuperar\?enlace=invalido/, WAIT);
+    await expect(page.getByText('El enlace no es válido o ya venció. Pide uno nuevo.')).toBeVisible();
+  });
+
+  test('registro no tiene campo de teléfono', async ({ page }) => {
+    await boot(page, new Backend(), { seedSession: false });
+    await page.goto('/registro');
+    await expect(page.locator('input[formcontrolname=password]')).toBeVisible(WAIT);
+    await expect(page.locator('input[type=tel], [formcontrolname=phone], [formcontrolname=telefono]')).toHaveCount(0);
+    await expect(page.getByText(/tel[eé]fono/i)).toHaveCount(0);
+  });
+
+  test('Mis datos: aviso de exportación con Cancelar no descarga; "Eliminar mi cuenta" exige ELIMINAR', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, new Backend());
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    await page.goto('/mis-datos');
+    await page.getByRole('button', { name: 'Descargar todo mi respaldo' }).click({ timeout: 20_000 });
+    await expect(page.getByText(/queda sin protección en este teléfono/)).toBeVisible(WAIT);
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await page.waitForTimeout(800);
+    expect(downloads, 'Cancelar no debe descargar').toBe(0);
+
+    await page.getByRole('button', { name: 'Eliminar mi cuenta' }).click();
+    const modal = page.locator('ion-modal');
+    const confirmBtn = modal.getByRole('button', { name: 'Eliminar mi cuenta' });
+    await expect(confirmBtn).toBeVisible(WAIT);
+    await expect(confirmBtn).toBeDisabled();
+    await modal.locator('#del-confirm').fill('eliminar');
+    await expect(confirmBtn).toBeDisabled();
+    await modal.locator('#del-confirm').fill('ELIMINAR');
+    await expect(confirmBtn).toBeEnabled();
+    await modal.locator('#del-confirm').fill('ELIMINA');
+    await expect(confirmBtn).toBeDisabled();
+
+    await page.waitForTimeout(700);
+    await axeScan(page, 'modal eliminar cuenta');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${QA_SHOTS}/eliminar-cuenta-360-${scheme}.png` });
+    }
+  });
+
+  test('axe y capturas 360x640 de /recuperar y login, claro y oscuro', async ({ page }) => {
+    await boot(page, new Backend(), { seedSession: false });
+    await page.goto('/recuperar');
+    await expect(page.locator('#rec-email')).toBeVisible(WAIT);
+    await axeScan(page, 'recuperar');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${QA_SHOTS}/recuperar-360-${scheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/login');
+    await expect(page.getByText('Bienvenido/a')).toBeVisible(WAIT);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${QA_SHOTS}/login-360-${scheme}.png` });
+    }
+  });
+});

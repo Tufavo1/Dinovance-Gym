@@ -1,12 +1,11 @@
 import { Component, ElementRef, effect, inject, input, output, signal } from '@angular/core';
 import {
   IonButton,
+  IonButtons,
   IonContent,
+  IonFooter,
   IonHeader,
-  IonInput,
   IonModal,
-  IonSelect,
-  IonSelectOption,
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
@@ -29,7 +28,7 @@ import { TU_SECTION, sectionOf, type SectionVars } from './section-vars';
  */
 @Component({
   selector: 'app-load-settings-modal',
-  imports: [IonModal, IonHeader, IonToolbar, IonTitle, IonContent, IonButton, IonInput, IonSelect, IonSelectOption],
+  imports: [IonModal, IonHeader, IonToolbar, IonTitle, IonButtons, IonContent, IonFooter, IonButton],
   template: `
     <ion-modal
       aria-label="Ajustes de carga"
@@ -44,118 +43,144 @@ import { TU_SECTION, sectionOf, type SectionVars } from './section-vars';
         <ion-header>
           <ion-toolbar>
             <ion-title>Ajustar carga</ion-title>
+            <ion-buttons slot="end"><ion-button (click)="closed.emit()">Cancelar</ion-button></ion-buttons>
           </ion-toolbar>
         </ion-header>
         <ion-content class="ion-padding">
           <h2 class="name">{{ exerciseName() }}</h2>
           <p class="hint">Solo para ti. Deja en blanco lo que no sepas.</p>
+          @if (error()) {
+            <p class="error" id="load-settings-error" role="alert">{{ error() }}</p>
+          }
 
-          <ion-select
-            label="Unidad"
-            labelPlacement="stacked"
-            fill="outline"
-            interface="action-sheet"
-            [value]="unit()"
-            (ionChange)="unit.set($event.detail.value)"
-          >
-            @for (u of unitOptions; track u.value) {
-              <ion-select-option [value]="u.value">{{ u.label }}</ion-select-option>
-            }
-          </ion-select>
+          <div class="pz-field">
+            <label class="pz-label" for="ls-unit">Unidad</label>
+            <select id="ls-unit" class="pz-input" (change)="unit.set($any($event.target).value)">
+              @for (u of unitOptions; track u.value) {
+                <option [value]="u.value" [selected]="unit() === u.value">{{ u.label }}</option>
+              }
+            </select>
+          </div>
           @if (unit() === 'nivel' || unit() === 'placas') {
             <p class="hint">Los niveles y las placas se guardan tal cual: no se convierten a kilos.</p>
           }
           @if (unit() === 'otro') {
-            <ion-input
-              label="Nombre de la unidad"
-              labelPlacement="stacked"
-              fill="outline"
-              placeholder="Ej: muescas"
-              [maxlength]="20"
-              [value]="unitLabel()"
-              (ionInput)="unitLabel.set($event.detail.value ?? '')"
-            ></ion-input>
+            <div class="pz-field">
+              <label class="pz-label" for="ls-unit-label">Nombre de la unidad</label>
+              <input
+                id="ls-unit-label"
+                class="pz-input"
+                type="text"
+                placeholder="Ej: muescas"
+                maxlength="20"
+                [value]="unitLabel()"
+                (input)="unitLabel.set($any($event.target).value)"
+                [attr.aria-invalid]="errorField() === 'unitLabel' ? 'true' : null"
+                [attr.aria-describedby]="errorField() === 'unitLabel' ? 'load-settings-error' : null"
+              />
+            </div>
           }
 
-          <ion-select
-            label="Qué se registra"
-            labelPlacement="stacked"
-            fill="outline"
-            interface="action-sheet"
-            [value]="kind()"
-            (ionChange)="kind.set($event.detail.value)"
-          >
-            @for (k of kindOptions; track k.value) {
-              <ion-select-option [value]="k.value">{{ k.label }}</ion-select-option>
-            }
-          </ion-select>
-          <p class="hint">{{ kindHint() }}</p>
-
-          <ion-input
-            label="Salto mínimo disponible"
-            labelPlacement="stacked"
-            fill="outline"
-            inputmode="decimal"
-            placeholder="Ej: 2,5 · 1 · 5"
-            [value]="increment()"
-            (ionInput)="increment.set($event.detail.value ?? '')"
-          ></ion-input>
-          <div class="pair">
-            <ion-input
-              label="Mínimo de la máquina"
-              labelPlacement="stacked"
-              fill="outline"
-              inputmode="decimal"
-              placeholder="Ej: 1"
-              [value]="scaleMin()"
-              (ionInput)="scaleMin.set($event.detail.value ?? '')"
-            ></ion-input>
-            <ion-input
-              label="Máximo de la máquina"
-              labelPlacement="stacked"
-              fill="outline"
-              inputmode="decimal"
-              placeholder="Ej: 8"
-              [value]="scaleMax()"
-              (ionInput)="scaleMax.set($event.detail.value ?? '')"
-            ></ion-input>
+          <div class="pz-field">
+            <label class="pz-label" for="ls-kind">Qué se registra</label>
+            <select id="ls-kind" class="pz-input" (change)="kind.set($any($event.target).value)">
+              @for (k of kindOptions; track k.value) {
+                <option [value]="k.value" [selected]="kind() === k.value">{{ k.label }}</option>
+              }
+            </select>
+            <p class="hint">{{ kindHint() }}</p>
           </div>
-          <ion-input
-            label="Carga inicial"
-            labelPlacement="stacked"
-            fill="outline"
-            inputmode="decimal"
-            placeholder="Sin definir"
-            [value]="startLoad()"
-            (ionInput)="startLoad.set($event.detail.value ?? '')"
-          ></ion-input>
-          <ion-input
-            label="Nombre o número de la máquina (opcional)"
-            labelPlacement="stacked"
-            fill="outline"
-            [maxlength]="60"
-            [value]="machine()"
-            (ionInput)="machine.set($event.detail.value ?? '')"
-          ></ion-input>
 
-          @if (error()) {
-            <p class="error" role="alert">{{ error() }}</p>
-          }
-          <ion-button expand="block" (click)="submit()">Guardar</ion-button>
-          <ion-button expand="block" fill="clear" (click)="closed.emit()">Cancelar</ion-button>
+          <div class="pz-field">
+            <label class="pz-label" for="ls-increment">Salto mínimo disponible</label>
+            <input
+              id="ls-increment"
+              class="pz-input"
+              type="text"
+              inputmode="decimal"
+              placeholder="Ej: 2,5 · 1 · 5"
+              [value]="increment()"
+              (input)="increment.set($any($event.target).value)"
+              [attr.aria-invalid]="errorField() === 'increment' ? 'true' : null"
+              [attr.aria-describedby]="errorField() === 'increment' ? 'load-settings-error' : null"
+            />
+          </div>
+          <div class="pair">
+            <div class="pz-field">
+              <label class="pz-label" for="ls-scale-min">Mínimo de la máquina</label>
+              <input
+                id="ls-scale-min"
+                class="pz-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="Ej: 1"
+                [value]="scaleMin()"
+                (input)="scaleMin.set($any($event.target).value)"
+                [attr.aria-invalid]="errorField() === 'scaleMin' ? 'true' : null"
+                [attr.aria-describedby]="errorField() === 'scaleMin' ? 'load-settings-error' : null"
+              />
+            </div>
+            <div class="pz-field">
+              <label class="pz-label" for="ls-scale-max">Máximo de la máquina</label>
+              <input
+                id="ls-scale-max"
+                class="pz-input"
+                type="text"
+                inputmode="decimal"
+                placeholder="Ej: 8"
+                [value]="scaleMax()"
+                (input)="scaleMax.set($any($event.target).value)"
+                [attr.aria-invalid]="errorField() === 'scaleMax' ? 'true' : null"
+                [attr.aria-describedby]="errorField() === 'scaleMax' ? 'load-settings-error' : null"
+              />
+            </div>
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="ls-start">Carga inicial</label>
+            <input
+              id="ls-start"
+              class="pz-input"
+              type="text"
+              inputmode="decimal"
+              placeholder="Sin definir"
+              [value]="startLoad()"
+              (input)="startLoad.set($any($event.target).value)"
+              [attr.aria-invalid]="errorField() === 'startLoad' ? 'true' : null"
+              [attr.aria-describedby]="errorField() === 'startLoad' ? 'load-settings-error' : null"
+            />
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="ls-machine">Nombre o número de la máquina (opcional)</label>
+            <input
+              id="ls-machine"
+              class="pz-input"
+              type="text"
+              maxlength="60"
+              [value]="machine()"
+              (input)="machine.set($any($event.target).value)"
+            />
+          </div>
         </ion-content>
+        <ion-footer>
+          <ion-toolbar>
+            <div class="actions">
+              <ion-button expand="block" size="large" [disabled]="saving()" (click)="submit()">
+                {{ saving() ? 'Guardando…' : 'Guardar' }}
+              </ion-button>
+            </div>
+          </ion-toolbar>
+        </ion-footer>
       </ng-template>
     </ion-modal>
   `,
   styles: `
-    ion-select,
-    ion-input {
-      margin-top: 12px;
-    }
     .pair {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
+    }
+    .name + .hint {
+      margin-bottom: var(--pz-space-4);
     }
     .name {
       margin: 0 0 var(--pz-space-2);
@@ -175,8 +200,11 @@ import { TU_SECTION, sectionOf, type SectionVars } from './section-vars';
       color: var(--pz-ink);
       font-weight: 700;
     }
-    ion-button {
-      margin-top: 14px;
+    .actions {
+      padding: var(--pz-space-2) var(--pz-space-4);
+    }
+    .actions ion-button {
+      margin: 0;
     }
   `,
 })
@@ -184,6 +212,8 @@ export class LoadSettingsModalComponent {
   readonly open = input.required<boolean>();
   readonly exerciseName = input('');
   readonly settings = input<LoadSettings>(DEFAULT_LOAD_SETTINGS);
+  /** El padre está guardando: bloquea el doble envío. */
+  readonly saving = input(false);
   readonly saved = output<LoadSettings>();
   readonly closed = output<void>();
 
@@ -203,6 +233,8 @@ export class LoadSettingsModalComponent {
   readonly startLoad = signal<string | number>('');
   readonly machine = signal('');
   readonly error = signal('');
+  /** Campo con el error de validación, para aria-invalid. */
+  readonly errorField = signal<'unitLabel' | 'increment' | 'scaleMin' | 'scaleMax' | 'startLoad' | ''>('');
 
   constructor() {
     // Cada vez que se abre, parte de la configuración vigente.
@@ -220,6 +252,7 @@ export class LoadSettingsModalComponent {
       this.startLoad.set(txt(s.startLoad));
       this.machine.set(s.machineName ?? '');
       this.error.set('');
+      this.errorField.set('');
     });
   }
 
@@ -227,24 +260,41 @@ export class LoadSettingsModalComponent {
     return this.kindOptions.find((k) => k.value === this.kind())?.hint ?? '';
   }
 
+  private fail(field: ReturnType<typeof this.errorField>, message: string) {
+    this.errorField.set(field);
+    this.error.set(message);
+  }
+
   submit() {
-    const read = (v: string | number, name: string): number | null | undefined => {
+    if (this.saving()) return;
+    this.error.set('');
+    this.errorField.set('');
+    const read = (
+      v: string | number,
+      name: string,
+      field: ReturnType<typeof this.errorField>,
+    ): number | null | undefined => {
       if (v === '' || v === null) return null;
       const n = parseLoad(v);
       if (n === null) {
-        this.error.set(`"${name}" debe ser un número (puedes usar decimales).`);
+        this.fail(field, `"${name}" debe ser un número (puedes usar decimales).`);
         return undefined;
       }
       return n;
     };
-    const inc = read(this.increment(), 'Salto mínimo');
-    const min = read(this.scaleMin(), 'Mínimo de la máquina');
-    const max = read(this.scaleMax(), 'Máximo de la máquina');
-    const start = read(this.startLoad(), 'Carga inicial');
-    if (inc === undefined || min === undefined || max === undefined || start === undefined) return;
-    if (inc !== null && (inc <= 0 || inc > 100)) return this.error.set('El salto mínimo debe ser mayor que 0.');
-    if (min !== null && max !== null && max <= min) return this.error.set('El máximo debe ser mayor que el mínimo.');
-    if (this.unit() === 'otro' && !this.unitLabel().trim()) return this.error.set('Escribe el nombre de la unidad.');
+    const inc = read(this.increment(), 'Salto mínimo', 'increment');
+    if (inc === undefined) return;
+    const min = read(this.scaleMin(), 'Mínimo de la máquina', 'scaleMin');
+    if (min === undefined) return;
+    const max = read(this.scaleMax(), 'Máximo de la máquina', 'scaleMax');
+    if (max === undefined) return;
+    const start = read(this.startLoad(), 'Carga inicial', 'startLoad');
+    if (start === undefined) return;
+    if (inc !== null && (inc <= 0 || inc > 100)) return this.fail('increment', 'El salto mínimo debe ser mayor que 0.');
+    if (min !== null && max !== null && max <= min)
+      return this.fail('scaleMax', 'El máximo debe ser mayor que el mínimo.');
+    if (this.unit() === 'otro' && !this.unitLabel().trim())
+      return this.fail('unitLabel', 'Escribe el nombre de la unidad.');
     this.saved.emit({
       unit: this.unit(),
       unitLabel: this.unit() === 'otro' ? this.unitLabel().trim() : null,

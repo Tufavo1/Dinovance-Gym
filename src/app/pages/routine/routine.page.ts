@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal, type OnInit } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
@@ -57,10 +57,12 @@ import {
   type StoredRoutine,
 } from '../../core/routine.service';
 import { WorkoutService, type WorkoutProgress } from '../../core/workout.service';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { EvidenceCardComponent } from '../../shared/evidence-card.component';
 import { ExerciseFactsComponent } from '../../shared/exercise-facts.component';
 import { askGear } from '../../shared/gear-modal.component';
 import { ExercisePickerComponent } from '../../shared/exercise-picker.component';
+import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { formatDay } from '../../shared/format';
@@ -207,7 +209,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                     <div class="card-main">
                       <span class="num" aria-hidden="true">{{ n + 1 }}</span>
                       <div class="card-text">
-                        <h3>{{ ex ? name(ex) : 'Ejercicio' }}</h3>
+                        <h3>{{ ex ? name(ex) : 'Ejercicio no disponible' }}</h3>
                         <p class="rx">{{ sets(e) }}</p>
                       </div>
                     </div>
@@ -278,7 +280,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                     >
                       <span class="num" aria-hidden="true">{{ n + 1 }}</span>
                       <span class="card-text">
-                        <span class="card-name">{{ ex ? name(ex) : 'Ejercicio' }}</span>
+                        <span class="card-name">{{ ex ? name(ex) : 'Ejercicio no disponible' }}</span>
                         <span class="rx">{{ sets(e) }}</span>
                       </span>
                       @if (catalog.imageUrl(ex); as img) {
@@ -406,6 +408,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
       [allowed]="allowed()"
       [exclude]="draftIds()"
       (picked)="addExercise($event)"
+      (created)="addCreated($event)"
       (closed)="pickerOpen.set(false)"
     ></app-exercise-picker>
 
@@ -638,6 +641,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   readonly id = input<string>();
 
   readonly catalog = inject(ExerciseService);
+  private readonly ownUi = inject(OwnExerciseUi);
   private readonly routines = inject(RoutineService);
   private readonly workouts = inject(WorkoutService);
   private readonly profiles = inject(ProfileService);
@@ -699,6 +703,13 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       trashOutline,
       closeOutline,
       pencilOutline,
+    });
+    // Las fotos de los ejercicios propios de la rutina están en Storage: se descargan al mostrarla.
+    effect(() => {
+      const byId = this.catalog.byId();
+      const ids = this.routine()?.routine_days.flatMap((d) => d.routine_exercises.map((e) => e.exercise_id)) ?? [];
+      const own = ids.flatMap((id) => byId.get(id) ?? []);
+      untracked(() => this.ownUi.preloadImages(own));
     });
     // Ionic reutiliza la página: se escucha el parámetro aunque la vista ya exista.
     inject(ActivatedRoute)
@@ -838,6 +849,10 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       this.allowed.set(this.pickerCtx.allowed);
     } catch {
       this.pickerCtx = null;
+      await this.toast(
+        'No se pudo cargar tu equipo y lesiones. Revisa series y repeticiones antes de guardar.',
+        'warning',
+      );
     }
   }
 
@@ -901,7 +916,10 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       rest < 0 ||
       rest > 600
     ) {
-      await this.toast('Revisa los números: series 1 a 10, repeticiones mínimas ≤ máximas, descanso 0 a 600 s.');
+      await this.toast(
+        'Revisa los números: series 1 a 10, repeticiones mínimas ≤ máximas, descanso 0 a 600 s.',
+        'warning',
+      );
       return;
     }
     this.draft.update((list) =>
@@ -917,11 +935,11 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     try {
       alts = await this.routines.alternatives(r, e.exercise_id);
     } catch {
-      await this.toast('No se pudieron buscar alternativas. Revisa tu internet.');
+      await this.toast('No se pudieron buscar alternativas. Revisa tu internet.', 'warning');
       return;
     }
     if (alts.length === 0) {
-      await this.toast('No hay alternativas seguras para este ejercicio. Puedes quitarlo y agregar otro.');
+      await this.toast('No hay alternativas seguras para este ejercicio. Puedes quitarlo y agregar otro.', 'warning');
       return;
     }
     const alert = await this.alerts.create({
@@ -947,10 +965,27 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     );
   }
 
+  /**
+   * Ejercicio propio recién creado en el buscador: se vuelve a calcular qué le conviene a la persona (para que
+   * las advertencias de equipo, nivel y lesiones se apliquen igual) y se agrega al día en edición.
+   */
+  async addCreated(ex: Exercise) {
+    const r = this.routine();
+    if (r) {
+      try {
+        this.pickerCtx = await this.routines.pickerContext(r);
+        this.allowed.set(this.pickerCtx.allowed);
+      } catch {
+        // se conserva el contexto anterior: el ejercicio quedará marcado como no recomendado y se pedirá confirmación
+      }
+    }
+    await this.addExercise(ex);
+  }
+
   async addExercise(ex: Exercise) {
     this.pickerOpen.set(false);
     if (this.draft().length >= 15) {
-      await this.toast('Máximo 15 ejercicios por día.');
+      await this.toast('Máximo 15 ejercicios por día.', 'warning');
       return;
     }
     if (!this.allowed().has(ex.id)) {
@@ -992,7 +1027,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       this.editing.set(false);
       await this.toast('Cambios guardados.');
     } catch {
-      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.');
+      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1030,7 +1065,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       const next = r.routine_days[this.progress()?.nextDay ?? 0];
       await this.toast(`¡Bien hecho! La próxima vez te toca el día ${next?.day_index ?? 1}.`);
     } catch {
-      await this.toast('No se pudo guardar. Revisa tu internet.');
+      await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1043,7 +1078,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       await this.toast('Listo, esta es tu rutina actual.');
       await this.router.navigateByUrl('/rutina', { replaceUrl: true });
     } catch {
-      await this.toast('No se pudo cambiar la rutina. Inténtalo de nuevo.');
+      await this.toast('No se pudo cambiar la rutina. Inténtalo de nuevo.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1057,7 +1092,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       await this.routines.remove(id);
       await this.router.navigateByUrl('/rutinas', { replaceUrl: true });
     } catch {
-      await this.toast('No se pudo eliminar. Inténtalo de nuevo.');
+      await this.toast('No se pudo eliminar. Inténtalo de nuevo.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1094,7 +1129,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
           : e instanceof MissingRoutineDataError
             ? `${e.message} Complétalos en tu perfil y vuelve a intentarlo.`
             : 'No se pudo generar la rutina. Inténtalo de nuevo.';
-      await this.toast(msg);
+      await this.toast(msg, 'warning');
     } finally {
       this.generating.set(false);
     }
@@ -1114,8 +1149,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     return role === 'confirm';
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

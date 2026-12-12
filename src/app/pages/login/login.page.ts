@@ -1,11 +1,13 @@
 import { Component, inject, signal, type OnDestroy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { Capacitor } from '@capacitor/core';
 import { IonButton, IonContent, IonIcon } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
+import { environment } from '../../../environments/environment';
 import { AuthService, translateAuthError } from '../../core/auth.service';
 
 @Component({
@@ -67,6 +69,16 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
           {{ busy() ? 'Entrando...' : 'Entrar' }}
         </ion-button>
 
+        @if (native) {
+          <!-- El enlace del correo solo funciona en el navegador donde se pidió (PKCE): en la APK se abre el
+               navegador del sistema (el WebView de Capacitor envía las URL externas a una app externa). -->
+          <ion-button fill="clear" expand="block" [href]="recoverUrl" rel="noopener">
+            ¿Olvidaste tu contraseña?
+          </ion-button>
+          <p class="hint">Se abrirá el navegador para recuperar tu contraseña.</p>
+        } @else {
+          <ion-button fill="clear" expand="block" routerLink="/recuperar"> ¿Olvidaste tu contraseña? </ion-button>
+        }
         <ion-button fill="clear" expand="block" routerLink="/registro"> ¿No tienes cuenta? Regístrate </ion-button>
       </form>
     </ion-content>
@@ -83,6 +95,10 @@ export class LoginPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+
+  /** En la APK la recuperación se hace en el navegador del sistema, en la PWA pública. */
+  readonly native = Capacitor.isNativePlatform();
+  readonly recoverUrl = `${environment.publicAppUrl.replace(/\/+$/, '')}/recuperar`;
 
   readonly busy = signal(false);
   readonly showPassword = signal(false);

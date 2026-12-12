@@ -1,4 +1,5 @@
 import { Component, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
   AlertController,
@@ -19,6 +20,7 @@ import {
 } from '@ionic/angular';
 
 import { ExerciseService } from '../../core/exercise.service';
+import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { volumeKeyName } from '../../core/anatomy/muscles';
 import {
@@ -32,6 +34,7 @@ import {
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
 import { StatsService, type Stats } from '../../core/stats.service';
 import { isoDate } from '../../core/analysis/weekly-report';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { formatDay } from '../../shared/format';
 import { ExplainComponent } from '../workout/parts/explain.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
@@ -52,6 +55,7 @@ interface CompareRow {
 @Component({
   selector: 'app-partner',
   imports: [
+    FormsModule,
     ExplainComponent,
     IonHeader,
     IonToolbar,
@@ -105,19 +109,27 @@ interface CompareRow {
                 <app-explain label="Más detalles">
                   Si ya tiene cuenta y no está vinculada, verá la invitación dentro de la app.
                 </app-explain>
-                <div class="pz-field">
-                  <label class="pz-label" for="partner-email">Correo de tu pareja</label>
-                  <input
-                    id="partner-email"
-                    class="pz-input"
-                    type="email"
-                    inputmode="email"
-                    autocomplete="off"
-                    [value]="email()"
-                    (input)="email.set($any($event.target).value)"
-                  />
-                </div>
-                <ion-button expand="block" [disabled]="busy()" (click)="invite()">Enviar invitación</ion-button>
+                <form (ngSubmit)="invite()" novalidate>
+                  <div class="pz-field">
+                    <label class="pz-label" for="partner-email">Correo de tu pareja</label>
+                    <input
+                      id="partner-email"
+                      name="partner-email"
+                      class="pz-input"
+                      type="email"
+                      inputmode="email"
+                      autocomplete="off"
+                      [value]="email()"
+                      (input)="email.set($any($event.target).value); emailError.set('')"
+                      [attr.aria-invalid]="emailError() ? 'true' : null"
+                      [attr.aria-describedby]="emailError() ? 'partner-email-error' : null"
+                    />
+                    @if (emailError()) {
+                      <p class="field-error" id="partner-email-error" role="alert">{{ emailError() }}</p>
+                    }
+                  </div>
+                  <ion-button expand="block" type="submit" [disabled]="busy()">Enviar invitación</ion-button>
+                </form>
                 @if (inviteNote()) {
                   <p class="hint">{{ inviteNote() }}</p>
                 }
@@ -438,6 +450,7 @@ export class PartnerPage implements ViewDidEnter {
   private readonly toasts = inject(ToastController);
   private readonly alerts = inject(AlertController);
   private readonly exercises = inject(ExerciseService);
+  private readonly ownUi = inject(OwnExerciseUi);
   private readonly acceptedBox = viewChild<ElementRef<HTMLElement>>('acceptedBox');
 
   readonly offers = signal<ShareOffers>({ received: [], sent: [] });
@@ -451,6 +464,7 @@ export class PartnerPage implements ViewDidEnter {
   readonly email = signal('');
   /** Tras invitar: el servidor no revela si el correo tiene cuenta, así que el texto tampoco. */
   readonly inviteNote = signal('');
+  readonly emailError = signal('');
   readonly routines = signal<RoutineSummary[]>([]);
   readonly routineId = signal<string | null>(null);
   readonly compare = signal(false);
@@ -509,7 +523,7 @@ export class PartnerPage implements ViewDidEnter {
       await this.toast('Se agregó como rutina inactiva.');
       setTimeout(() => this.acceptedBox()?.nativeElement.focus(), 0);
     } catch {
-      await this.toast('No se pudo aceptar la oferta. Inténtalo de nuevo.');
+      await this.toast('No se pudo aceptar la oferta. Inténtalo de nuevo.', 'warning');
     } finally {
       this.busy.set(false);
     }
@@ -532,7 +546,7 @@ export class PartnerPage implements ViewDidEnter {
       await this.reloadOffers();
       await this.toast('Oferta rechazada.');
     } catch {
-      await this.toast('No se pudo rechazar. Inténtalo de nuevo.');
+      await this.toast('No se pudo rechazar. Inténtalo de nuevo.', 'warning');
     } finally {
       this.busy.set(false);
     }
@@ -541,9 +555,10 @@ export class PartnerPage implements ViewDidEnter {
   async invite() {
     const email = this.email().trim();
     if (!/^\S+@\S+\.\S+$/.test(email)) {
-      await this.toast('Escribe un correo válido.');
+      this.emailError.set('Escribe un correo válido, por ejemplo nombre@correo.com.');
       return;
     }
+    this.emailError.set('');
     this.inviteNote.set('');
     const ok = await this.run(
       () => this.partner.invite(email),
@@ -583,27 +598,46 @@ export class PartnerPage implements ViewDidEnter {
   async unlink() {
     const l = this.link();
     if (!l) return;
+    const cancelingInvite = l.status === 'pendiente' && l.i_invited;
     const alert = await this.alerts.create({
-      header: 'Desvincular',
-      message: 'Se quita el vínculo. Las rutinas ya compartidas y los datos de cada quien se conservan.',
+      header: cancelingInvite ? 'Cancelar invitación' : 'Desvincular',
+      message: cancelingInvite
+        ? '¿Cancelar la invitación enviada?'
+        : 'Se quita el vínculo. Las rutinas ya compartidas y los datos de cada quien se conservan.',
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
-        { text: 'Desvincular', role: 'confirm' },
+        { text: cancelingInvite ? 'Cancelar invitación' : 'Desvincular', role: 'confirm' },
       ],
     });
     await alert.present();
     if ((await alert.onDidDismiss()).role !== 'confirm') return;
     this.compare.set(false);
-    await this.run(() => this.partner.unlink(l.link_id), 'Vínculo eliminado.');
+    await this.run(
+      () => this.partner.unlink(l.link_id),
+      cancelingInvite ? 'Invitación cancelada.' : 'Vínculo eliminado.',
+    );
   }
 
   share() {
     const id = this.routineId();
     if (!id) return;
-    void this.run(async () => {
-      await this.partner.shareRoutine(id);
+    void this.shareFlow(id);
+  }
+
+  /** Envía la oferta; si la rutina trae ejercicios propios personales, ofrece compartirlos también. */
+  async shareFlow(id: string) {
+    this.busy.set(true);
+    try {
+      const res = await this.ownUi.shareWithOwnCheck(() => this.partner.shareRoutine(id));
+      if (res === 'cancelled') return;
       await this.reloadOffers();
-    }, 'Oferta enviada. Tu pareja debe aceptarla para recibirla.');
+      this.link.set(await this.partner.link());
+      await this.toast('Oferta enviada. Tu pareja debe aceptarla para recibirla.');
+    } catch {
+      await this.toast('No se pudo completar. Inténtalo de nuevo.', 'warning');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async toggleCompare(on: boolean) {
@@ -616,7 +650,7 @@ export class PartnerPage implements ViewDidEnter {
       if (summary.available) this.buildRows(summary, mine);
     } catch {
       this.compare.set(false);
-      await this.toast('No se pudo cargar la comparación.');
+      await this.toast('No se pudo cargar la comparación.', 'warning');
     } finally {
       this.comparing.set(false);
     }
@@ -651,15 +685,14 @@ export class PartnerPage implements ViewDidEnter {
       await this.toast(ok);
       return true;
     } catch {
-      await this.toast(fail);
+      await this.toast(fail, 'warning');
       return false;
     } finally {
       this.busy.set(false);
     }
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3000, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

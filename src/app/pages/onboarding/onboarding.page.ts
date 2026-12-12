@@ -55,6 +55,7 @@ import {
 } from '../../core/models';
 import { DraftService } from '../../core/drafts.service';
 import { ProfileService } from '../../core/profile.service';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { ChoiceCardsComponent, type ChoiceOption } from '../../shared/choice-cards.component';
 import { count } from '../../shared/plural';
 import { ExplainComponent } from '../workout/parts/explain.component';
@@ -543,9 +544,13 @@ const STEPS: readonly { title: string; why: string }[] = [
                 <textarea
                   id="medical-notes"
                   class="pz-input"
+                  aria-describedby="medical-notes-help"
                   [value]="medicalNotes()"
                   (input)="medicalNotes.set($any($event.target).value)"
                 ></textarea>
+                <p class="hint" id="medical-notes-help">
+                  Escribe solo lo necesario para entrenar seguro. No incluyas datos de otras personas.
+                </p>
               </div>
             }
 
@@ -1222,15 +1227,16 @@ export class OnboardingPage {
         replaceUrl: true,
       });
     } catch (e) {
-      console.error('Error al guardar el cuestionario:', e);
-      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.');
+      // Datos de salud: solo el nombre/código del error, nunca el objeto completo.
+      const err = e as { name?: string; code?: string };
+      console.error('Error al guardar el cuestionario:', err?.name ?? 'Error', err?.code ?? '');
+      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
     } finally {
       this.busy.set(false);
     }
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3500, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

@@ -1,9 +1,9 @@
 import { Component, inject, signal, type OnDestroy } from '@angular/core';
 import {
   type AbstractControl,
+  type ValidationErrors,
   FormBuilder,
   ReactiveFormsModule,
-  type ValidationErrors,
   Validators,
 } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -22,9 +22,22 @@ import { addIcons } from 'ionicons';
 import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 
 import { AuthService, translateAuthError } from '../../core/auth.service';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { ChoiceCardsComponent } from '../../shared/choice-cards.component';
 import { COUNTRY_OPTIONS, GENDER_OPTIONS } from '../../core/models';
+import { lettersAndDigits, passwordsMatch } from '../../shared/password-rules';
+
+/** Mensaje neutro: no confirma si el correo ya tiene una cuenta. */
+export const REGISTER_FAILED_MESSAGE =
+  'No pudimos crear la cuenta. Si ya tienes una, inicia sesión o recupera tu contraseña.';
+
+export function registerErrorMessage(message: string): string {
+  const m = message.toLowerCase();
+  return m.includes('already registered') || m.includes('already been registered')
+    ? REGISTER_FAILED_MESSAGE
+    : translateAuthError(message);
+}
 
 function ageBetween(min: number, max: number) {
   return (control: AbstractControl): ValidationErrors | null => {
@@ -39,19 +52,6 @@ function ageBetween(min: number, max: number) {
     if (!hadBirthday) age--;
     return age >= min && age <= max ? null : { age: { min, max } };
   };
-}
-
-/** Igual que en Supabase Auth (password_requirements = letters_digits). */
-function lettersAndDigits(control: AbstractControl): ValidationErrors | null {
-  const v = String(control.value ?? '');
-  if (!v) return null;
-  return /[A-Za-z]/.test(v) && /\d/.test(v) ? null : { weak: true };
-}
-
-function passwordsMatch(group: AbstractControl): ValidationErrors | null {
-  const p = group.get('password')?.value;
-  const p2 = group.get('password2')?.value;
-  return p && p2 && p !== p2 ? { mismatch: true } : null;
 }
 
 @Component({
@@ -99,22 +99,6 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
             />
             @if (bad('fullName')) {
               <p class="field-error" id="reg-fullName-error" role="alert">{{ msg('fullName') }}</p>
-            }
-          </div>
-          <div class="pz-field">
-            <label class="pz-label" for="reg-phone">Teléfono <small>(ej: +56912345678)</small></label>
-            <input
-              id="reg-phone"
-              class="pz-input"
-              type="tel"
-              inputmode="tel"
-              autocomplete="tel"
-              formControlName="phone"
-              [attr.aria-invalid]="bad('phone') ? 'true' : null"
-              [attr.aria-describedby]="bad('phone') ? 'reg-phone-error' : null"
-            />
-            @if (bad('phone')) {
-              <p class="field-error" id="reg-phone-error" role="alert">{{ msg('phone') }}</p>
             }
           </div>
           <app-choice-cards
@@ -305,7 +289,6 @@ export class RegisterPage implements OnDestroy {
   readonly form = this.fb.group(
     {
       fullName: ['', [Validators.required, Validators.minLength(3)]],
-      phone: ['', [Validators.required, Validators.pattern(/^\+?[0-9 ]{8,15}$/)]],
       gender: ['', [Validators.required]],
       birthDate: ['', [Validators.required, ageBetween(14, 100)]],
       weightKg: ['', [Validators.required, Validators.min(20), Validators.max(400)]],
@@ -343,7 +326,6 @@ export class RegisterPage implements OnDestroy {
     if (e['required']) return 'Este campo es obligatorio';
     if (e['email']) return 'Escribe un correo válido';
     if (e['minlength']) return `Mínimo ${e['minlength'].requiredLength} caracteres`;
-    if (e['pattern']) return 'Formato no válido (ej: +56912345678)';
     if (e['min']) return `El valor mínimo es ${e['min'].min}`;
     if (e['max']) return `El valor máximo es ${e['max'].max}`;
     if (e['age']) return `La edad debe estar entre ${e['age'].min} y ${e['age'].max} años`;
@@ -374,7 +356,6 @@ export class RegisterPage implements OnDestroy {
       const v = this.form.getRawValue();
       const { data, error } = await this.auth.signUp(v.email!.trim().toLowerCase(), v.password!, {
         full_name: v.fullName!.trim(),
-        phone: v.phone!.replace(/\s+/g, ''),
         birth_date: v.birthDate!,
         gender: v.gender!,
         weight_kg: Number(v.weightKg),
@@ -382,7 +363,7 @@ export class RegisterPage implements OnDestroy {
         country: v.country!,
       });
       if (error) {
-        this.formError.set(translateAuthError(error.message));
+        this.formError.set(registerErrorMessage(error.message));
         return;
       }
       if (!data.session) {
@@ -398,8 +379,7 @@ export class RegisterPage implements OnDestroy {
     }
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 3500, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

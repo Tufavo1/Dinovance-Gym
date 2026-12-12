@@ -23,6 +23,13 @@ describe('ScalePickerComponent', () => {
     expect(dots().every((d) => d.getAttribute('role') === 'radio')).toBe(true);
   });
 
+  it('el nombre del grupo incluye el significado de los extremos', () => {
+    const { el } = render({ values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], low: 'No me gustó', high: 'Excelente' });
+    expect(el.querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBe(
+      '¿Cómo te sentiste?, de 1 (No me gustó) a 10 (Excelente)',
+    );
+  });
+
   it('marca el valor elegido con aria-checked y lo hace tabulable', () => {
     const { dots } = render({ value: 3 });
     expect(dots().map((d) => d.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'false', 'false']);

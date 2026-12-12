@@ -135,4 +135,16 @@ describe('OnboardingPage: lo guardado es idéntico al del cuestionario anterior'
     // Si existen ambos, manda "wizard".
     expect(setup(false, { wizard: 2, step: 5 }).step()).toBe(2);
   });
+
+  it('si falla el guardado, el registro del error no vuelca datos de salud', async () => {
+    const page = setup();
+    fill(page);
+    saveOnboarding.mockRejectedValueOnce(Object.assign(new Error('x'), { code: '42501', details: 'asma' }));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await page.finish();
+    const logged = JSON.stringify(spy.mock.calls);
+    expect(logged).toContain('42501');
+    expect(logged).not.toContain('asma');
+    spy.mockRestore();
+  });
 });

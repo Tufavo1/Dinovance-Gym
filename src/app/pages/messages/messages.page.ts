@@ -53,7 +53,7 @@ import { StateMessageComponent } from '../../shared/state-message.component';
         <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Tú"></ion-back-button></ion-buttons>
         <ion-title>Mensajes</ion-title>
         <ion-buttons slot="end">
-          <ion-button aria-label="Marcar todo como leído" (click)="markAll()">
+          <ion-button aria-label="Marcar todo como leído" [disabled]="!hasUnread()" (click)="markAll()">
             <ion-icon slot="icon-only" name="mail-open-outline"></ion-icon>
           </ion-button>
         </ion-buttons>
@@ -215,6 +215,11 @@ export class MessagesPage implements ViewWillEnter, ViewDidLeave {
   /** Al salir, todo lo que se vio queda como leído. */
   ionViewDidLeave() {
     this.msgs.markAllRead();
+  }
+
+  /** Hay mensajes que aún no se han visto ni marcado como leídos. */
+  hasUnread(): boolean {
+    return this.msgs.messages().some((m) => !this.seen.has(m.id));
   }
 
   /** Marca todo como leído y quita el "Nuevo" de la pantalla. */

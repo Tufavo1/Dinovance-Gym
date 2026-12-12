@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import {
   IonBadge,
   IonButton,
@@ -21,6 +21,7 @@ import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
 import { exerciseName } from '../core/routine/exercise-names';
 import { MUSCLE_ES, NOT_FOR_ROUTINE } from '../core/routine/rules';
+import { OwnExerciseUi } from './own-exercise-ui.service';
 import { StateMessageComponent } from './state-message.component';
 import { TU_SECTION, sectionOf, type SectionVars } from './section-vars';
 
@@ -127,26 +128,48 @@ const FILTERS = [
           @if (results().length > 0) {
             <ion-list lines="full">
               @for (e of results(); track e.id) {
-                <ion-item button [detail]="false" (click)="picked.emit(e)">
-                  @if (catalog.imageUrl(e); as img) {
-                    <ion-thumbnail slot="start"><img [src]="img" [alt]="name(e)" loading="lazy" /></ion-thumbnail>
-                  }
-                  <ion-label class="ion-text-wrap">
-                    <h3>{{ name(e) }}</h3>
-                    <p>{{ mainMuscle(e) }}</p>
-                    @if (!allowed().has(e.id)) {
-                      <ion-badge color="warning">No recomendado para ti</ion-badge>
+                <div class="row">
+                  <ion-item button [detail]="false" (click)="picked.emit(e)">
+                    @if (catalog.imageUrl(e); as img) {
+                      <ion-thumbnail slot="start"><img [src]="img" [alt]="name(e)" loading="lazy" /></ion-thumbnail>
                     }
-                  </ion-label>
-                  <ion-icon slot="end" name="add-circle-outline" aria-hidden="true"></ion-icon>
-                </ion-item>
+                    <ion-label class="ion-text-wrap">
+                      <h3>{{ name(e) }}</h3>
+                      <p>{{ mainMuscle(e) }}</p>
+                      @for (t of ownUi.tags(e); track t) {
+                        <span class="tag">{{ t }}</span>
+                      }
+                      @if (!allowed().has(e.id)) {
+                        <ion-badge color="warning">No recomendado para ti</ion-badge>
+                      }
+                    </ion-label>
+                    <ion-icon slot="end" name="add-circle-outline" aria-hidden="true"></ion-icon>
+                  </ion-item>
+                  @if (ownUi.isMine(e)) {
+                    <ion-button
+                      class="manage"
+                      fill="clear"
+                      size="small"
+                      [attr.aria-label]="'Opciones de ' + name(e)"
+                      (click)="manage(e)"
+                    >
+                      Editar o eliminar
+                    </ion-button>
+                  }
+                </div>
               }
             </ion-list>
+            <div class="create">
+              <span>¿No está?</span>
+              <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+            </div>
           } @else {
             <app-state-message
               class="empty"
               title="Sin resultados"
-              text="Prueba otra palabra o quita el filtro."
+              text="Prueba otra palabra o quita el filtro. ¿No está? Créalo tú."
+              actionLabel="Crear ejercicio"
+              (action)="createOwn()"
             ></app-state-message>
           }
         </ion-content>
@@ -226,6 +249,37 @@ const FILTERS = [
       padding: 0 var(--pz-space-3) var(--pz-space-3);
       background: transparent;
     }
+    .row {
+      margin-bottom: var(--pz-space-3);
+    }
+    .row ion-item {
+      margin-bottom: 0;
+    }
+    .manage {
+      min-height: var(--pz-target);
+      margin: 0;
+    }
+    .tag {
+      display: inline-block;
+      margin: 0 var(--pz-space-1) var(--pz-space-1) 0;
+      padding: 0 var(--pz-space-2);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      font-size: var(--pz-text-sm);
+    }
+    .create {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-2) var(--pz-space-3) var(--pz-space-5);
+      color: var(--pz-text-2);
+    }
+    .create ion-button {
+      min-height: var(--pz-target);
+    }
     ion-item {
       --min-height: 72px;
       --background: var(--pz-surface);
@@ -257,8 +311,11 @@ export class ExercisePickerComponent {
   readonly exclude = input<string[]>([]);
   readonly picked = output<Exercise>();
   readonly closed = output<void>();
+  /** Un ejercicio propio recién creado desde el buscador (la pantalla lo agrega al día). */
+  readonly created = output<Exercise>();
 
   readonly catalog = inject(ExerciseService);
+  readonly ownUi = inject(OwnExerciseUi);
   readonly query = signal('');
   readonly muscle = signal('');
   readonly filters = FILTERS;
@@ -272,6 +329,21 @@ export class ExercisePickerComponent {
     effect(() => {
       if (this.open()) this.sec.set(sectionOf(this.host.nativeElement));
     });
+    // Las fotos de los ejercicios propios están en Storage: se descargan al mostrarlos.
+    effect(() => {
+      const list = this.open() ? this.results() : [];
+      untracked(() => this.ownUi.preloadImages(list));
+    });
+  }
+
+  /** "¿No está?": abre el formulario con lo buscado y devuelve el ejercicio creado. */
+  async createOwn() {
+    const ex = await this.ownUi.create(this.query().trim());
+    if (ex) this.created.emit(ex);
+  }
+
+  async manage(e: Exercise) {
+    await this.ownUi.manage(e);
   }
 
   label(m: string): string {

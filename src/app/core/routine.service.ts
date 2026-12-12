@@ -237,7 +237,7 @@ export class RoutineService {
    * persona, sin repetir los que ya tiene la rutina ni los que marcó como "no me gusta".
    */
   async alternatives(routine: StoredRoutine, exerciseId: string): Promise<Alternative[]> {
-    const input = await this.generatorInput(routine.place ?? this.profiles.health()?.places?.[0] ?? 'smartfit');
+    const input = await this.generatorInput(routine.place ?? this.profiles.health()?.places?.[0] ?? 'smartfit', true);
     const inRoutine = routine.routine_days.flatMap((d) => d.routine_exercises.map((e) => e.exercise_id));
     return findAlternatives(input, exerciseId, inRoutine);
   }
@@ -269,7 +269,7 @@ export class RoutineService {
 
   /** Ejercicios que sirven a la persona en este lugar y prescripción recomendada para uno nuevo. */
   async pickerContext(routine: StoredRoutine) {
-    const input = await this.generatorInput(routine.place ?? this.profiles.health()?.places?.[0] ?? 'smartfit');
+    const input = await this.generatorInput(routine.place ?? this.profiles.health()?.places?.[0] ?? 'smartfit', true);
     return {
       allowed: allowedExerciseIds(input),
       prescribe: (ex: Exercise) => prescriptionFor(input, ex),
@@ -351,8 +351,12 @@ export class RoutineService {
     return this.avoidCache;
   }
 
-  /** Datos para el generador (perfil, equipo del lugar, lesiones, preferencias y catálogo). */
-  async generatorInput(place: string): Promise<GeneratorInput> {
+  /**
+   * Datos para el generador (perfil, equipo del lugar, lesiones, preferencias y catálogo). Los
+   * ejercicios propios solo se incluyen con `includeOwn` (creador manual y editor); el generador
+   * automático nunca los usa.
+   */
+  async generatorInput(place: string, includeOwn = false): Promise<GeneratorInput> {
     const uid = this.auth.user()?.id;
     const health = this.profiles.health();
     if (!uid || !health) throw new Error('Faltan datos del perfil');
@@ -362,7 +366,8 @@ export class RoutineService {
 
     const profile = this.profiles.profile();
     return {
-      exercises: this.catalog.exercises(),
+      exercises: includeOwn ? this.catalog.exercises() : this.catalog.exercises().filter((e) => !e.owner_id),
+      includeOwnExercises: includeOwn,
       areaMuscles: this.catalog.areaMuscles(),
       manualContra: this.catalog.contraindications(),
       health,

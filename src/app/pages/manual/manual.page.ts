@@ -29,6 +29,8 @@ import { addIcons } from 'ionicons';
 import {
   add,
   alertCircle,
+  arrowDown,
+  arrowUp,
   addCircleOutline,
   bulbOutline,
   chevronDown,
@@ -70,12 +72,14 @@ import { exerciseName } from '../../core/routine/exercise-names';
 import { exercisesForMuscle, type GeneratedRoutine, type MuscleOption } from '../../core/routine/generator';
 import { MUSCLE_ES } from '../../core/routine/rules';
 import { RoutineService, SafetyBlockError, ageFrom } from '../../core/routine.service';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { askGear } from '../../shared/gear-modal.component';
 import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../../shared/body-map.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { goalLabel as goalText } from '../../shared/goal-label';
 import { count, plural } from '../../shared/plural';
 import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
+import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
@@ -156,11 +160,7 @@ function searchText(value: string): string {
           <app-help-button></app-help-button>
         </ion-buttons>
       </ion-toolbar>
-      <ion-toolbar>
-        <app-plan-switcher active="crear"></app-plan-switcher>
-      </ion-toolbar>
-
-      <!-- Contexto fijo: días (Jakob: tarjetas como en un calendario) -->
+      <!-- Contexto fijo: una sola franja compacta con los días (Jakob: chips como en un calendario) -->
       @if (!loading()) {
         <ion-toolbar class="days-bar">
           <div class="days" role="group" aria-label="Elige el día que quieres editar">
@@ -169,22 +169,28 @@ function searchText(value: string): string {
                 class="day-card"
                 type="button"
                 [attr.aria-pressed]="dayIdx() === i"
+                [attr.aria-label]="dayLabel(i)"
                 [class.on]="dayIdx() === i"
                 [class.pz-fill-yellow]="dayIdx() === i"
                 (click)="selectDay(i)"
               >
-                <span class="d-num">Día {{ i + 1 }}</span>
-                <span class="d-meta">
-                  {{ d.length ? countExercises(d.length) : 'Sin ejercicios' }}
-                  @if (dayAlerts(i) > 0) {
-                    <i class="d-alert" aria-label="Tiene sugerencias">●</i>
-                  }
-                </span>
+                <span class="d-num">Día {{ i + 1 }} · {{ d.length }}</span>
+                @if (dayAlerts(i) > 0) {
+                  <i class="d-alert" aria-hidden="true">●</i>
+                }
               </button>
             }
           </div>
         </ion-toolbar>
-        <ion-toolbar class="mode-bar">
+      }
+    </ion-header>
+
+    <ion-content>
+      <div class="page">
+        <app-plan-switcher active="crear"></app-plan-switcher>
+        @if (loading()) {
+          <app-skeleton [rows]="3" label="Cargando tu perfil y el catálogo"></app-skeleton>
+        } @else {
           <div class="mode-switch" role="group" aria-label="Vista del día">
             <button type="button" [attr.aria-pressed]="mode() === 'agregar'" (click)="mode.set('agregar')">
               <ion-icon name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar ejercicios
@@ -193,15 +199,6 @@ function searchText(value: string): string {
               <ion-icon name="list-outline" aria-hidden="true"></ion-icon> Mi día ({{ day().length }})
             </button>
           </div>
-        </ion-toolbar>
-      }
-    </ion-header>
-
-    <ion-content>
-      <div class="page">
-        @if (loading()) {
-          <app-skeleton [rows]="3" label="Cargando tu perfil y el catálogo"></app-skeleton>
-        } @else {
           <!-- Tus respuestas en una línea; el detalle solo si lo pide (Hick) -->
           <button class="me pz-box" (click)="showMe.set(!showMe())" [attr.aria-expanded]="showMe()">
             <span
@@ -283,6 +280,10 @@ function searchText(value: string): string {
                   @for (o of searchResults().slice(0, searchLimit); track o.exercise.id) {
                     <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
                   }
+                  <div class="create-own">
+                    <span>¿No está?</span>
+                    <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+                  </div>
                 }
               </section>
             } @else {
@@ -368,7 +369,10 @@ function searchText(value: string): string {
                 >
               </div>
             } @else {
-              <p class="hint">Toca un ejercicio para cambiar series y descanso · arrastra ≡ para ordenar.</p>
+              <p class="hint">
+                Toca un ejercicio para cambiar series y descanso · arrastra ≡ o usa Subir y Bajar al editar para
+                ordenar.
+              </p>
               <ion-list lines="full" class="group">
                 <ion-reorder-group [disabled]="false" (ionItemReorder)="reorder($event.detail)">
                   @for (it of day(); track it.exercise.id; let k = $index) {
@@ -562,6 +566,13 @@ function searchText(value: string): string {
         <span>
           <strong>{{ name(o.exercise) }}</strong>
           <small class="mus">{{ muscleLabel(o.exercise.primary_muscles[0]) }}</small>
+          @if (ownTags(o.exercise).length) {
+            <small class="own-tags">
+              @for (t of ownTags(o.exercise); track t) {
+                <span class="tag">{{ t }}</span>
+              }
+            </small>
+          }
           <small
             >{{ o.item.sets }} × {{ o.item.reps_min }}-{{ o.item.reps_max }} · descanso
             {{ clock(o.item.rest_seconds) }}</small
@@ -576,6 +587,16 @@ function searchText(value: string): string {
           >
         } @else {
           <ion-button (click)="addOption(o)" [attr.aria-label]="'Agregar ' + name(o.exercise)">Agregar</ion-button>
+        }
+        @if (isMine(o.exercise)) {
+          <ion-button
+            class="own-manage"
+            fill="clear"
+            size="small"
+            (click)="manageOwn(o.exercise)"
+            [attr.aria-label]="'Opciones de ' + name(o.exercise)"
+            >Editar o eliminar</ion-button
+          >
         }
       </div>
     </ng-template>
@@ -627,6 +648,14 @@ function searchText(value: string): string {
                 </div>
               </section>
             }
+            <div class="move-actions">
+              <ion-button fill="outline" [disabled]="!canMoveUp()" (click)="moveItem(-1)">
+                <ion-icon slot="start" name="arrow-up" aria-hidden="true"></ion-icon> Subir
+              </ion-button>
+              <ion-button fill="outline" [disabled]="!canMoveDown()" (click)="moveItem(1)">
+                <ion-icon slot="start" name="arrow-down" aria-hidden="true"></ion-icon> Bajar
+              </ion-button>
+            </div>
             <div class="edit-actions">
               <ion-button fill="outline" (click)="resetItem()">
                 <ion-icon slot="start" name="refresh"></ion-icon> Volver a lo recomendado
@@ -656,6 +685,15 @@ function searchText(value: string): string {
           </ion-toolbar>
         </ion-header>
         <ion-content class="ion-padding">
+          @if (saveBlock(); as blocked) {
+            <section class="warn pz-box alto pz-fill-danger" role="alert">
+              <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
+              <div class="warn-body">
+                <p class="warn-title">No se puede guardar</p>
+                <p>{{ blocked }}</p>
+              </div>
+            </section>
+          }
           <div class="gauge pz-box pz-fill-section" [attr.data-level]="analysis().intensity.level">
             <span>Intensidad total</span>
             <strong>{{ analysis().intensity.label }}</strong>
@@ -719,6 +757,7 @@ export class ManualPage implements OnInit {
   protected readonly plural = plural;
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
+  private readonly ownUi = inject(OwnExerciseUi);
   private readonly routines = inject(RoutineService);
   private readonly router = inject(Router);
   private readonly alerts = inject(AlertController);
@@ -761,6 +800,8 @@ export class ManualPage implements OnInit {
   readonly muscleFilter = signal<string>('all');
   readonly editIdx = signal<number | null>(null);
   readonly reviewOpen = signal(false);
+  /** Bloqueo de seguridad al guardar: queda visible en la revisión hasta el siguiente intento. */
+  readonly saveBlock = signal<string | null>(null);
 
   readonly name = (e: Exercise) => exerciseName(e);
   readonly countExercises = (n: number) => count(n, 'ejercicio', 'ejercicios');
@@ -794,6 +835,11 @@ export class ManualPage implements OnInit {
   readonly editing = computed(() => {
     const k = this.editIdx();
     return k === null ? null : (this.day()[k] ?? null);
+  });
+  readonly canMoveUp = computed(() => (this.editIdx() ?? 0) > 0);
+  readonly canMoveDown = computed(() => {
+    const k = this.editIdx();
+    return k !== null && k < this.day().length - 1;
   });
   readonly analysis = computed(() => {
     const p = this.athlete();
@@ -899,6 +945,8 @@ export class ManualPage implements OnInit {
       peopleOutline,
       add,
       alertCircle,
+      arrowDown,
+      arrowUp,
       chevronDown,
       chevronUp,
       ellipsisHorizontal,
@@ -939,6 +987,13 @@ export class ManualPage implements OnInit {
         d.filter((x) => byId.has(x.exercise_id)).map((x) => ({ ...x, exercise: byId.get(x.exercise_id)! }) as PlanItem),
       );
       this.days.set(Array.from({ length: n }, (_, i) => restored[i] ?? []));
+      const lost = (draft?.days ?? []).flat().filter((x) => !byId.has(x.exercise_id)).length;
+      if (lost > 0) {
+        void this.toast(
+          `${count(lost, 'ejercicio', 'ejercicios')} de tu borrador ya no ${lost === 1 ? 'está disponible' : 'están disponibles'}: Ejercicio no disponible. Lo quitamos del día.`,
+          'warning',
+        );
+      }
       this.place.set(draft?.place || this.profiles.health()?.places?.[0] || 'smartfit');
     } finally {
       this.loading.set(false);
@@ -1055,7 +1110,7 @@ export class ManualPage implements OnInit {
     this.searchError.set(false);
     this.searchLoading.set(true);
     try {
-      const input = await this.routines.generatorInput(this.place());
+      const input = await this.routines.generatorInput(this.place(), true);
       if (generation !== this.searchGeneration) return;
       const muscles = new Set(input.exercises.flatMap((exercise) => exercise.primary_muscles.slice(0, 1)));
       const options = [...muscles].flatMap((muscle) =>
@@ -1066,6 +1121,7 @@ export class ManualPage implements OnInit {
       this.searchCatalog.set(
         options.sort((a, b) => this.name(a.exercise).localeCompare(this.name(b.exercise), 'es-CL')),
       );
+      this.ownUi.preloadImages(options.map((o) => o.exercise));
     } catch {
       if (generation === this.searchGeneration) this.searchError.set(true);
     } finally {
@@ -1086,7 +1142,7 @@ export class ManualPage implements OnInit {
     this.muscleFilter.set('all');
     this.loadingOptions.set(true);
     try {
-      const input = await this.routines.generatorInput(this.place());
+      const input = await this.routines.generatorInput(this.place(), true);
       const lists = pt.muscles.map((m) => exercisesForMuscle(input, m).map((o) => ({ ...o, muscle: m })));
       const merged: PartOption[] = [];
       const seen = new Set<string>();
@@ -1100,11 +1156,61 @@ export class ManualPage implements OnInit {
         }
       }
       this.options.set(merged.map((o, i) => ({ ...o, recommended: i < 3 })));
+      this.ownUi.preloadImages(merged.map((o) => o.exercise));
     } catch {
       this.options.set([]);
     } finally {
       this.loadingOptions.set(false);
     }
+  }
+
+  ownTags(e: Exercise): string[] {
+    return this.ownUi.tags(e);
+  }
+
+  isMine(e: Exercise): boolean {
+    return this.ownUi.isMine(e);
+  }
+
+  /** Vuelve a armar las listas (búsqueda y zona abierta) después de crear, editar o borrar un ejercicio propio. */
+  private async refreshLists() {
+    this.searchGeneration++;
+    this.searchCatalog.set(null);
+    if (this.query().trim()) await this.loadSearchCatalog();
+    if (this.part()) await this.openPart(this.part()!.id);
+  }
+
+  /** Editar, cambiar visibilidad o eliminar un ejercicio propio desde la lista. */
+  async manageOwn(e: Exercise) {
+    const res = await this.ownUi.manage(e);
+    if (!res) return;
+    if (res === 'removed') {
+      this.days.update((ds) => ds.map((d) => d.filter((it) => it.exercise.id !== e.id)));
+    }
+    await this.refreshLists();
+  }
+
+  /** "¿No está? Crear ejercicio": abre el formulario con lo buscado y lo agrega al día en una sola acción. */
+  async createOwn() {
+    const ex = await this.ownUi.create(this.query().trim());
+    if (!ex) return;
+    await this.refreshLists();
+    const muscle = ex.primary_muscles[0] ?? '';
+    let option: PartOption | undefined;
+    try {
+      const input = await this.routines.generatorInput(this.place(), true);
+      const found = exercisesForMuscle(input, muscle).find((o) => o.exercise.id === ex.id);
+      if (found) option = { ...found, muscle, recommended: false };
+    } catch {
+      // sin prescripción sugerida: se usa la base de abajo
+    }
+    option ??= {
+      exercise: ex,
+      item: { exercise_id: ex.id, sets: 3, reps_min: 8, reps_max: 12, rest_seconds: 90, notes: null },
+      muscle,
+      recommended: false,
+    };
+    await this.addOption(option);
   }
 
   inDay(id: string): boolean {
@@ -1221,7 +1327,21 @@ export class ManualPage implements OnInit {
 
   /** Jakob: arrastrar para reordenar. */
   reorder(ev: ItemReorderEventDetail) {
-    const { from, to } = ev;
+    this.moveWithinDay(ev.from, ev.to);
+    ev.complete(false);
+  }
+
+  /** WCAG 2.5.7: alternativa sin arrastre; el ejercicio editado sigue siendo el mismo tras moverlo. */
+  moveItem(delta: -1 | 1) {
+    const k = this.editIdx();
+    if (k === null) return;
+    const to = k + delta;
+    if (to < 0 || to >= this.day().length) return;
+    this.moveWithinDay(k, to);
+    this.editIdx.set(to);
+  }
+
+  private moveWithinDay(from: number, to: number) {
     this.days.update((ds) =>
       ds.map((d, i) => {
         if (i !== this.dayIdx()) return d;
@@ -1231,7 +1351,6 @@ export class ManualPage implements OnInit {
         return copy;
       }),
     );
-    ev.complete(false);
   }
 
   changed(it: PlanItem): boolean {
@@ -1265,7 +1384,7 @@ export class ManualPage implements OnInit {
 
   async changePlace(p: string) {
     if (this.totalItems() > 0 && p !== this.place()) {
-      await this.toast('Revisa tus ejercicios: el equipamiento cambia según el lugar.');
+      await this.toast('Revisa tus ejercicios: el equipamiento cambia según el lugar.', 'warning');
     }
     this.place.set(p);
     await this.editGear();
@@ -1340,6 +1459,7 @@ export class ManualPage implements OnInit {
       })),
     };
     this.saving.set(true);
+    this.saveBlock.set(null);
     try {
       await this.routines.saveManual(routine);
       this.drafts.remove('manual');
@@ -1347,17 +1467,25 @@ export class ManualPage implements OnInit {
       await this.toast('¡Listo! Es tu rutina actual.');
       await this.router.navigateByUrl('/rutina', { replaceUrl: true });
     } catch (e) {
-      await this.toast(
-        e instanceof SafetyBlockError
-          ? `No se puede guardar: ${e.findings[0].message}`
-          : 'No se pudo guardar. Revisa tu internet.',
-      );
+      if (e instanceof SafetyBlockError) {
+        const msg = `No se puede guardar: ${e.findings[0].message}`;
+        this.saveBlock.set(msg);
+        await this.toast(msg, 'warning');
+      } else {
+        await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
+      }
     } finally {
       this.saving.set(false);
     }
   }
 
   // ---------- Textos ----------
+
+  /** Nombre accesible del chip de día (empieza por el texto visible "Día 1 · 3", WCAG 2.5.3). */
+  dayLabel(i: number): string {
+    const n = this.days()[i]?.length ?? 0;
+    return `Día ${i + 1} · ${this.countExercises(n)}${this.dayAlerts(i) > 0 ? ', tiene sugerencias' : ''}`;
+  }
 
   dayName(i: number): string {
     const sets = new Map<string, number>();
@@ -1425,9 +1553,8 @@ export class ManualPage implements OnInit {
     return role;
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 1800, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }
 
