@@ -12,6 +12,7 @@
     "build": "ng build",
     "android:sync": "ng build --configuration production,android && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew :app:assembleDebug",
+    "android:release": "npm run android:sync && cd android && ./gradlew :app:assembleRelease",
     "watch": "ng build --watch --configuration development",
     "lint": "npm run eslint && npm run typecheck:e2e && npm run prettier -- --check",
     "lint:fix": "npm run eslint -- --fix && npm run prettier -- --write",
