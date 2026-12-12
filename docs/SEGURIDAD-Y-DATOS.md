@@ -139,6 +139,13 @@ El cliente reduce y recomprime la foto a WebP/JPEG (lado máx. 1280 px, 1 MiB; `
 - `res/xml/config.xml` ya no tiene `<access origin="*" />`. El archivo está en `.gitignore` y lo regenera `cap sync`, por eso se controla con `cordova: { accessOrigins: [] }` en `capacitor.config.ts`. Capacitor solo lo lee (ConfigXmlParser de Cordova) para preferencias y plugins Cordova, y no hay ninguno; su lista de navegación es `server.allowNavigation` en `capacitor.config.ts`. Compila (R-08 resuelto).
 - El plugin `SecureStore` expone solo `getItem/setItem/removeItem` con validación de clave y tamaño.
 
+**Firma de la APK oficial (release)**
+- La firma se configura en `android/keystore.properties` (ignorado por git; plantilla `keystore.properties.example`) o con las variables `DINOVANCE_KEYSTORE_FILE`, `DINOVANCE_KEYSTORE_PASSWORD`, `DINOVANCE_KEY_ALIAS`, `DINOVANCE_KEY_PASSWORD`. Si falta, `assembleRelease` falla; no se firma con la clave de depuración.
+- Crear la clave una sola vez, fuera del repo: `mkdir -p ~/.dinovance && chmod 700 ~/.dinovance && keytool -genkeypair -v -keystore ~/.dinovance/dinovance-release.jks -alias dinovance -keyalg RSA -keysize 4096 -validity 10000 && chmod 600 ~/.dinovance/dinovance-release.jks`.
+- La clave y sus contraseñas nunca van al repo. Respaldarlas cifradas fuera del PC: si se pierden no se pueden publicar actualizaciones (habría que desinstalar y reinstalar).
+- Compilar con `npm run android:release`; el APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+- Migrar de la APK de depuración a la firmada exige desinstalar la de depuración una vez (firmas distintas). Antes, sincronizar los entrenamientos pendientes; los datos en la nube no se tocan.
+
 ### 4.5 Cabeceras y CSP (`src/_headers`)
 
 `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, HSTS 1 año con `includeSubDomains`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` con cámara, micrófono, geolocalización, pagos y USB denegados, y CSP: `default-src 'self'`, `script-src 'self'`, `img-src 'self' data: blob: https://raw.githubusercontent.com`, `worker-src 'self'`, `form-action 'self'`, `upgrade-insecure-requests`. `deploy.yml` verifica algunas cabeceras tras publicar [no se revisó su cobertura completa].
@@ -286,7 +293,7 @@ La configuración de Auth de producción **no se ve desde el repositorio**: todo
 
 **Otros**
 - [ ] Secretos solo en GitHub Secrets (`SUPABASE_DB_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`); entorno `production` con aprobación.
-- [ ] Para publicar la APK fuera de pruebas: compilar en modo release y firmar (hoy el script genera una APK de depuración).
+- [ ] Para publicar la APK fuera de pruebas: `npm run android:release` con la clave propia (ver 4.4); `android:apk` sigue generando la APK de depuración.
 
 ## 11. Riesgos residuales y decisiones pendientes
 

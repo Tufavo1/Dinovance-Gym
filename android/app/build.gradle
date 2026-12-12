@@ -1,5 +1,29 @@
 apply plugin: 'com.android.application'
 
+// Firma release: android/keystore.properties (storeFile, storePassword, keyAlias, keyPassword)
+// o, si no existe, variables de entorno DINOVANCE_KEYSTORE_FILE / DINOVANCE_KEYSTORE_PASSWORD /
+// DINOVANCE_KEY_ALIAS / DINOVANCE_KEY_PASSWORD. La clave y sus contrasenas nunca van al repo.
+def releaseSigning = [:]
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    def props = new Properties()
+    keystorePropsFile.withInputStream { props.load(it) }
+    releaseSigning = [
+        file    : props['storeFile'],
+        store   : props['storePassword'],
+        alias   : props['keyAlias'],
+        key     : props['keyPassword'],
+    ]
+} else {
+    releaseSigning = [
+        file    : System.getenv('DINOVANCE_KEYSTORE_FILE'),
+        store   : System.getenv('DINOVANCE_KEYSTORE_PASSWORD'),
+        alias   : System.getenv('DINOVANCE_KEY_ALIAS'),
+        key     : System.getenv('DINOVANCE_KEY_PASSWORD'),
+    ]
+}
+def releaseSigningMissing = releaseSigning.findAll { k, v -> !v?.toString()?.trim() }.keySet()
+
 android {
     namespace = "cl.dinovance.gym"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +40,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (releaseSigningMissing.isEmpty()) {
+                storeFile file(releaseSigning.file)
+                storePassword releaseSigning.store
+                keyAlias releaseSigning.alias
+                keyPassword releaseSigning.key
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
+            debuggable false
+            // Sin minificar: el plugin SecureStore y Capacitor usan reflexion; R8 romperia la APK.
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -51,4 +88,19 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// El build release falla de forma explicita si falta la configuracion de firma
+// (nunca se usa la clave de depuracion ni se genera una APK sin firmar).
+tasks.matching { it.name.toLowerCase().contains('release') && (it.name.startsWith('assemble') || it.name.startsWith('bundle') || it.name.startsWith('package') || it.name.startsWith('validateSigning')) }.configureEach {
+    doFirst {
+        if (!releaseSigningMissing.isEmpty()) {
+            throw new GradleException("Firma release no configurada (faltan: ${releaseSigningMissing.join(', ')}). " +
+                "Crea android/keystore.properties (ver keystore.properties.example) o define " +
+                "DINOVANCE_KEYSTORE_FILE, DINOVANCE_KEYSTORE_PASSWORD, DINOVANCE_KEY_ALIAS y DINOVANCE_KEY_PASSWORD.")
+        }
+        if (!file(releaseSigning.file).exists()) {
+            throw new GradleException("No existe el keystore indicado: ${releaseSigning.file}")
+        }
+    }
 }

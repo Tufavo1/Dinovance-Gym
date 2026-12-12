@@ -80,6 +80,28 @@ habilitado en el proyecto.
 La rutina activa está disponible sin red. Los entrenamientos terminados sin conexión quedan en una
 cola y se sincronizan al recuperarla. La aplicación avisa cuando hay una versión nueva.
 
+## Android (APK firmada)
+
+La APK oficial se publica como GitHub Release y se instala directamente en los dos teléfonos.
+
+**Crear la clave de firma (una sola vez)**, fuera del repo:
+
+```bash
+mkdir -p ~/.dinovance && chmod 700 ~/.dinovance
+keytool -genkeypair -v -keystore ~/.dinovance/dinovance-release.jks -alias dinovance \
+  -keyalg RSA -keysize 4096 -validity 10000
+chmod 600 ~/.dinovance/dinovance-release.jks
+```
+
+Luego copia `android/keystore.properties.example` a `android/keystore.properties` (ignorado por git) y rellénalo; o define
+`DINOVANCE_KEYSTORE_FILE`, `DINOVANCE_KEYSTORE_PASSWORD`, `DINOVANCE_KEY_ALIAS` y `DINOVANCE_KEY_PASSWORD`. Sin esa
+configuración el build release falla con un mensaje claro (nunca usa la clave de depuración).
+
+- La clave y sus contraseñas **nunca** van al repositorio.
+- Respalda el `.jks` y sus contraseñas **cifrados y fuera del PC**. Si se pierde, no se pueden publicar actualizaciones: habría que desinstalar y reinstalar.
+- Compilar: `npm run android:release`. El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+- Pasar de la APK de depuración a la firmada exige **desinstalar la de depuración una vez** (firmas distintas). Antes, sincroniza los entrenamientos pendientes; los datos en la nube no se pierden.
+
 ## Calidad
 
 - Pruebas automatizadas unitarias y de extremo a extremo.
