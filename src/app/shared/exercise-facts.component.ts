@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { IonIcon } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { alertCircleOutline, checkmarkCircleOutline, fitnessOutline } from 'ionicons/icons';
@@ -6,6 +6,7 @@ import { alertCircleOutline, checkmarkCircleOutline, fitnessOutline } from 'ioni
 import { muscleName, patternName } from '../core/anatomy/muscles';
 import type { Exercise } from '../core/models';
 import { factsFor } from '../core/training/exercise-facts';
+import { OwnExerciseUi } from './own-exercise-ui.service';
 import { ExplainComponent } from '../pages/workout/parts/explain.component';
 
 /**
@@ -17,6 +18,13 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
   selector: 'app-exercise-facts',
   imports: [IonIcon, ExplainComponent],
   template: `
+    @if (tags().length > 0) {
+      <p class="own-tags">
+        @for (t of tags(); track t) {
+          <span class="own-tag">{{ t }}</span>
+        }
+      </p>
+    }
     @if (f(); as x) {
       <ul class="facts">
         <li class="para pz-fill-section">
@@ -81,6 +89,20 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
     }
   `,
   styles: `
+    .own-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--pz-space-1);
+      margin: 0 0 var(--pz-space-2);
+    }
+    .own-tag {
+      padding: 0 var(--pz-space-2);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      font-size: var(--pz-text-sm);
+    }
     .facts {
       list-style: none;
       margin: var(--pz-space-2) 0 var(--pz-space-2);
@@ -132,6 +154,9 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
 })
 export class ExerciseFactsComponent {
   readonly exercise = input<Exercise | null | undefined>(null);
+  private readonly ownUi = inject(OwnExerciseUi);
+  /** "Propio" / "De tu pareja" y "Sin revisar" (vacío en el catálogo). */
+  readonly tags = computed(() => this.ownUi.tags(this.exercise() ?? undefined));
   readonly f = computed(() => {
     const e = this.exercise();
     return e ? factsFor(e) : null;

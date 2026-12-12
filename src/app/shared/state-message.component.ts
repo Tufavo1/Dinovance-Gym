@@ -56,7 +56,7 @@ import { alertCircleOutline, barbellOutline } from 'ionicons/icons';
       background: var(--pz-danger-fill);
     }
     ion-icon {
-      font-size: 48px;
+      font-size: 3rem;
     }
     .state-title {
       margin: 0;
@@ -82,7 +82,7 @@ import { alertCircleOutline, barbellOutline } from 'ionicons/icons';
         height: 64px;
       }
       ion-icon {
-        font-size: 36px;
+        font-size: 2.25rem;
       }
     }
   `,

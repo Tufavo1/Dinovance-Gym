@@ -28,6 +28,7 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
   let rejected: RejectedWorkout[];
   let flush: FlushResult;
   let alertRole: string;
+  let reason: string | null;
   const loadActive = vi.fn<() => ReturnType<RoutineService['loadActive']>>();
   const dismissRejected = vi.fn(() => {
     rejected = [];
@@ -43,6 +44,8 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
           provide: WorkoutService,
           useValue: {
             flushPending: () => Promise.resolve(flush),
+            pendingCount: () => flush.pending,
+            lastQueuedReason: () => reason,
             rejectedWorkouts: () => rejected,
             dismissRejected,
             progress: () => Promise.resolve(null),
@@ -73,8 +76,9 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
 
   beforeEach(() => {
     rejected = [];
-    flush = { sent: 0, rejected: [], pending: 0 };
+    flush = { sent: 0, rejected: [], pending: 0, unsupported: 0 };
     alertRole = 'cancel';
+    reason = null;
     dismissRejected.mockClear();
     loadActive.mockReset().mockResolvedValue({ routine: null, offline: false });
   });
@@ -101,9 +105,33 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
   });
 
   it('muestra cuántos entrenamientos quedan por enviar', async () => {
-    flush = { sent: 0, rejected: [], pending: 2 };
+    flush = { sent: 0, rejected: [], pending: 2, unsupported: 0 };
     const { el } = await setup();
-    expect(el.querySelector('[role="status"] .notice')?.textContent).toContain('2 entrenamientos sin enviar');
+    const text = el.querySelector('[role="status"] .notice')?.textContent ?? '';
+    expect(text).toContain('2 entrenamientos guardados en el teléfono');
+    expect(text).toContain('Se enviarán al haber conexión');
+  });
+
+  it('avisa de entrenamientos guardados con otra versión de la app', async () => {
+    flush = { sent: 0, rejected: [], pending: 2, unsupported: 2 };
+    const { el } = await setup();
+    expect(el.textContent).toContain(
+      'Hay 2 entrenamientos guardados con otra versión de la app. Actualiza la app para enviarlos.',
+    );
+  });
+
+  it('sin entradas de otra versión no muestra ese aviso', async () => {
+    const { el } = await setup();
+    expect(el.textContent).not.toContain('otra versión de la app');
+  });
+
+  it('con la sesión expirada pide iniciar sesión para enviarlos', async () => {
+    flush = { sent: 0, rejected: [], pending: 1, unsupported: 0 };
+    reason = 'session_expired';
+    const { el } = await setup();
+    const text = el.querySelector('[role="status"] .notice')?.textContent ?? '';
+    expect(text).toContain('1 entrenamiento guardado en el teléfono');
+    expect(text).toContain('Inicia sesión para enviarlos');
   });
 
   it('avisa de los rechazados con role="alert"', async () => {
@@ -130,5 +158,17 @@ describe('HomePage: entrenamientos pendientes y rechazados', () => {
     expect(dismissRejected).toHaveBeenCalledTimes(1);
     expect(page.rejectedCount()).toBe(0);
     expect(el.querySelector('.notice.warn')).toBeNull();
+  });
+
+  it('al deslizar para actualizar recarga y completa el gesto aunque falle', async () => {
+    const { page } = await setup();
+    const complete = vi.fn(async () => undefined);
+    const ev = { target: { complete } } as never;
+    await page.refresh(ev);
+    expect(loadActive).toHaveBeenCalledTimes(2);
+    expect(complete).toHaveBeenCalledTimes(1);
+    loadActive.mockRejectedValueOnce({ status: 503 });
+    await page.refresh(ev);
+    expect(complete).toHaveBeenCalledTimes(2);
   });
 });

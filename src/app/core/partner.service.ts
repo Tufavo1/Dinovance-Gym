@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 
+import { toOwnExerciseError } from './own-exercises/own-exercise-errors';
 import { SupabaseService } from './supabase.service';
 
 export interface PartnerLink {
@@ -85,6 +86,8 @@ export class PartnerService {
   /** Crea una oferta para la pareja (no escribe en su cuenta). Devuelve el id de la oferta. */
   async shareRoutine(routineId: string): Promise<string> {
     const { data, error } = await this.sb.rpc('share_routine_with_partner', { p_routine_id: routineId });
+    // DG001: la rutina trae ejercicios propios 'personal'. exerciseIds lista cuáles hay que pasar a 'pareja'.
+    if (error?.code === 'DG001') throw toOwnExerciseError(error);
     if (error) throw error;
     return data as string;
   }

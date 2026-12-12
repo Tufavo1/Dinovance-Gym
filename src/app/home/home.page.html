@@ -9,6 +9,9 @@
 </ion-header>
 
 <ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="refresh($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
   <div class="page home">
     <header class="greet">
       <p class="hint">{{ greeting() }}</p>
@@ -26,6 +29,12 @@
         </div>
       }
     </div>
+    @if (unsupportedText(); as u) {
+      <div class="notice pz-fill-yellow pz-sticker" role="status">
+        <ion-icon name="cloud-upload-outline" aria-hidden="true"></ion-icon>
+        <p>{{ u }}</p>
+      </div>
+    }
     @if (rejectedText(); as r) {
       <div class="notice warn pz-fill-danger pz-sticker" role="alert">
         <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>

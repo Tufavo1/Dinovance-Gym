@@ -4122,3 +4122,1144 @@ notify pgrst, 'reload schema';
 -- El prefijo user_id cubre también los filtros del índice original.
 create index if not exists routines_user_created_idx on public.routines (user_id, created_at desc);
 drop index if exists public.routines_user_idx;
+
+-- ========== 024_own_exercises.sql (ejercicios propios y bucket de imágenes) ==========
+-- Ejercicios propios (ADR pendiente). Es seguro ejecutarla más de una vez.
+-- Reversa: migrations/down/024_own_exercises.down.sql
+--
+-- Cualquiera de las dos personas puede crear un ejercicio que no está en el catálogo. Se guarda en la
+-- MISMA tabla public.exercises (así las claves foráneas, las rutinas, las cargas y la validación de
+-- seguridad funcionan sin duplicar tablas):
+--   owner_id    null = catálogo global; uuid = ejercicio propio de esa persona.
+--   visibility  'personal' (solo quien lo creó) | 'pareja' (también su pareja vinculada y aceptada).
+-- Un ejercicio propio siempre es source = 'propio' y review_status = 'pendiente_revision': nunca
+-- alimenta el generador automático (lo aplica el cliente) ni se considera curado.
+--
+-- Escritura: solo por las RPC create_own_exercise / update_own_exercise / set_own_exercise_visibility /
+-- delete_own_exercise (SECURITY DEFINER). La tabla sigue sin escritura directa para authenticated (019).
+-- Lectura (RLS): catálogo global + lo propio + lo 'pareja' de la pareja aceptada.
+--
+-- Reglas de uso (decisiones):
+--  * Borrar: se RECHAZA (DG002) si el ejercicio aparece en alguna rutina, serie, calificación o
+--    preferencia de cualquiera de las dos personas. El historial no se reescribe.
+--  * Pasar a 'personal': se RECHAZA (DG003) si la pareja ya lo usa (se le rompería su rutina).
+--  * Editar nombre, categoría, equipo, instrucciones, músculos o patrón mientras esté en uso: se RECHAZA
+--    (DG006). La validación de seguridad (reglas por nombre, instrucción, equipo, patrón y músculo) depende
+--    de esos campos y solo corre al guardar la rutina. Siguen editables nivel, mecánica, imágenes y visibilidad.
+--  * Compartir una rutina con un ejercicio 'personal' propio: share_routine_with_partner lo
+--    RECHAZA (DG001, con los ids en DETAIL) para que se cambie a 'pareja'.
+--  * Códigos propios: DG001 compartir con ejercicio personal, DG002 en uso, DG003 lo usa la pareja,
+--    DG004 tope de ejercicios propios, DG006 campos bloqueados por uso. 22023 = dato no válido.
+--
+-- Compatibilidad: solo agrega columnas (nulas), funciones y una política; la app anterior sigue
+-- leyendo el catálogo (owner_id is null para todo lo existente). Sin pérdida de datos.
+--
+-- Exportación: export_my_data incluye 'own_exercises' (mis ejercicios, sin owner_id). Las IMÁGENES de Storage
+-- NO viajan en el JSON.
+--
+-- Limitaciones conocidas (limpieza manual si hace falta):
+--  * Vínculo de pareja roto: la pareja conserva en sus rutinas ejercicios 'pareja' que ya no puede leer
+--    (la app debe tolerar un id ausente del catálogo).
+--  * Borrar la cuenta de quien creó un ejercicio falla mientras la pareja lo use (claves foráneas sin cascada
+--    en rutinas, series, calificaciones y preferencias): hay que retirarlo antes de esas tablas.
+--  * Imágenes huérfanas: Storage no se limpia por SQL ni al borrar una cuenta ni si el cliente se cierra a
+--    mitad de una subida. Limpiar a mano desde el panel de Storage (bucket exercise-images).
+--
+-- Storage: crea el bucket PRIVADO 'exercise-images' y sus políticas SOLO si el esquema storage existe
+-- (proyecto con Storage habilitado). Si no existe, o si el rol que migra no tiene privilegio sobre storage.*
+-- (insufficient_privilege), emite un NOTICE y NO aborta la migración: en ese caso crear el bucket y las
+-- políticas a mano (o volver a ejecutar esta migración con un rol que pueda). Es idempotente.
+
+-- ---------- Columnas y restricciones ----------
+alter table public.exercises
+  add column if not exists owner_id   uuid references auth.users(id) on delete cascade,
+  add column if not exists visibility text;
+
+do $$
+begin
+  alter table public.exercises drop constraint if exists exercises_source_check;
+  alter table public.exercises add constraint exercises_source_check
+    check (source in ('free-exercise-db', 'dinovance', 'propio'));
+  alter table public.exercises drop constraint if exists exercises_own_check;
+  alter table public.exercises add constraint exercises_own_check check (
+    (owner_id is null and visibility is null and source <> 'propio')
+    or (owner_id is not null and coalesce(visibility in ('personal', 'pareja'), false) and source = 'propio'
+        and review_status = 'pendiente_revision' and cardinality(images) <= 3)
+  );
+end;
+$$;
+
+create index if not exists exercises_owner_idx on public.exercises (owner_id) where owner_id is not null;
+-- Un nombre por persona (sin distinguir mayúsculas).
+create unique index if not exists exercises_owner_name_uidx
+  on public.exercises (owner_id, lower(name)) where owner_id is not null;
+
+-- ---------- Ayudantes internos ----------
+-- ¿Son pareja aceptada? Interna: sin EXECUTE para nadie salvo las funciones SECURITY DEFINER que la
+-- llaman (partner_links no expone partner_id a authenticated desde 019).
+create or replace function public._are_partners(p_a uuid, p_b uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.partner_links l
+    where l.status = 'aceptada'
+      and ((l.requester_id = p_a and l.partner_id = p_b) or (l.requester_id = p_b and l.partner_id = p_a))
+  );
+$$;
+revoke all on function public._are_partners(uuid, uuid) from public, anon, authenticated;
+
+-- ¿Puede la persona autenticada ver un ejercicio con ese dueño y visibilidad? Solo habla de auth.uid():
+-- no revela vínculos de otras personas. La usa la política RLS de exercises.
+create or replace function public.exercise_is_visible(p_owner uuid, p_visibility text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_owner is null
+      or p_owner = auth.uid()
+      or (p_visibility = 'pareja' and auth.uid() is not null and public._are_partners(auth.uid(), p_owner));
+$$;
+revoke all on function public.exercise_is_visible(uuid, text) from public, anon;
+grant execute on function public.exercise_is_visible(uuid, text) to authenticated;
+
+-- Quién usa un ejercicio y si el uso impide borrarlo (restrictivo = la fila quedaría huérfana o bloquearía
+-- la baja: rutinas, series, calificaciones y preferencias). Interna.
+create or replace function public._exercise_usage(p_id text)
+returns table (user_id uuid, restrictive boolean)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select r.user_id, true from public.routine_exercises re
+    join public.routine_days d on d.id = re.day_id
+    join public.routines r on r.id = d.routine_id where re.exercise_id = p_id
+  union all
+  select w.user_id, true from public.set_logs s
+    join public.workout_logs w on w.id = s.workout_id where s.exercise_id = p_id
+  union all select x.user_id, true from public.exercise_ratings x where x.exercise_id = p_id
+  union all select x.user_id, true from public.exercise_preferences x where x.exercise_id = p_id
+  union all select x.user_id, false from public.exercise_load_settings x where x.exercise_id = p_id
+  union all select x.user_id, false from public.load_recommendations x where x.exercise_id = p_id
+  union all select x.user_id, false from public.fitness_goals x where x.exercise_id = p_id;
+$$;
+revoke all on function public._exercise_usage(text) from public, anon, authenticated;
+
+-- ---------- RLS de lectura ----------
+drop policy if exists "catalogo_lectura" on public.exercises;
+drop policy if exists "ejercicios_lectura" on public.exercises;
+create policy "ejercicios_lectura" on public.exercises
+  for select to authenticated
+  using (owner_id is null or public.exercise_is_visible(owner_id, visibility));
+
+-- ---------- Validación y normalización (interna) ----------
+-- Devuelve la fila ya limpia (sin id). p_ex es el objeto completo del ejercicio.
+create or replace function public._own_exercise_clean(p_uid uuid, p_ex jsonb)
+returns public.exercises
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  c_categories text[] := array['cardio', 'olympic weightlifting', 'strongman', 'plyometrics',
+                               'powerlifting', 'strength', 'stretching'];
+  c_equipment  text[] := array['bands', 'barbell', 'body only', 'cable', 'dumbbell', 'e-z curl bar',
+                               'exercise ball', 'foam roll', 'kettlebells', 'machine', 'medicine ball'];
+  c_muscles    text[] := array['abdominals', 'abductors', 'adductors', 'biceps', 'calves', 'chest', 'forearms',
+                               'glutes', 'hamstrings', 'lats', 'lower back', 'middle back', 'neck',
+                               'quadriceps', 'shoulders', 'traps', 'triceps'];
+  r public.exercises;
+  v_name text;
+  v_primary text;
+  v_sec text[];
+  v_instr text[];
+  v_images text[];
+  v_item text;
+begin
+  if jsonb_typeof(p_ex) is distinct from 'object' then
+    raise exception 'Datos del ejercicio no válidos' using errcode = '22023';
+  end if;
+
+  v_name := btrim(coalesce(p_ex ->> 'name', ''));
+  if char_length(v_name) not between 2 and 60 or v_name ~ '[[:cntrl:]]' then
+    raise exception 'El nombre debe tener entre 2 y 60 caracteres' using errcode = '22023';
+  end if;
+
+  r.category := p_ex ->> 'category';
+  if r.category is null or not (r.category = any (c_categories)) then
+    raise exception 'La categoría no es válida' using errcode = '22023';
+  end if;
+  r.equipment := p_ex ->> 'equipment';
+  if r.equipment is null or not (r.equipment = any (c_equipment)) then
+    raise exception 'El equipo no es válido' using errcode = '22023';
+  end if;
+  v_primary := p_ex ->> 'primary_muscle';
+  if v_primary is null or not (v_primary = any (c_muscles)) then
+    raise exception 'El músculo principal no es válido' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(coalesce(p_ex -> 'secondary_muscles', '[]'::jsonb)) <> 'array' then
+    raise exception 'Los músculos secundarios no son válidos' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(distinct m order by m), '{}'::text[]) into v_sec
+  from jsonb_array_elements_text(coalesce(p_ex -> 'secondary_muscles', '[]'::jsonb)) m;
+  if cardinality(v_sec) > 5 or not (v_sec <@ c_muscles) or v_primary = any (v_sec) then
+    raise exception 'Los músculos secundarios no son válidos' using errcode = '22023';
+  end if;
+
+  r.movement_pattern := p_ex ->> 'movement_pattern';
+  if r.movement_pattern is null
+     or not exists (select 1 from public.movement_patterns mp where mp.code = r.movement_pattern) then
+    raise exception 'El patrón de movimiento no es válido' using errcode = '22023';
+  end if;
+
+  r.level := coalesce(nullif(p_ex ->> 'level', ''), 'beginner');
+  if r.level not in ('beginner', 'intermediate', 'expert') then
+    raise exception 'El nivel no es válido' using errcode = '22023';
+  end if;
+  r.mechanic := nullif(p_ex ->> 'mechanic', '');
+  if r.mechanic is not null and r.mechanic not in ('compound', 'isolation') then
+    raise exception 'La mecánica no es válida' using errcode = '22023';
+  end if;
+  r.force_type := nullif(p_ex ->> 'force_type', '');
+  if r.force_type is not null and r.force_type not in ('push', 'pull', 'static') then
+    raise exception 'El tipo de fuerza no es válido' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(coalesce(p_ex -> 'instructions', '[]'::jsonb)) <> 'array'
+     or jsonb_array_length(coalesce(p_ex -> 'instructions', '[]'::jsonb)) > 8 then
+    raise exception 'Las instrucciones admiten hasta 8 pasos' using errcode = '22023';
+  end if;
+  v_instr := '{}';
+  for v_item in select btrim(x) from jsonb_array_elements_text(coalesce(p_ex -> 'instructions', '[]'::jsonb)) x loop
+    if v_item is null or char_length(v_item) not between 1 and 300 or v_item ~ '[[:cntrl:]]' then
+      raise exception 'Cada paso debe tener entre 1 y 300 caracteres' using errcode = '22023';
+    end if;
+    v_instr := v_instr || v_item;
+  end loop;
+
+  if jsonb_typeof(coalesce(p_ex -> 'images', '[]'::jsonb)) <> 'array'
+     or jsonb_array_length(coalesce(p_ex -> 'images', '[]'::jsonb)) > 3 then
+    raise exception 'Se admiten hasta 3 imágenes' using errcode = '22023';
+  end if;
+  v_images := '{}';
+  for v_item in select x from jsonb_array_elements_text(coalesce(p_ex -> 'images', '[]'::jsonb)) x loop
+    -- Solo rutas del propio bucket: '<uid>/<nombre>.webp|jpg', sin subcarpetas ni '..'.
+    if v_item is null or v_item !~ ('^' || p_uid::text || '/[A-Za-z0-9_-]{8,64}\.(webp|jpg)$') or v_item = any (v_images) then
+      raise exception 'La ruta de una imagen no es válida' using errcode = '22023';
+    end if;
+    v_images := v_images || v_item;
+  end loop;
+
+  r.visibility := coalesce(p_ex ->> 'visibility', 'personal');
+  if r.visibility not in ('personal', 'pareja') then
+    raise exception 'La visibilidad no es válida' using errcode = '22023';
+  end if;
+
+  r.name := v_name;
+  r.name_es := v_name;
+  r.primary_muscles := array[v_primary];
+  r.secondary_muscles := v_sec;
+  r.instructions := v_instr;
+  r.instructions_es := v_instr;
+  r.images := v_images;
+  r.owner_id := p_uid;
+  r.source := 'propio';
+  r.review_status := 'pendiente_revision';
+  return r;
+end;
+$$;
+revoke all on function public._own_exercise_clean(uuid, jsonb) from public, anon, authenticated;
+
+-- ---------- Crear ----------
+-- p_exercise: { name, category, equipment, primary_muscle, secondary_muscles?, movement_pattern,
+--   level?, mechanic?, force_type?, instructions?, images?, visibility? }. Devuelve el id nuevo.
+create or replace function public.create_own_exercise(p_exercise jsonb)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  r public.exercises;
+  v_id text;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  r := public._own_exercise_clean(v_me, p_exercise);
+  -- Serializa las altas de la misma persona para respetar el tope sin carreras.
+  perform pg_advisory_xact_lock(hashtextextended('own_exercise:' || v_me::text, 0));
+  if (select count(*) from public.exercises e where e.owner_id = v_me) >= 200 then
+    raise exception 'Llegaste al máximo de 200 ejercicios propios' using errcode = 'DG004';
+  end if;
+  if exists (select 1 from public.exercises e where e.owner_id = v_me and lower(e.name) = lower(r.name)) then
+    raise exception 'Ya tienes un ejercicio con ese nombre' using errcode = '23505';
+  end if;
+  v_id := 'own_' || gen_random_uuid()::text;
+  insert into public.exercises
+    (id, name, name_es, category, level, force_type, mechanic, equipment, primary_muscles, secondary_muscles,
+     instructions, instructions_es, images, movement_pattern, review_status, source, owner_id, visibility)
+  values
+    (v_id, r.name, r.name_es, r.category, r.level, r.force_type, r.mechanic, r.equipment, r.primary_muscles,
+     r.secondary_muscles, r.instructions, r.instructions_es, r.images, r.movement_pattern,
+     'pendiente_revision', 'propio', v_me, r.visibility);
+  return v_id;
+end;
+$$;
+revoke all on function public.create_own_exercise(jsonb) from public, anon;
+grant execute on function public.create_own_exercise(jsonb) to authenticated;
+
+-- ---------- Editar (reemplaza todos los campos editables) ----------
+create or replace function public.update_own_exercise(p_id text, p_exercise jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  o public.exercises;
+  r public.exercises;
+  v_in_use boolean;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  select * into o from public.exercises e where e.id = p_id and e.owner_id = v_me for update;
+  if not found then
+    raise exception 'Ejercicio no encontrado' using errcode = 'P0002';
+  end if;
+  r := public._own_exercise_clean(v_me, p_exercise);
+  if exists (select 1 from public.exercises e
+             where e.owner_id = v_me and lower(e.name) = lower(r.name) and e.id <> p_id) then
+    raise exception 'Ya tienes un ejercicio con ese nombre' using errcode = '23505';
+  end if;
+  select exists (select 1 from public._exercise_usage(p_id)) into v_in_use;
+  if v_in_use and (r.name is distinct from o.name or r.category is distinct from o.category
+                   or r.equipment is distinct from o.equipment
+                   or r.instructions is distinct from o.instructions
+                   or r.instructions_es is distinct from o.instructions_es
+                   or r.primary_muscles is distinct from o.primary_muscles
+                   or r.secondary_muscles is distinct from o.secondary_muscles
+                   or r.movement_pattern is distinct from o.movement_pattern) then
+    raise exception 'El ejercicio está en uso: no se pueden cambiar nombre, categoría, equipo, instrucciones, músculos ni patrón. Crea uno nuevo.'
+      using errcode = 'DG006';
+  end if;
+  if r.visibility = 'personal' and o.visibility = 'pareja'
+     and exists (select 1 from public._exercise_usage(p_id) u where u.user_id <> v_me) then
+    raise exception 'Tu pareja ya usa este ejercicio: no puede pasar a personal' using errcode = 'DG003';
+  end if;
+  update public.exercises set
+    name = r.name, name_es = r.name_es, category = r.category, level = r.level, force_type = r.force_type,
+    mechanic = r.mechanic, equipment = r.equipment, primary_muscles = r.primary_muscles,
+    secondary_muscles = r.secondary_muscles, instructions = r.instructions, instructions_es = r.instructions_es,
+    images = r.images, movement_pattern = r.movement_pattern, visibility = r.visibility
+  where id = p_id;
+end;
+$$;
+revoke all on function public.update_own_exercise(text, jsonb) from public, anon;
+grant execute on function public.update_own_exercise(text, jsonb) to authenticated;
+
+-- ---------- Cambiar solo la visibilidad ----------
+create or replace function public.set_own_exercise_visibility(p_id text, p_visibility text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_current text;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if p_visibility is null or p_visibility not in ('personal', 'pareja') then
+    raise exception 'La visibilidad no es válida' using errcode = '22023';
+  end if;
+  select e.visibility into v_current from public.exercises e where e.id = p_id and e.owner_id = v_me for update;
+  if not found then
+    raise exception 'Ejercicio no encontrado' using errcode = 'P0002';
+  end if;
+  if p_visibility = 'personal' and v_current = 'pareja'
+     and exists (select 1 from public._exercise_usage(p_id) u where u.user_id <> v_me) then
+    raise exception 'Tu pareja ya usa este ejercicio: no puede pasar a personal' using errcode = 'DG003';
+  end if;
+  update public.exercises set visibility = p_visibility where id = p_id;
+end;
+$$;
+revoke all on function public.set_own_exercise_visibility(text, text) from public, anon;
+grant execute on function public.set_own_exercise_visibility(text, text) to authenticated;
+
+-- ---------- Borrar ----------
+-- Devuelve las rutas de imagen del ejercicio para que el cliente borre los objetos de Storage.
+create or replace function public.delete_own_exercise(p_id text)
+returns text[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_images text[];
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  select e.images into v_images from public.exercises e where e.id = p_id and e.owner_id = v_me for update;
+  if not found then
+    raise exception 'Ejercicio no encontrado' using errcode = 'P0002';
+  end if;
+  if exists (select 1 from public._exercise_usage(p_id) u where u.restrictive or u.user_id <> v_me) then
+    raise exception 'El ejercicio está en uso (rutinas, series o preferencias): no se puede borrar'
+      using errcode = 'DG002';
+  end if;
+  delete from public.exercises where id = p_id;
+  return v_images;
+end;
+$$;
+revoke all on function public.delete_own_exercise(text) from public, anon;
+grant execute on function public.delete_own_exercise(text) to authenticated;
+
+-- ---------- Seguridad: un ejercicio que la persona no puede ver se trata como inexistente ----------
+-- Misma lógica que 021, con una sola diferencia: el ejercicio debe ser visible para ESA persona
+-- (catálogo, propio o de su pareja con visibilidad 'pareja'). Así el trigger de routine_exercises, la
+-- aceptación de rutinas compartidas y exercise_block_reasons nunca aceptan el ejercicio personal de otro.
+create or replace function public._exercise_restrictions_for(p_user uuid, p_exercise_id text)
+returns table (code text, message text)
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_uid uuid := p_user;
+  v_ex public.exercises%rowtype;
+  v_preg text;
+  v_cond boolean;
+  v_age integer;
+  v_areas text[];
+  v_high boolean;
+  v_preg_block boolean;
+  v_post_block boolean;
+begin
+  if v_uid is null then
+    raise exception 'Sin persona' using errcode = '22023';
+  end if;
+  select * into v_ex from public.exercises e
+  where e.id = p_exercise_id
+    and (e.owner_id is null or e.owner_id = v_uid
+         or (e.visibility = 'pareja' and public._are_partners(v_uid, e.owner_id)));
+  if not found then
+    code := 'EJERCICIO_DESCONOCIDO';
+    message := 'Un ejercicio del plan no existe en el catálogo.';
+    return next;
+    return;
+  end if;
+
+  select h.pregnancy_status, h.has_medical_condition into v_preg, v_cond
+  from public.health_profiles h where h.user_id = v_uid;
+  v_preg := coalesce(v_preg, 'no');
+  v_cond := coalesce(v_cond, false);
+  select extract(year from age(current_date, p.birth_date))::integer into v_age
+  from public.profiles p where p.id = v_uid;
+
+  -- Lesiones activas que cargan este ejercicio.
+  select coalesce(array_agg(distinct i.body_area order by i.body_area), '{}'::text[]) into v_areas
+  from public.injury_records i
+  where i.user_id = v_uid and i.status = 'activa'
+    and (
+      -- Contraindicación manual de este ejercicio para la zona (catálogo public.exercise_contraindications).
+      exists (select 1 from public.exercise_contraindications c where c.exercise_id = v_ex.id and c.body_area = i.body_area)
+      or exists (
+      select 1 from public.safety_rules r
+      where r.rule = 'lesion' and r.area = i.body_area
+        and (
+          (r.kind = 'patron' and r.value = coalesce(v_ex.movement_pattern, ''))
+          or (r.kind = 'categoria' and r.value = v_ex.category)
+          or (r.kind = 'nombre_regex' and lower(v_ex.name) ~* r.value)
+          or (v_ex.category is distinct from 'cardio' and v_ex.category is distinct from 'stretching' and (
+                (r.kind = 'musculo' and (r.value = any (v_ex.primary_muscles) or r.value = any (v_ex.secondary_muscles)))
+                or (r.kind = 'musculo_cirugia' and i.kind = 'cirugia' and r.value = any (v_ex.primary_muscles))))
+        )
+      )
+    );
+  if coalesce(array_length(v_areas, 1), 0) > 0 then
+    code := 'CONTRA_LESION';
+    message := 'Lesión activa (' || array_to_string(v_areas, ', ') || '): este ejercicio carga esa zona.';
+    return next;
+  end if;
+
+  v_high := exists (
+    select 1 from public.safety_rules r
+    where r.rule = 'riesgo_alto' and r.kind = 'categoria' and r.value = v_ex.category
+  );
+
+  if v_preg = 'embarazada' then
+    v_preg_block := exists (
+      select 1 from public.safety_rules r
+      where r.rule = 'embarazo' and (
+        (r.kind = 'nombre_regex' and lower(v_ex.name) ~* r.value)
+        or (r.kind = 'patron' and r.value = coalesce(v_ex.movement_pattern, ''))
+        or (r.kind = 'musculo_primario' and r.value = any (v_ex.primary_muscles))
+        or (r.kind = 'instruccion_regex'
+            and (array_to_string(v_ex.instructions, E'\n') ~* r.value or array_to_string(v_ex.instructions_es, E'\n') ~* r.value))
+        -- Peso libre con empuje horizontal / aperturas de pecho: se hace tumbada o reclinada.
+        or (r.kind = 'equipo_pecho' and r.value = coalesce(v_ex.equipment, '')
+            and (case when v_ex.movement_pattern is not null
+                      then exists (select 1 from public.safety_rules h
+                                   where h.rule = 'embarazo' and h.kind = 'patron_pecho' and h.value = v_ex.movement_pattern)
+                      else v_ex.primary_muscles[1] = 'chest' end))
+      )
+    );
+    if v_preg_block or v_high then
+      code := 'CONTRA_EMBARAZO';
+      message := 'Durante el embarazo se evita este ejercicio (impacto, posición o presión abdominal).';
+      return next;
+    end if;
+  end if;
+
+  v_post_block := v_preg = 'posparto' and (
+    v_high or exists (
+      select 1 from public.safety_rules r
+      where r.rule = 'posparto' and (
+        (r.kind = 'nombre_regex' and lower(v_ex.name) ~* r.value)
+        or (r.kind = 'patron' and r.value = coalesce(v_ex.movement_pattern, ''))
+      )
+    )
+  );
+  if v_post_block or (v_high and (v_cond or coalesce(v_age, 0) >= 60)) then
+    code := 'CONTRA_CONDICION';
+    message := 'Por tu condición de salud, edad o posparto se evita este ejercicio (alto riesgo).';
+    return next;
+  end if;
+end;
+$$;
+revoke all on function public._exercise_restrictions_for(uuid, text) from public, anon, authenticated;
+
+-- share_routine_with_partner: igual que en 021 más el rechazo DG001.
+create or replace function public.share_routine_with_partner(p_routine_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_other uuid;
+  v_name text;
+  v_goal text;
+  v_days smallint;
+  v_place text;
+  v_payload jsonb;
+  v_id uuid;
+  v_personal text[];
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  select r.name, r.goal, r.days_per_week, r.place into v_name, v_goal, v_days, v_place
+  from public.routines r where r.id = p_routine_id and r.user_id = v_me;
+  if not found then
+    raise exception 'Rutina no encontrada' using errcode = 'P0002';
+  end if;
+  select case when requester_id = v_me then partner_id else requester_id end into v_other
+  from public.partner_links
+  where v_me in (requester_id, partner_id) and status = 'aceptada';
+  if v_other is null then
+    raise exception 'No tienes un vínculo de pareja aceptado' using errcode = 'P0002';
+  end if;
+  -- Un ejercicio propio 'personal' no puede viajar en una oferta: la pareja no lo vería.
+  select array_agg(distinct re.exercise_id order by re.exercise_id) into v_personal
+  from public.routine_days d
+  join public.routine_exercises re on re.day_id = d.id
+  join public.exercises e on e.id = re.exercise_id
+  where d.routine_id = p_routine_id and e.owner_id = v_me and e.visibility = 'personal';
+  if v_personal is not null then
+    raise exception 'La rutina tiene ejercicios propios personales: cámbialos a visibles para tu pareja'
+      using errcode = 'DG001', detail = to_json(v_personal)::text;
+  end if;
+  if (select count(*) from public.routine_share_offers o
+        where o.from_user = v_me and o.to_user = v_other and o.status = 'pendiente')
+     + (select count(*) from public.routines r where r.user_id = v_other and r.shared_from = v_me) >= 50 then
+    raise exception 'La otra persona ya tiene demasiadas rutinas compartidas' using errcode = '22023';
+  end if;
+
+  select jsonb_build_object(
+    'goal', v_goal, 'days_per_week', v_days, 'place', v_place,
+    'days', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'day_index', d.day_index, 'name', d.name, 'estimated_minutes', d.estimated_minutes,
+        'objective', d.objective,
+        'exercises', coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'exercise_id', e.exercise_id, 'position', e.position, 'sets', e.sets,
+            'reps_min', e.reps_min, 'reps_max', e.reps_max, 'rest_seconds', e.rest_seconds,
+            'notes', e.notes, 'rir_min', e.rir_min, 'rir_max', e.rir_max,
+            'tempo', e.tempo, 'rationale', e.rationale) order by e.position)
+          from public.routine_exercises e where e.day_id = d.id), '[]'::jsonb)
+      ) order by d.day_index)
+      from public.routine_days d where d.routine_id = p_routine_id), '[]'::jsonb))
+  into v_payload;
+
+  insert into public.routine_share_offers (from_user, to_user, routine_name, payload)
+  values (v_me, v_other, v_name, v_payload)
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+revoke all on function public.share_routine_with_partner(uuid) from public, anon;
+grant execute on function public.share_routine_with_partner(uuid) to authenticated;
+
+-- ---------- export_my_data: igual que 022 más 'own_exercises' ----------
+create or replace function public.export_my_data()
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  return jsonb_build_object(
+    'format', 'dinovance-gym',
+    'version', 1,
+    'exported_at', now(),
+    'profile', (select to_jsonb(p) - 'id' from public.profiles p where p.id = v_me),
+    'health_profile', (select to_jsonb(h) - 'user_id' from public.health_profiles h where h.user_id = v_me),
+    'injuries', coalesce((select jsonb_agg(to_jsonb(i) - 'user_id') from public.injury_records i where i.user_id = v_me), '[]'::jsonb),
+    'routines', coalesce((
+      select jsonb_agg(to_jsonb(r) - 'user_id' || jsonb_build_object('days', coalesce((
+        select jsonb_agg(to_jsonb(d) - 'routine_id' || jsonb_build_object('exercises', coalesce((
+          select jsonb_agg(to_jsonb(e) - 'day_id' order by e.position) from public.routine_exercises e where e.day_id = d.id
+        ), '[]'::jsonb)) order by d.day_index)
+        from public.routine_days d where d.routine_id = r.id
+      ), '[]'::jsonb)) order by r.created_at)
+      from public.routines r where r.user_id = v_me
+    ), '[]'::jsonb),
+    'workouts', coalesce((
+      select jsonb_agg(to_jsonb(w) - 'user_id' || jsonb_build_object(
+        'client_id', coalesce(w.client_id, w.id),
+        'sets', coalesce((
+          select jsonb_agg(to_jsonb(s) - 'workout_id' order by s.created_at, s.set_number) from public.set_logs s where s.workout_id = w.id
+        ), '[]'::jsonb),
+        'ratings', coalesce((
+          select jsonb_agg(jsonb_build_object('exercise_id', x.exercise_id, 'rating', x.rating)) from public.exercise_ratings x where x.workout_id = w.id
+        ), '[]'::jsonb)
+      ) order by w.started_at)
+      from public.workout_logs w where w.user_id = v_me
+    ), '[]'::jsonb),
+    'body_metrics', coalesce((select jsonb_agg(to_jsonb(b) - 'user_id' order by b.measured_on) from public.body_metrics b where b.user_id = v_me), '[]'::jsonb),
+    'body_measurements', coalesce((select jsonb_agg(to_jsonb(b) - 'user_id' order by b.measured_on) from public.body_measurements b where b.user_id = v_me), '[]'::jsonb),
+    'fitness_goals', coalesce((select jsonb_agg(to_jsonb(g) - 'user_id') from public.fitness_goals g where g.user_id = v_me), '[]'::jsonb),
+    'load_settings', coalesce((select jsonb_agg(to_jsonb(l) - 'user_id') from public.exercise_load_settings l where l.user_id = v_me), '[]'::jsonb),
+    'exercise_preferences', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id') from public.exercise_preferences x where x.user_id = v_me), '[]'::jsonb),
+    'load_recommendations', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id') from public.load_recommendations x where x.user_id = v_me), '[]'::jsonb),
+    'weekly_reports', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.week_start) from public.weekly_reports x where x.user_id = v_me), '[]'::jsonb),
+    'adaptation_decisions', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.created_at) from public.adaptation_decisions x where x.user_id = v_me), '[]'::jsonb),
+    'own_exercises', coalesce((select jsonb_agg(to_jsonb(x) - 'owner_id' order by x.created_at, x.id) from public.exercises x where x.owner_id = v_me), '[]'::jsonb)
+  );
+end;
+$$;
+revoke all on function public.export_my_data() from public, anon;
+grant execute on function public.export_my_data() to authenticated;
+
+-- ---------- Storage: bucket privado 'exercise-images' ----------
+-- Rutas: '<auth.uid()>/<nombre>.webp|jpg'. Lectura: la persona dueña y, si el ejercicio que referencia la
+-- imagen tiene visibilidad 'pareja', su pareja (la subconsulta a public.exercises pasa por su RLS, que ya
+-- limita a lo visible). Escritura y borrado: solo en la carpeta propia.
+do $$
+begin
+  if to_regclass('storage.buckets') is null or to_regclass('storage.objects') is null then
+    raise notice 'El esquema storage no existe: se omite el bucket exercise-images. Habilita Storage y vuelve a ejecutar esta migración.';
+    return;
+  end if;
+
+  begin
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values ('exercise-images', 'exercise-images', false, 1048576, array['image/webp', 'image/jpeg'])
+  on conflict (id) do update
+    set public = false, file_size_limit = 1048576, allowed_mime_types = array['image/webp', 'image/jpeg'];
+
+  drop policy if exists "ejercicio_img_lectura" on storage.objects;
+  create policy "ejercicio_img_lectura" on storage.objects
+    for select to authenticated
+    using (
+      bucket_id = 'exercise-images'
+      and (
+        split_part(name, '/', 1) = (select auth.uid())::text
+        or exists (
+          select 1 from public.exercises e
+          where e.owner_id::text = split_part(storage.objects.name, '/', 1)
+            and e.visibility = 'pareja'
+            and storage.objects.name = any (e.images)
+        )
+      )
+    );
+
+  drop policy if exists "ejercicio_img_insertar" on storage.objects;
+  create policy "ejercicio_img_insertar" on storage.objects
+    for insert to authenticated
+    with check (
+      bucket_id = 'exercise-images'
+      and split_part(name, '/', 1) = (select auth.uid())::text
+      and name ~ '^[0-9a-f-]{36}/[A-Za-z0-9_-]{8,64}\.(webp|jpg)$'
+    );
+
+  -- Sin política de UPDATE a propósito: el cliente sube con upsert:false y nunca renombra ni reemplaza.
+  drop policy if exists "ejercicio_img_actualizar" on storage.objects;
+
+  drop policy if exists "ejercicio_img_borrar" on storage.objects;
+  create policy "ejercicio_img_borrar" on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'exercise-images' and split_part(name, '/', 1) = (select auth.uid())::text);
+  exception when insufficient_privilege then
+    raise notice 'Sin privilegio sobre storage.* (%): crea el bucket exercise-images y sus políticas a mano.', sqlerrm;
+  end;
+end;
+$$;
+
+notify pgrst, 'reload schema';
+
+-- ========== 025_security_limits_account_deletion.sql (límites, borrado de cuenta, purga programada) ==========
+-- Seguridad y datos (auditoría): límites de tamaño, ventana de fechas, tope de importación, borrado de
+-- cuenta y purga programada del historial. Es seguro ejecutarla más de una vez.
+-- Reversa: migrations/down/025_security_limits_account_deletion.down.sql
+--
+--  1. CHECK de longitud en profiles.full_name (<= 120) y phone (<= 30). (set_logs.reps y weight_kg ya tienen
+--     un tope MÁS estricto desde la 006, set_logs_ranges_check: reps <= 200 y weight_kg <= 1000; no se
+--     agrega otro.) Se agregan como NOT VALID (no tocan filas existentes, así no se rompe
+--     producción si hubiera alguna fuera de rango) y luego se intenta VALIDATE: si hay filas fuera de rango,
+--     la migración NO falla, emite un NOTICE con el nombre de la restricción y queda NOT VALID (se aplica a
+--     toda fila nueva o modificada). Para limpiar y validar: corregir esas filas y
+--     `alter table <tabla> validate constraint <nombre>;`.
+--  2. handle_new_user trunca la metadata del registro (nombre 120, teléfono 30) en vez de fallar.
+--     Fecha de nacimiento: la edad (14 a 100 años, igual que el cliente) depende de la fecha actual, así que
+--     no puede ser un CHECK (no es inmutable). La valida el disparador profiles_birth_date_check al insertar
+--     o cambiar birth_date (22023, mensaje claro). No toca filas existentes ni otras actualizaciones del
+--     perfil. Si un registro trae una fecha fuera de rango, handle_new_user crea el perfil vacío (ya lo hacía
+--     ante cualquier dato mal formado).
+--  3. log_workout rechaza started_at de hace más de 180 días (la importación queda exenta mediante la
+--     bandera local 'dinovance.importing', que fija import_my_workouts dentro de su transacción).
+--     Si falta finished_at ya se usaba now() del servidor (se conserva).
+--  4. import_my_workouts rechaza cargas de más de 5 MB.
+--  5. delete_my_account(): derecho de supresión. Borra auth.users de quien llama (la cascada existente
+--     borra perfil, salud, rutinas, entrenamientos, mensajes, vínculo de pareja, ejercicios propios...).
+--     DECISIÓN sobre ejercicios propios que usa la pareja (la FK sin cascada los bloquearía): se TRASPASAN a
+--     la persona que los usa: owner_id = esa persona, visibilidad 'personal', SIN imágenes (las fotos están
+--     bajo el prefijo del uid que se borra), y se renombran con " (traspasado)" si chocan de nombre. Así a la
+--     pareja no se le rompe ninguna rutina ni historial, y no queda ningún dato del usuario borrado salvo el
+--     nombre/instrucciones del ejercicio, que ya compartió. Los ejercicios que nadie más usa se borran.
+--     El traspaso IGNORA a propósito el tope de 200 ejercicios propios de la persona que hereda: conservar
+--     los datos de la pareja (rutinas e historial que usan el ejercicio) prima sobre el tope.
+--     Las FOTOS de Storage no se pueden borrar de forma fiable desde SQL: las borra el cliente
+--     (AccountService.deleteAccount) ANTES de llamar a esta función.
+--  6. purge_audit_log: si la extensión pg_cron está disponible, se programa la purga mensual
+--     (día 1, 04:00 UTC); si no, NOTICE y hay que habilitar pg_cron o ejecutarla a mano
+--     (select public.purge_audit_log();). Nunca hace fallar la migración.
+
+-- ---------- 1. Restricciones (NOT VALID + intento de validar) ----------
+do $$
+declare
+  c record;
+begin
+  for c in
+    select * from (values
+      ('profiles', 'profiles_full_name_len_check', 'full_name is null or char_length(full_name) <= 120'),
+      ('profiles', 'profiles_phone_len_check',     'phone is null or char_length(phone) <= 30')
+    ) as x(tbl, name, expr)
+  loop
+    if not exists (
+      select 1 from pg_constraint where conname = c.name and conrelid = ('public.' || c.tbl)::regclass
+    ) then
+      execute format('alter table public.%I add constraint %I check (%s) not valid', c.tbl, c.name, c.expr);
+    end if;
+    if exists (
+      select 1 from pg_constraint
+      where conname = c.name and conrelid = ('public.' || c.tbl)::regclass and not convalidated
+    ) then
+      begin
+        execute format('alter table public.%I validate constraint %I', c.tbl, c.name);
+      exception when others then
+        raise notice 'La restricción public.%.% queda NOT VALID: hay filas existentes fuera de rango (%). Corrígelas y ejecuta ALTER TABLE ... VALIDATE CONSTRAINT.', c.tbl, c.name, sqlerrm;
+      end;
+    end if;
+  end loop;
+end;
+$$;
+
+-- ---------- 2. handle_new_user: acota la metadata del registro ----------
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  begin
+    insert into public.profiles (id, full_name, phone, birth_date, gender, weight_kg, height_cm, country)
+    values (
+      new.id,
+      nullif(left(btrim(new.raw_user_meta_data ->> 'full_name'), 120), ''),
+      nullif(left(btrim(new.raw_user_meta_data ->> 'phone'), 30), ''),
+      nullif(new.raw_user_meta_data ->> 'birth_date', '')::date,
+      nullif(new.raw_user_meta_data ->> 'gender', ''),
+      nullif(new.raw_user_meta_data ->> 'weight_kg', '')::numeric,
+      nullif(new.raw_user_meta_data ->> 'height_cm', '')::numeric,
+      nullif(left(btrim(new.raw_user_meta_data ->> 'country'), 60), '')
+    );
+  exception when others then
+    insert into public.profiles (id) values (new.id);
+  end;
+  return new;
+end;
+$$;
+
+-- Edad de 14 a 100 años en profiles.birth_date (validada al guardar, no con CHECK).
+create or replace function public.profiles_birth_date_check()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_age integer;
+begin
+  if new.birth_date is not null and (tg_op = 'INSERT' or new.birth_date is distinct from old.birth_date) then
+    v_age := extract(year from age(current_date, new.birth_date))::integer;
+    if new.birth_date > current_date or v_age < 14 or v_age > 100 then
+      raise exception 'La fecha de nacimiento no es válida: la edad debe estar entre 14 y 100 años'
+        using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.profiles_birth_date_check() from public, anon, authenticated;
+drop trigger if exists profiles_birth_date_check on public.profiles;
+create trigger profiles_birth_date_check
+  before insert or update of birth_date on public.profiles
+  for each row execute function public.profiles_birth_date_check();
+
+-- ---------- 3. log_workout: ventana de 180 días ----------
+create or replace function public.log_workout(p_workout jsonb)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_set jsonb;
+  v_rating jsonb;
+  v_client uuid := nullif(p_workout ->> 'client_id', '')::uuid;
+  v_started timestamptz := (p_workout ->> 'started_at')::timestamptz;
+  v_finished timestamptz := coalesce((p_workout ->> 'finished_at')::timestamptz, now());
+  v_unit text;
+  v_kind text;
+  v_value numeric;
+  v_kg numeric;
+  v_rir smallint;
+  v_rpe numeric;
+  v_set_kind text;
+  v_shortfall text;
+  v_discomfort smallint;
+begin
+  if auth.uid() is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if v_started is null or v_started > v_finished or v_finished - v_started > interval '12 hours' then
+    raise exception 'Fechas no válidas' using errcode = '22023';
+  end if;
+  if v_started > now() + interval '1 day' then
+    raise exception 'La fecha del entrenamiento está en el futuro' using errcode = '22023';
+  end if;
+  -- Entrenamientos de más de 180 días no se registran desde la app (suelen ser un reloj mal puesto o datos
+  -- corruptos). La importación de respaldos (import_my_workouts) activa la bandera local de transacción
+  -- 'dinovance.importing' y queda exenta; un cliente no puede fijarla.
+  if v_started < now() - interval '180 days'
+     and coalesce(current_setting('dinovance.importing', true), '') <> 'on' then
+    raise exception 'El entrenamiento es de hace más de 180 días: usa la importación de respaldos'
+      using errcode = '22023';
+  end if;
+  if jsonb_typeof(coalesce(p_workout -> 'sets', '[]'::jsonb)) <> 'array'
+     or jsonb_array_length(coalesce(p_workout -> 'sets', '[]'::jsonb)) > 300
+     or jsonb_array_length(coalesce(p_workout -> 'ratings', '[]'::jsonb)) > 50 then
+    raise exception 'Datos no válidos' using errcode = '22023';
+  end if;
+
+  -- discomfort_score (0-10): se valida antes de escribir nada.
+  v_discomfort := nullif(p_workout ->> 'discomfort_score', '')::smallint;
+  if v_discomfort is not null and v_discomfort not between 0 and 10 then
+    raise exception 'Molestia no válida (0-10)' using errcode = '22023';
+  end if;
+
+  -- Idempotencia: si este entrenamiento ya se guardó, se devuelve el mismo id sin duplicar nada.
+  if v_client is not null then
+    select id into v_id from public.workout_logs where user_id = auth.uid() and client_id = v_client;
+    if v_id is not null then
+      return v_id;
+    end if;
+  end if;
+
+  insert into public.workout_logs (
+    routine_day_id, started_at, finished_at, session_rpe, guide_rating, notes, paused_s,
+    ended_early, end_reasons, end_note, exercises_planned, exercises_done, skipped_exercises,
+    client_id, readiness, fatigue, discomfort_areas, discomfort_note, source, discomfort_score
+  )
+  values (
+    nullif(p_workout ->> 'routine_day_id', '')::uuid,
+    v_started,
+    v_finished,
+    nullif(p_workout ->> 'session_rpe', '')::smallint,
+    nullif(p_workout ->> 'guide_rating', '')::smallint,
+    nullif(left(p_workout ->> 'notes', 500), ''),
+    least(43200, greatest(0, coalesce(nullif(p_workout ->> 'paused_s', '')::int, 0))),
+    coalesce((p_workout ->> 'ended_early')::boolean, false),
+    coalesce(array(select jsonb_array_elements_text(p_workout -> 'end_reasons')), '{}'),
+    nullif(left(p_workout ->> 'end_note', 300), ''),
+    nullif(p_workout ->> 'exercises_planned', '')::smallint,
+    nullif(p_workout ->> 'exercises_done', '')::smallint,
+    coalesce(array(select jsonb_array_elements_text(p_workout -> 'skipped_exercises')), '{}'),
+    v_client,
+    nullif(p_workout ->> 'readiness', '')::smallint,
+    nullif(p_workout ->> 'fatigue', '')::smallint,
+    coalesce(array(select jsonb_array_elements_text(p_workout -> 'discomfort_areas')), '{}'),
+    nullif(left(p_workout ->> 'discomfort_note', 300), ''),
+    case when p_workout ->> 'source' = 'importado' then 'importado' else 'app' end,
+    v_discomfort
+  )
+  -- Colisión: otro envío del MISMO entrenamiento ganó la carrera después de la comprobación previa.
+  -- No se inserta nada y se devuelve el id del que ya está guardado (sin error 23505).
+  on conflict (user_id, client_id) where client_id is not null do nothing
+  returning id into v_id;
+
+  if v_id is null then
+    select id into v_id from public.workout_logs where user_id = auth.uid() and client_id = v_client;
+    if v_id is null then
+      raise exception 'No se pudo registrar el entrenamiento' using errcode = '40001';
+    end if;
+    return v_id;
+  end if;
+
+  for v_set in select value from jsonb_array_elements(coalesce(p_workout -> 'sets', '[]'::jsonb)) loop
+    v_unit := coalesce(nullif(v_set ->> 'load_unit', ''), 'kg');
+    v_kind := coalesce(nullif(v_set ->> 'load_kind', ''), 'total');
+    -- Compatibilidad: las versiones anteriores de la app solo envían weight_kg.
+    v_value := coalesce(nullif(v_set ->> 'load_value', '')::numeric, nullif(v_set ->> 'weight_kg', '')::numeric);
+    if v_unit not in ('kg', 'lb', 'nivel', 'placas', 'otro') then
+      raise exception 'Unidad de carga no válida: %', v_unit using errcode = '22023';
+    end if;
+    if v_kind not in ('total', 'por_lado', 'corporal', 'lastre', 'asistido') then
+      raise exception 'Tipo de carga no válido: %', v_kind using errcode = '22023';
+    end if;
+    v_set_kind := coalesce(nullif(v_set ->> 'set_kind', ''), 'efectiva');
+    v_shortfall := nullif(v_set ->> 'shortfall_reason', '');
+    if v_set_kind not in ('aproximacion', 'efectiva', 'top', 'backoff', 'drop') then
+      raise exception 'Tipo de serie no válido: %', v_set_kind using errcode = '22023';
+    end if;
+    if v_shortfall is not null and v_shortfall not in ('fuerza', 'fatiga', 'tecnica', 'dolor', 'descanso', 'tiempo') then
+      raise exception 'Motivo de serie incompleta no válido: %', v_shortfall using errcode = '22023';
+    end if;
+    -- Solo kg y lb tienen equivalencia en kilos. Un nivel o una placa NO se convierte.
+    v_kg := case v_unit when 'kg' then v_value when 'lb' then round(v_value * 0.45359237, 2) else null end;
+    v_rir := nullif(v_set ->> 'rir', '')::smallint;
+    -- Escala RPE basada en RIR (Zourdos et al., 2016): RPE = 10 - RIR. Si la persona dio RPE, se respeta.
+    v_rpe := coalesce(nullif(v_set ->> 'rpe', '')::numeric, case when v_rir is null then null else greatest(1, 10 - v_rir) end);
+
+    insert into public.set_logs
+      (workout_id, exercise_id, set_number, reps, weight_kg, rir, rpe, duration_s, rest_s,
+       load_value, load_unit, unit_label, load_kind, bodyweight_kg, note, set_kind, shortfall_reason)
+    values (
+      v_id,
+      v_set ->> 'exercise_id',
+      (v_set ->> 'set_number')::smallint,
+      nullif(v_set ->> 'reps', '')::smallint,
+      v_kg,
+      v_rir,
+      v_rpe,
+      least(3600, greatest(0, nullif(v_set ->> 'duration_s', '')::int))::smallint,
+      least(3600, greatest(0, nullif(v_set ->> 'rest_s', '')::int))::smallint,
+      v_value,
+      v_unit,
+      nullif(left(v_set ->> 'unit_label', 20), ''),
+      v_kind,
+      nullif(v_set ->> 'bodyweight_kg', '')::numeric,
+      nullif(left(v_set ->> 'note', 200), ''),
+      v_set_kind,
+      v_shortfall
+    );
+  end loop;
+
+  for v_rating in select value from jsonb_array_elements(coalesce(p_workout -> 'ratings', '[]'::jsonb)) loop
+    insert into public.exercise_ratings (workout_id, exercise_id, rating)
+    values (v_id, v_rating ->> 'exercise_id', (v_rating ->> 'rating')::smallint)
+    on conflict (workout_id, exercise_id) do update set rating = excluded.rating;
+  end loop;
+
+  -- Tonelaje: solo series con equivalencia real en kilos (kg o lb). Las de nivel/placa no suman.
+  update public.workout_logs w set
+    tonnage_kg = coalesce((select sum(s.reps * s.weight_kg) from public.set_logs s where s.workout_id = v_id), 0),
+    effective_sets = (select count(*) from public.set_logs s where s.workout_id = v_id and s.rir <= 3
+                      and s.set_kind in ('efectiva', 'top', 'backoff')),
+    inol = least(20, greatest(0, nullif(p_workout ->> 'inol', '')::numeric))
+  where w.id = v_id;
+
+  return v_id;
+end;
+$$;
+revoke all on function public.log_workout(jsonb) from public, anon;
+grant execute on function public.log_workout(jsonb) to authenticated;
+
+-- ---------- 4. import_my_workouts: tope de tamaño ----------
+create or replace function public.import_my_workouts(p_workouts jsonb)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_w jsonb;
+  v_client uuid;
+  v_day uuid;
+  v_imported int := 0;
+  v_skipped int := 0;
+  v_rejected jsonb := '[]'::jsonb;
+  v_n int := 0;
+begin
+  if auth.uid() is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if jsonb_typeof(p_workouts) <> 'array' or jsonb_array_length(p_workouts) > 2000 then
+    raise exception 'Se esperaba una lista de hasta 2000 entrenamientos' using errcode = '22023';
+  end if;
+  if octet_length(p_workouts::text) > 5 * 1024 * 1024 then
+    raise exception 'El archivo de importación supera el máximo de 5 MB' using errcode = '22023';
+  end if;
+
+  -- Bandera local de la transacción: log_workout no aplica aquí la ventana de 180 días.
+  perform set_config('dinovance.importing', 'on', true);
+
+  for v_w in select value from jsonb_array_elements(p_workouts) loop
+    v_n := v_n + 1;
+    begin
+      -- Sin client_id se deriva uno estable de la fecha de inicio: importar dos veces no duplica.
+      v_client := coalesce(
+        nullif(v_w ->> 'client_id', '')::uuid,
+        md5('dinovance-import:' || (v_w ->> 'started_at'))::uuid
+      );
+      if exists (select 1 from public.workout_logs where user_id = auth.uid() and (client_id = v_client or id = v_client)) then
+        v_skipped := v_skipped + 1;
+        continue;
+      end if;
+      -- El día de rutina solo se conserva si es de una rutina propia que aún existe.
+      v_day := nullif(v_w ->> 'routine_day_id', '')::uuid;
+      if v_day is not null and not exists (
+        select 1 from public.routine_days d join public.routines r on r.id = d.routine_id
+        where d.id = v_day and r.user_id = auth.uid()
+      ) then
+        v_day := null;
+      end if;
+      perform public.log_workout(
+        v_w || jsonb_build_object('client_id', v_client, 'routine_day_id', v_day, 'source', 'importado')
+      );
+      v_imported := v_imported + 1;
+    exception when others then
+      v_rejected := v_rejected || jsonb_build_object('index', v_n, 'started_at', v_w ->> 'started_at', 'error', sqlerrm);
+    end;
+  end loop;
+
+  perform set_config('dinovance.importing', 'off', true);
+  return jsonb_build_object('imported', v_imported, 'skipped_existing', v_skipped, 'rejected', v_rejected);
+end;
+$$;
+revoke all on function public.import_my_workouts(jsonb) from public, anon;
+grant execute on function public.import_my_workouts(jsonb) to authenticated;
+
+-- ---------- 5. Borrado de cuenta ----------
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  r record;
+  v_name text;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+
+  -- Ejercicios propios que usa otra persona (la pareja): se traspasan a quien los usa.
+  for r in
+    select e.id, e.name, h.user_id as heir
+    from public.exercises e
+    cross join lateral (
+      select u.user_id from public._exercise_usage(e.id) u
+      where u.user_id <> v_me
+      order by u.user_id::text
+      limit 1
+    ) h
+    where e.owner_id = v_me
+  loop
+    v_name := r.name;
+    if exists (select 1 from public.exercises x where x.owner_id = r.heir and lower(x.name) = lower(v_name)) then
+      v_name := left(r.name, 40) || ' (traspasado)';
+    end if;
+    if exists (select 1 from public.exercises x where x.owner_id = r.heir and lower(x.name) = lower(v_name)) then
+      v_name := left(r.name, 40) || ' (traspasado ' || substr(md5(r.id), 1, 4) || ')';
+    end if;
+    update public.exercises
+    set owner_id = r.heir, visibility = 'personal', images = '{}', name = v_name
+    where id = r.id;
+  end loop;
+
+  -- Orden explícito: las claves foráneas hacia exercises no tienen cascada, y en la cascada de auth.users la
+  -- fila del ejercicio podría borrarse antes que las rutinas o series que lo usan. Se quita primero lo que
+  -- referencia a mis ejercicios (rutinas, entrenamientos con sus series, calificaciones, preferencias)...
+  delete from public.workout_logs where user_id = v_me;
+  delete from public.exercise_ratings where user_id = v_me;
+  delete from public.routines where user_id = v_me;
+  delete from public.exercise_preferences where user_id = v_me;
+  -- ...luego mis ejercicios propios que quedan (los que usa otra persona ya se traspasaron)...
+  delete from public.exercises where owner_id = v_me;
+  -- ...y la cascada de claves foráneas borra el resto (perfil, salud, mensajes, vínculo de pareja...).
+  delete from auth.users where id = v_me;
+end;
+$$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------- 6. Purga mensual del historial (pg_cron, si existe) ----------
+do $$
+begin
+  if not exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    raise notice 'pg_cron no está disponible: la purga del historial NO está programada. Habilítala (Dashboard > Database > Extensions) y vuelve a ejecutar esta migración, o ejecuta a mano: select public.purge_audit_log();';
+    return;
+  end if;
+  begin
+    create extension if not exists pg_cron;
+    perform cron.unschedule(jobid) from cron.job where jobname = 'dinovance-purge-audit-log';
+    perform cron.schedule('dinovance-purge-audit-log', '0 4 1 * *', 'select public.purge_audit_log()');
+  exception when others then
+    raise notice 'No se pudo programar la purga con pg_cron (%): habilítalo y vuelve a ejecutar esta migración, o ejecuta a mano: select public.purge_audit_log();', sqlerrm;
+  end;
+end;
+$$;
+
+notify pgrst, 'reload schema';

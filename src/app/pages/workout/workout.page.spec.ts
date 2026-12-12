@@ -355,6 +355,7 @@ describe('WorkoutPage: caracterización', () => {
       mainButton(el)!.click();
       await settle(fixture);
       expect(saveSession).toHaveBeenCalledTimes(1);
+      expect(saveSession.mock.calls[0][0].day_name).toBe(page.day()?.name);
       expect(page.phase()).toBe('done');
       expect(mainLabel(el)).toBe('Volver a Hoy');
       mainButton(el)!.click();
@@ -428,6 +429,7 @@ describe('WorkoutPage: caracterización', () => {
       expect(p.client_id).toMatch(/^[0-9a-f-]{36}$/);
       expect(p).toEqual({
         routine_day_id: 'day-1',
+        day_name: 'Día 1',
         started_at: T0.toISOString(),
         finished_at: p.finished_at,
         session_rpe: 7,
@@ -697,6 +699,41 @@ describe('WorkoutPage: caracterización', () => {
       await page.openSwap();
       expect(page.alternatives()).toEqual([]);
       expect(page.alternativesLoading()).toBe(false);
+    });
+
+    it('A4: si la búsqueda falla muestra el error con Reintentar (no el vacío falso) y reintenta', async () => {
+      const { page } = await setup();
+      alternatives.mockRejectedValueOnce(new Error('x'));
+      await page.openSwap();
+      expect(page.alternativesError()).toBe(true);
+      await page.openSwap();
+      expect(page.alternativesError()).toBe(false);
+      expect(page.alternatives()).toEqual([alt]);
+    });
+
+    it('A6: la salida ofrece Seguir entrenando primero y avisa que el avance queda guardado', async () => {
+      const { page } = await setup();
+      const alerts = TestBed.inject(AlertController);
+      const create = vi.spyOn(alerts, 'create');
+      alertRole = 'cancel';
+      await page.exit();
+      const cfg = create.mock.calls[0][0] as { message?: string; buttons: { text: string }[] };
+      expect(cfg.buttons.map((b) => b.text)).toEqual([
+        'Seguir entrenando',
+        'Salir y seguir después',
+        'Terminar el día ahora',
+      ]);
+      expect(cfg.message).toBe('Tu avance queda guardado en este teléfono.');
+    });
+
+    it('A8: ignora un segundo guardado de ajustes mientras el primero sigue en curso', async () => {
+      const { page } = await setup();
+      const save = vi.fn(() => new Promise<void>(() => undefined));
+      (page as unknown as { progression: { saveSettings: unknown } }).progression.saveSettings = save;
+      void page.saveLoadSettings({} as never);
+      void page.saveLoadSettings({} as never);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(page.savingSettings()).toBe(true);
     });
 
     it('cambiar tras terminar la serie (fase rir) no interrumpe: sigue en rir y avisa para la próxima vez', async () => {
@@ -1414,6 +1451,18 @@ describe('WorkoutPage: caracterización', () => {
         expect(alertEl(ctx.el)).toBeNull();
       });
 
+      it('A7: "Ir a la que falta" solo aparece si faltan respuestas y enfoca la primera pendiente', async () => {
+        const ctx = await toFinish();
+        const go = () => ctx.el.querySelector<HTMLElement>('[data-testid="go-missing"]');
+        expect(go()).toBeTruthy();
+        go()!.click();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(pendingKeys(ctx.el)).toContain('rating:ex-bench');
+        expect(focusedKey()).toBe('rating:ex-bench');
+        answerAll();
+        expect(go()).toBeNull();
+      });
+
       it('R5: tampoco guarda por la vía programática (save) con respuestas pendientes', async () => {
         const ctx = await toFinish();
         await ctx.page.save();
@@ -1429,7 +1478,7 @@ describe('WorkoutPage: caracterización', () => {
       ])('R6: al borrar "%s" la pregunta vuelve a quedar pendiente', async (key, label) => {
         const ctx = await toFinish();
         answerAll();
-        const group = ctx.el.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${label}"]`)!;
+        const group = ctx.el.querySelector<HTMLElement>(`[role="radiogroup"][aria-label^="${label}"]`)!;
         expect(group).toBeTruthy();
         const active = [...group.querySelectorAll<HTMLElement>('.dot')].find((d) => d.classList.contains('on'))!;
         active.click(); // volver a tocar el valor activo lo borra

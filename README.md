@@ -64,6 +64,17 @@ privado y está separado del catálogo que consumen la aplicación y el generado
 la reversa de los candidatos de esa revisión. Los GIF y las imágenes tienen licencia separada.
 [Condiciones de los recursos visuales](https://github.com/hasaneyldrm/exercises-dataset/blob/main/NOTICE.md)
 
+## Ejercicios propios
+
+Si un ejercicio no está en el catálogo, se puede crear desde «Crear mi rutina» o desde el editor
+de rutina con «¿No está? Crear ejercicio». Quien lo crea elige si es solo suyo o compartido con su
+pareja. Admite hasta 3 fotos de cámara o galería: el teléfono las reduce y las recodifica antes de
+subirlas, lo que elimina la ubicación y los datos de la cámara, y se guardan en el bucket privado
+`exercise-images` de Supabase Storage. El generador automático no usa ejercicios propios; se marcan
+«Sin revisar» porque su revisión de seguridad depende del músculo y del movimiento elegidos.
+Migración [024_own_exercises.sql](supabase/migrations/024_own_exercises.sql); requiere Storage
+habilitado en el proyecto.
+
 ## Funcionamiento sin conexión
 
 La rutina activa está disponible sin red. Los entrenamientos terminados sin conexión quedan en una
@@ -74,6 +85,7 @@ cola y se sincronizan al recuperarla. La aplicación avisa cuando hay una versi�
 - Pruebas automatizadas unitarias y de extremo a extremo.
 - Análisis estático y de seguridad.
 - Integración y despliegue continuos, con revisión previa a cada publicación.
+- Seguridad, sesión, permisos y datos personales: [docs/SEGURIDAD-Y-DATOS.md](docs/SEGURIDAD-Y-DATOS.md).
 
 ---
 

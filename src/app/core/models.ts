@@ -394,6 +394,10 @@ export interface Exercise {
   required_gear?: string[] | null;
   /** Músculos detallados (porciones) con su rol. */
   muscles?: ExerciseMuscle[];
+  /** Dueño de un ejercicio propio. Null o ausente = catálogo global. */
+  owner_id?: string | null;
+  /** Solo en ejercicios propios: quién los ve ('pareja' = también la pareja vinculada). */
+  visibility?: 'personal' | 'pareja' | null;
 }
 
 export interface ExerciseMuscle {

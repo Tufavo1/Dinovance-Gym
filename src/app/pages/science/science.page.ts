@@ -68,7 +68,11 @@ import { StateMessageComponent } from '../../shared/state-message.component';
                 placeholder="ej: resistance training volume hypertrophy"
                 name="q"
                 [(ngModel)]="q"
+                aria-describedby="sci-q-help"
               />
+              <p class="hint" id="sci-q-help">
+                La búsqueda se envía a PubMed. No escribas datos personales ni de salud.
+              </p>
             </div>
             <app-choice-cards
               legend="Filtros"

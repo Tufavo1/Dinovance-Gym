@@ -7,21 +7,24 @@
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 8px 12px 12px;
+  padding: 6px 12px;
 }
 .day-card {
   flex: 0 0 auto;
-  min-width: 90px;
+  min-width: 84px;
   min-height: var(--pz-target);
-  padding: 8px 10px;
+  padding: 4px 12px;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--pz-radius-control);
   border: var(--pz-border-control) solid var(--pz-line-strong);
   background: var(--pz-fill, var(--pz-surface));
   color: var(--pz-text);
   text-align: left;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  gap: 4px;
+  white-space: nowrap;
   &.on {
     box-shadow: var(--pz-shadow-btn);
   }
@@ -29,20 +32,13 @@
 .d-num {
   font-weight: 700;
 }
-.d-meta {
-  font-size: var(--pz-text-xs);
-  color: var(--pz-text-2);
-}
 .d-alert {
   color: var(--pz-text);
   font-style: normal;
   margin-left: 4px;
 }
-.mode-bar {
-  --min-height: 0;
-  padding: 0 12px 8px;
-}
 .mode-switch {
+  margin-bottom: var(--pz-space-3);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--pz-space-2);
@@ -333,6 +329,7 @@ ion-reorder {
 }
 .opt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 72px;
@@ -363,6 +360,32 @@ ion-reorder {
     min-height: var(--pz-target);
     margin: 0;
   }
+  .own-tags {
+    margin-top: 2px;
+  }
+  .tag {
+    display: inline-block;
+    margin-right: 4px;
+    padding: 0 8px;
+    border: var(--pz-border-control) solid var(--pz-line-strong);
+    border-radius: var(--pz-radius-pill);
+    background: var(--pz-surface);
+    color: var(--pz-text);
+  }
+  .own-manage {
+    flex: 1 0 100%;
+  }
+}
+.create-own {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: var(--pz-space-3) 0 var(--pz-space-5);
+  color: var(--pz-text-2);
+  ion-button {
+    min-height: var(--pz-target);
+  }
 }
 .field {
   display: grid;
@@ -390,6 +413,15 @@ ion-reorder {
     span {
       grid-column: 1 / -1;
     }
+  }
+}
+.move-actions {
+  display: flex;
+  gap: var(--pz-space-2);
+  margin-bottom: var(--pz-space-2);
+  ion-button {
+    flex: 1;
+    min-height: var(--pz-target);
   }
 }
 .edit-actions {

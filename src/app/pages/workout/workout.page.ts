@@ -5,6 +5,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
   ElementRef,
   type OnDestroy,
@@ -55,6 +56,7 @@ import { DraftService } from '../../core/drafts.service';
 import type { Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { ExerciseFactsComponent } from '../../shared/exercise-facts.component';
 import { exerciseName } from '../../core/routine/exercise-names';
 import {
@@ -107,6 +109,8 @@ import { EngineNotesComponent } from './parts/engine-notes.component';
 import { ShortfallAskComponent } from './parts/shortfall-ask.component';
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { LoadInputComponent } from '../../shared/load-input.component';
+import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.component';
 import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
 import { beep, buzz } from '../../shared/sound';
@@ -202,6 +206,7 @@ const GUIDE_OPTIONS = [
     HelpButtonComponent,
     LoadInputComponent,
     LoadSettingsModalComponent,
+    StateMessageComponent,
     ActionBarComponent,
     DiscomfortIntensityComponent,
     EngineNotesComponent,
@@ -499,6 +504,16 @@ const GUIDE_OPTIONS = [
             <p class="counter" data-testid="answer-counter">
               <strong>{{ answeredCount() }} de {{ questions().length }}</strong> respondidas
             </p>
+            @if (missing().length > 0) {
+              <ion-button
+                expand="block"
+                fill="outline"
+                class="go-missing"
+                data-testid="go-missing"
+                (click)="goToMissing()"
+                >Ir a la que falta</ion-button
+              >
+            }
 
             @for (id of ratedIds(); track id) {
               <app-question-card
@@ -798,6 +813,14 @@ const GUIDE_OPTIONS = [
           </div>
           @if (alternativesLoading()) {
             <div class="center"><ion-spinner></ion-spinner></div>
+          } @else if (alternativesError()) {
+            <app-state-message
+              kind="error"
+              title="No se pudieron buscar alternativas"
+              text="Revisa tu internet e inténtalo de nuevo."
+              actionLabel="Reintentar"
+              (action)="openSwap()"
+            ></app-state-message>
           } @else if (alternatives().length === 0) {
             <p>No hay otro ejercicio parecido para tu equipo.</p>
             <app-explain label="¿Por qué?"
@@ -830,6 +853,7 @@ const GUIDE_OPTIONS = [
       [open]="settingsOpen()"
       [exerciseName]="current()?.name ?? ''"
       [settings]="current()?.advice?.settings ?? noAdvice.settings"
+      [saving]="savingSettings()"
       (saved)="saveLoadSettings($event)"
       (closed)="settingsOpen.set(false)"
     ></app-load-settings-modal>
@@ -1053,6 +1077,10 @@ const GUIDE_OPTIONS = [
       border: var(--pz-border-control) solid var(--pz-ink);
       border-radius: var(--pz-radius-control);
       background: var(--pz-paper);
+    }
+    .go-missing {
+      min-height: var(--pz-target);
+      margin: var(--pz-space-2) 0 0;
     }
     .counter {
       margin: 0;
@@ -1301,6 +1329,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly dayId = input.required<string>();
 
   private readonly catalog = inject(ExerciseService);
+  private readonly ownUi = inject(OwnExerciseUi);
   private readonly routines = inject(RoutineService);
   private readonly workouts = inject(WorkoutService);
   private readonly profiles = inject(ProfileService);
@@ -1352,6 +1381,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly swapReason = signal<SwapReason>('no_me_gusta');
   readonly alternatives = signal<Alternative[]>([]);
   readonly alternativesLoading = signal(false);
+  /** La búsqueda falló: se distingue de "no hay alternativas" para no dar un vacío falso. */
+  readonly alternativesError = signal(false);
   readonly swapping = signal(false);
   readonly swapReasons: { value: SwapReason; label: string }[] = [
     { value: 'no_me_gusta', label: 'No me gusta' },
@@ -1434,6 +1465,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor() {
+    // Fotos de un ejercicio propio (Storage): se descargan al llegar a él.
+    effect(() => {
+      const ex = this.current()?.ex;
+      if (ex) untracked(() => this.ownUi.preloadImages([ex]));
+    });
     effect(() => {
       if (this.swapOpen()) this.sec.set(sectionOf(this.host.nativeElement));
     });
@@ -1503,7 +1539,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       ex,
       timed,
       advice,
-      name: ex ? exerciseName(ex) : 'Ejercicio',
+      name: ex ? exerciseName(ex) : 'Ejercicio no disponible',
       cues: ex ? techniqueCues(ex) : [],
       setup: ex ? setupCues(ex) : [],
       objective: this.objectiveFor(ex, item, timed),
@@ -1652,7 +1688,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       inol: m.inol,
       times: exerciseTimes(this.sets()).map((t) => {
         const ex = this.catalog.byId().get(t.exercise_id);
-        return { ...t, name: ex ? exerciseName(ex) : 'Ejercicio' };
+        return { ...t, name: ex ? exerciseName(ex) : 'Ejercicio no disponible' };
       }),
     };
   });
@@ -2156,7 +2192,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   exerciseLabel(id: string): string {
     const ex = this.catalog.byId().get(id);
-    return ex ? exerciseName(ex) : 'Ejercicio';
+    return ex ? exerciseName(ex) : 'Ejercicio no disponible';
   }
 
   /** Número (1…) de la pregunta en el cierre. */
@@ -2173,9 +2209,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
   }
 
   /** Guarda la configuración de carga de este ejercicio para la persona con sesión. */
+  readonly savingSettings = signal(false);
+
   async saveLoadSettings(settings: LoadSettings) {
     const c = this.current();
-    if (!c) return;
+    if (!c || this.savingSettings()) return;
+    this.savingSettings.set(true);
     try {
       await this.progression.saveSettings(c.item.exercise_id, settings);
       this.loadSettings.update((m) => new Map(m).set(c.item.exercise_id, settings));
@@ -2185,7 +2224,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
       this.weight.set(this.current()?.advice.suggested ?? null);
       await this.toast('Configuración guardada. Tu historial no cambió.');
     } catch {
-      await this.toast('No se pudo guardar la configuración. Revisa tu internet.');
+      await this.toast('No se pudo guardar la configuración. Revisa tu internet.', 'warning');
+    } finally {
+      this.savingSettings.set(false);
     }
   }
 
@@ -2271,10 +2312,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.swapReason.set((this.ratingFor(c.item.exercise_id) ?? 10) <= 4 ? 'no_me_gusta' : this.swapReason());
     this.swapOpen.set(true);
     this.alternativesLoading.set(true);
+    this.alternativesError.set(false);
     try {
       this.alternatives.set(await this.routines.alternatives(this.routine, c.item.exercise_id));
     } catch {
       this.alternatives.set([]);
+      this.alternativesError.set(true);
     } finally {
       this.alternativesLoading.set(false);
     }
@@ -2312,7 +2355,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
         await this.toast(`Cambiado por ${name} en tu rutina.`);
       }
     } catch {
-      await this.toast('No se pudo cambiar el ejercicio. Revisa tu internet.');
+      await this.toast('No se pudo cambiar el ejercicio. Revisa tu internet.', 'warning');
     } finally {
       this.swapping.set(false);
     }
@@ -2336,9 +2379,17 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return e;
   }
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 2500, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
+  }
+
+  /** Marca lo pendiente y lleva el foco a la primera pregunta sin responder. */
+  goToMissing() {
+    const first = this.missing()[0];
+    if (!first) return;
+    this.tried.set(true);
+    const key = first.key;
+    setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-question="${key}"]`)?.focus(), 0);
   }
 
   async save() {
@@ -2346,9 +2397,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const missing = this.missing();
     if (missing.length > 0) {
       // Sin respuestas completas no se guarda: se marca lo pendiente y el foco va a la primera.
-      this.tried.set(true);
-      const key = missing[0].key;
-      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-question="${key}"]`)?.focus(), 0);
+      this.goToMissing();
       return;
     }
     this.saving.set(true);
@@ -2357,6 +2406,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       const metrics = sessionMetrics(this.sets());
       const result = await this.workouts.saveSession({
         routine_day_id: this.dayId(),
+        day_name: this.day()?.name ?? null,
         started_at: this.startedAt,
         finished_at: this.finishedAt() ?? new Date().toISOString(),
         session_rpe: this.sessionRpe(),
@@ -2418,10 +2468,12 @@ export class WorkoutPage implements OnInit, OnDestroy {
     }
     const alert = await this.alerts.create({
       header: '¿Qué quieres hacer?',
+      // El borrador de la sesión se guarda en el teléfono en cada cambio de fase (ver el effect de drafts).
+      message: 'Tu avance queda guardado en este teléfono.',
       buttons: [
-        { text: 'Terminar el día ahora', role: 'end' },
-        { text: 'Salir y seguir después', role: 'leave' },
         { text: 'Seguir entrenando', role: 'cancel' },
+        { text: 'Salir y seguir después', role: 'leave' },
+        { text: 'Terminar el día ahora', role: 'end' },
       ],
     });
     await alert.present();

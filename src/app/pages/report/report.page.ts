@@ -25,6 +25,7 @@ import { ProgressionService, type StoredRecommendation } from '../../core/progre
 import { formatLoad } from '../../core/progression/load-units';
 import { ReportService } from '../../core/report.service';
 import { exerciseName } from '../../core/routine/exercise-names';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { formatDay, formatNumber } from '../../shared/format';
 import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
@@ -646,12 +647,7 @@ export class ReportPage implements ViewDidEnter {
       });
     } catch {
       this.notice.set({ kind: 'error', text: 'No se pudo guardar tu decisión. Inténtalo de nuevo.' });
-      const t = await this.toasts.create({
-        message: 'No se pudo guardar tu decisión.',
-        duration: 2500,
-        position: 'top',
-      });
-      await t.present();
+      await presentFeedbackToast(this.toasts, 'No se pudo guardar tu decisión.', 'warning');
     } finally {
       this.busy.set(false);
     }

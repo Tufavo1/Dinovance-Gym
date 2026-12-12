@@ -11,8 +11,11 @@ import {
   IonContent,
   IonHeader,
   IonIcon,
+  IonRefresher,
+  IonRefresherContent,
   IonTitle,
   IonToolbar,
+  type RefresherCustomEvent,
   type ViewWillEnter,
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
@@ -60,6 +63,8 @@ const WEEK_DAYS = [
     IonButton,
     IonButtons,
     IonIcon,
+    IonRefresher,
+    IonRefresherContent,
     TabBarComponent,
     HeaderActionsComponent,
     SkeletonComponent,
@@ -81,10 +86,20 @@ export class HomePage implements ViewWillEnter {
   private readonly routine = signal<StoredRoutine | null>(null);
   private readonly progress = signal<WorkoutProgress | null>(null);
   /** Entrenamientos guardados en el teléfono que aún no llegaron a la cuenta (sin conexión). */
-  readonly pendingCount = signal(0);
+  readonly pendingCount = computed(() => this.workouts.pendingCount());
+  /** La cola quedó parada porque la sesión expiró: hay que volver a entrar para enviarla. */
+  readonly sessionExpired = computed(() => this.workouts.lastQueuedReason() === 'session_expired');
   /** Entrenamientos que la cuenta no aceptó: siguen en el teléfono hasta que la persona los descarte. */
   readonly rejectedCount = signal(0);
   readonly discarding = signal(false);
+  /** Entradas de la cola guardadas por otra versión de la app (más nueva): se conservan sin enviar. */
+  readonly unsupportedCount = signal(0);
+  readonly unsupportedText = computed(() => {
+    const n = this.unsupportedCount();
+    return n === 0
+      ? null
+      : `Hay ${count(n, 'entrenamiento guardado', 'entrenamientos guardados')} con otra versión de la app. Actualiza la app para enviarlos.`;
+  });
 
   constructor() {
     addIcons({ cloudUploadOutline, alertCircleOutline, checkmark, play });
@@ -93,15 +108,10 @@ export class HomePage implements ViewWillEnter {
   readonly pendingText = computed(() => {
     const n = this.pendingCount();
     if (n === 0) return null;
-    return n === 1
-      ? {
-          title: '1 entrenamiento sin enviar.',
-          body: 'Está a salvo en este teléfono y se enviará solo cuando haya conexión.',
-        }
-      : {
-          title: `${n} entrenamientos sin enviar.`,
-          body: 'Están a salvo en este teléfono y se enviarán solos cuando haya conexión.',
-        };
+    const title = `${count(n, 'entrenamiento guardado', 'entrenamientos guardados')} en el teléfono.`;
+    return this.sessionExpired()
+      ? { title, body: 'Inicia sesión para enviarlos.' }
+      : { title, body: 'Se enviarán al haber conexión.' };
   });
 
   readonly rejectedText = computed(() => {
@@ -136,7 +146,11 @@ export class HomePage implements ViewWillEnter {
       /** Los tres primeros ejercicios (nombre y series) y cuántos quedan fuera de la vista previa. */
       preview: day.routine_exercises.slice(0, 3).map((e) => {
         const ex = this.catalog.byId().get(e.exercise_id);
-        return { id: e.id, name: ex ? exerciseName(ex) : 'Ejercicio', sets: count(e.sets, 'serie', 'series') };
+        return {
+          id: e.id,
+          name: ex ? exerciseName(ex) : 'Ejercicio no disponible',
+          sets: count(e.sets, 'serie', 'series'),
+        };
       }),
       more: Math.max(0, day.routine_exercises.length - 3),
     };
@@ -198,6 +212,14 @@ export class HomePage implements ViewWillEnter {
     void this.load();
   }
 
+  async refresh(ev: RefresherCustomEvent) {
+    try {
+      await this.load();
+    } finally {
+      await ev.target.complete();
+    }
+  }
+
   async load() {
     this.loading.set(true);
     this.loadError.set('');
@@ -205,7 +227,7 @@ export class HomePage implements ViewWillEnter {
     this.rejectedCount.set(this.workouts.rejectedWorkouts().length);
     void this.workouts
       .flushPending()
-      .then((r) => this.pendingCount.set(r.pending))
+      .then((r) => this.unsupportedCount.set(r.unsupported))
       .catch(() => undefined)
       .finally(() => this.rejectedCount.set(this.workouts.rejectedWorkouts().length));
     try {

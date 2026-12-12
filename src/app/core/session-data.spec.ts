@@ -19,7 +19,7 @@ import { OnboardingPage } from '../pages/onboarding/onboarding.page';
 import { AuthService } from './auth.service';
 import { ProfileService } from './profile.service';
 import { SupabaseService } from './supabase.service';
-import { WorkoutService, type RejectedWorkout, type SessionPayload } from './workout.service';
+import { WorkoutService, type SessionPayload } from './workout.service';
 
 // ---------------------------------------------------------------------------------------
 // Servidor simulado
@@ -576,17 +576,39 @@ describe('Etapa 0 — AuthService.signOut y datos locales', () => {
     expect(backend.savedOf(w.client_id)).toHaveLength(1);
   });
 
-  it('E0-A5 · una sesión que termina sin pasar por signOut() también limpia los datos locales', async () => {
+  it('E0-A5 · una sesión que termina sin signOut() CONSERVA los borradores y datos de su dueña; si entra otra persona, se limpian', async () => {
     const backend = new Backend();
     const { auth, client } = await boot(backend);
     await signIn(auth, ANA);
+    const draft = `avanza.draft.${ANA.id}.workout`;
+    localStorage.setItem(draft, JSON.stringify({ note: `${SECRET}-en-curso` }));
     seedLocalData(ANA);
 
-    // La librería emite SIGNED_OUT (sesión caducada, cierre desde otra pestaña…): nadie llamó a
-    // AuthService.signOut().
+    // La librería emite SIGNED_OUT (refresco fallido, revocada…): nadie llamó a AuthService.signOut().
     await client.auth.signOut({ scope: 'local' });
     await settle();
     expect(auth.session()).toBeNull();
+    expect(localStorage.getItem(draft)).toContain('en-curso');
+
+    // Vuelve la MISMA persona: el borrador sigue ahí.
+    await signIn(auth, ANA);
+    expect(localStorage.getItem(draft)).toContain('en-curso');
+
+    // Otra sesión involuntaria y entra OTRA persona: se limpia todo lo de Ana.
+    await client.auth.signOut({ scope: 'local' });
+    await settle();
+    await signIn(auth, BETO);
+    expect(localStorage.getItem(draft)).toBeNull();
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('E0-A5b · el cierre de sesión explícito sí borra los datos al instante', async () => {
+    const backend = new Backend();
+    const { auth } = await boot(backend);
+    await signIn(auth, ANA);
+    seedLocalData(ANA);
+    localStorage.setItem(`avanza.draft.${ANA.id}.workout`, JSON.stringify({ note: SECRET }));
+    await auth.signOut();
     expect(leftovers()).toEqual([]);
   });
 });
@@ -662,8 +684,9 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
   const DAY = 24 * 60 * 60 * 1000;
   const rejectedKey = (p: Person) => `avanza.pending-workouts.${p.id}.rejected`;
 
-  function rejected(note: string, ageMs: number): RejectedWorkout {
-    const payload = workout(note);
+  /** Rechazado en el formato ANTERIOR (con el payload completo y datos de salud): debe migrarse al leer. */
+  function rejected(label: string, ageMs: number): unknown {
+    const payload = { ...workout(`${label}-SALUD`), day_name: label };
     return {
       client_id: payload.client_id,
       finished_at: payload.finished_at,
@@ -674,7 +697,7 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
     };
   }
 
-  function seedRejected(p: Person, list: RejectedWorkout[]): void {
+  function seedRejected(p: Person, list: unknown[]): void {
     localStorage.setItem(rejectedKey(p), JSON.stringify(list));
   }
 
@@ -687,12 +710,15 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
       rejected('RECHAZADO-RECIENTE', 29 * DAY),
     ]);
 
-    expect(workouts.rejectedWorkouts().map((r) => r.payload.notes)).toEqual(['RECHAZADO-RECIENTE']);
+    expect(workouts.rejectedWorkouts().map((r) => r.day_name)).toEqual(['RECHAZADO-RECIENTE']);
     await workouts.flushPending();
     // Purgado de verdad, no solo oculto.
     const raw = localStorage.getItem(rejectedKey(ANA)) ?? '';
     expect(raw).not.toContain('RECHAZADO-VIEJO');
     expect(raw).toContain('RECHAZADO-RECIENTE');
+    // Migración del formato anterior: el payload (datos de salud) ya no queda en el teléfono.
+    expect(raw).not.toContain('SALUD');
+    expect(raw).not.toContain('payload');
   });
 
   it('E0-R2 · si todos caducaron, no queda nada del rechazado en el teléfono', async () => {
@@ -711,7 +737,7 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
     const { auth, workouts } = await boot(backend);
     await signIn(auth, ANA);
     seedRejected(ANA, [rejected('RECHAZADO-DE-ANA', 2 * DAY)]);
-    expect(workouts.rejectedWorkouts().map((r) => r.payload.notes)).toEqual(['RECHAZADO-DE-ANA']);
+    expect(workouts.rejectedWorkouts().map((r) => r.day_name)).toEqual(['RECHAZADO-DE-ANA']);
     await auth.signOut();
 
     await signIn(auth, BETO);
@@ -741,14 +767,17 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
     expect(backend.savedOf(pending.client_id)).toHaveLength(1);
   });
 
-  it('M2 · una sesión que termina sin signOut() también borra los rechazados', async () => {
+  it('M2 · una sesión que termina sin signOut() conserva los rechazados de su dueña; otra persona no los ve ni los hereda', async () => {
     const backend = new Backend();
-    const { auth, client } = await boot(backend);
+    const { auth, client, workouts } = await boot(backend);
     await signIn(auth, ANA);
     seedRejected(ANA, [rejected('RECHAZADO-DE-ANA', 2 * DAY)]);
 
     await client.auth.signOut({ scope: 'local' });
     await settle();
+    expect(localStorage.getItem(rejectedKey(ANA))).not.toBeNull();
+    await signIn(auth, BETO);
+    expect(workouts.rejectedWorkouts()).toEqual([]);
     expect(localStorage.getItem(rejectedKey(ANA))).toBeNull();
   });
 
@@ -762,11 +791,11 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
     expect(localStorage.getItem(rejectedKey(BETO)) ?? '').toContain('RECHAZADO-DE-BETO');
   });
 
-  it('REG-R4 · un rechazo nuevo conserva el entrenamiento completo con su fecha de rechazo', async () => {
+  it('REG-R4 · un rechazo nuevo conserva solo la cabecera y el motivo, nunca el contenido del entrenamiento', async () => {
     const backend = new Backend();
     const { auth, workouts } = await boot(backend);
     await signIn(auth, ANA);
-    const w = workout('rechazado ahora');
+    const w = { ...workout('rechazado ahora-SALUD'), day_name: 'Día de pierna' };
     backend.online = false;
     expect(await workouts.saveSession(w)).toBe('pending');
     backend.online = true;
@@ -774,7 +803,16 @@ describe('Etapa 0 — N-04: retención de los entrenamientos rechazados', () => 
     await workouts.flushPending();
 
     const [r] = workouts.rejectedWorkouts();
-    expect(r.payload).toEqual(w);
+    expect(r).toEqual({
+      client_id: w.client_id,
+      finished_at: w.finished_at,
+      day_name: 'Día de pierna',
+      sets_count: 1,
+      code: '22023',
+      message: 'Fechas no válidas',
+      rejected_at: r.rejected_at,
+    });
+    expect(localStorage.getItem(rejectedKey(ANA)) ?? '').not.toContain('SALUD');
     expect(Date.now() - Date.parse(r.rejected_at)).toBeLessThan(60_000);
   });
 });

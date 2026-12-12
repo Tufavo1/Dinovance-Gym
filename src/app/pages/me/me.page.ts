@@ -17,6 +17,8 @@ import { AuthService } from '../../core/auth.service';
 import { MessageService } from '../../core/message.service';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
+import { WorkoutService } from '../../core/workout.service';
+import { count } from '../../shared/plural';
 import { goalLabel } from '../../shared/goal-label';
 import { askGear } from '../../shared/gear-modal.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
@@ -251,6 +253,7 @@ export class MePage implements OnInit {
   private readonly router = inject(Router);
   private readonly alerts = inject(AlertController);
   private readonly modals = inject(ModalController);
+  private readonly workouts = inject(WorkoutService);
   readonly msgs = inject(MessageService);
 
   readonly groups: readonly MeGroup[] = [
@@ -354,6 +357,24 @@ export class MePage implements OnInit {
   }
 
   async logout() {
+    const pending = this.workouts.pendingCount();
+    if (pending > 0) {
+      const choice = await this.askLogoutWithPending(pending);
+      if (choice === 'cancel') return;
+      if (choice === 'discard') {
+        if (!(await this.confirmDiscard(pending))) return;
+        this.workouts.discardPending();
+      }
+    } else if (!(await this.confirmLogout())) {
+      return;
+    }
+    await this.auth.signOut();
+    this.profiles.reset();
+    this.msgs.reset();
+    await this.router.navigateByUrl('/login', { replaceUrl: true });
+  }
+
+  private async confirmLogout(): Promise<boolean> {
     const alert = await this.alerts.create({
       header: 'Cerrar sesión',
       message: '¿Quieres salir de tu cuenta en este dispositivo?',
@@ -363,11 +384,35 @@ export class MePage implements OnInit {
       ],
     });
     await alert.present();
+    return (await alert.onDidDismiss()).role === 'confirm';
+  }
+
+  /** Con entrenamientos sin enviar: seguir (quedan guardados), cancelar o descartarlos. */
+  private async askLogoutWithPending(n: number): Promise<'logout' | 'discard' | 'cancel'> {
+    const alert = await this.alerts.create({
+      header: 'Cerrar sesión',
+      message: `Tienes ${count(n, 'entrenamiento', 'entrenamientos')} sin enviar. Si cierras sesión quedarán guardados en este teléfono hasta que vuelvas a entrar.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Cerrar sesión', role: 'confirm' },
+        { text: 'Descartarlos y cerrar sesión', role: 'destructive' },
+      ],
+    });
+    await alert.present();
     const { role } = await alert.onDidDismiss();
-    if (role !== 'confirm') return;
-    await this.auth.signOut();
-    this.profiles.reset();
-    this.msgs.reset();
-    await this.router.navigateByUrl('/login', { replaceUrl: true });
+    return role === 'confirm' ? 'logout' : role === 'destructive' ? 'discard' : 'cancel';
+  }
+
+  private async confirmDiscard(n: number): Promise<boolean> {
+    const alert = await this.alerts.create({
+      header: '¿Descartar entrenamientos?',
+      message: `Se borrarán ${count(n, 'entrenamiento', 'entrenamientos')} de este teléfono y no se podrán recuperar.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Descartar', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    return (await alert.onDidDismiss()).role === 'destructive';
   }
 }

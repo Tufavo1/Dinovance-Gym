@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, input, output } from '@angular/core';
+import { Component, ElementRef, computed, inject, input, output } from '@angular/core';
 
 /**
  * Escala numérica como radiogroup: grilla de botones grandes (≥56 px), con las etiquetas de los
@@ -8,7 +8,7 @@ import { Component, ElementRef, inject, input, output } from '@angular/core';
 @Component({
   selector: 'app-scale-picker',
   template: `
-    <div class="scale" role="radiogroup" [attr.aria-label]="label()" [style.--cols]="columns()">
+    <div class="scale" role="radiogroup" [attr.aria-label]="groupLabel()" [style.--cols]="columns()">
       @for (n of values(); track n; let i = $index) {
         <button
           type="button"
@@ -83,6 +83,16 @@ export class ScalePickerComponent {
   readonly label = input.required<string>();
   readonly low = input('');
   readonly high = input('');
+  /** El nombre del grupo incluye el significado de los extremos, que lo visual muestra aparte. */
+  readonly groupLabel = computed(() => {
+    const lo = this.low();
+    const hi = this.high();
+    const first = this.values()[0];
+    const last = this.values().at(-1);
+    if (!lo && !hi) return this.label();
+    const ends = [lo && `de ${first} (${lo})`, hi && `a ${last} (${hi})`].filter(Boolean).join(' ');
+    return `${this.label()}, ${ends}`;
+  });
   readonly columns = input(5);
   readonly clearable = input(false);
   /** Emite el número elegido, o null si se borra (solo con `clearable`). */

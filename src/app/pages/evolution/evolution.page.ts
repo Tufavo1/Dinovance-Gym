@@ -4,11 +4,9 @@ import {
   IonButton,
   IonContent,
   IonHeader,
-  IonInput,
-  IonSelect,
-  IonSelectOption,
   IonTitle,
   IonToolbar,
+  AlertController,
   ToastController,
   type ViewDidEnter,
 } from '@ionic/angular';
@@ -31,6 +29,7 @@ import {
   type MeasureKind,
   type Measurement,
 } from '../../core/tracking.service';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { formatDay, formatKg, formatNumber, formatSigned } from '../../shared/format';
 import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
@@ -61,9 +60,6 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     IonTitle,
     IonContent,
     IonButton,
-    IonInput,
-    IonSelect,
-    IonSelectOption,
     TabBarComponent,
     ProgressSwitcherComponent,
     SkeletonComponent,
@@ -92,6 +88,12 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
             (action)="load()"
           ></app-state-message>
         } @else {
+          @if (partialLoad()) {
+            <div class="pz-fill-yellow partial" role="status">
+              <p>Parte de tu información no se pudo cargar. Lo que ves puede estar incompleto.</p>
+              <ion-button size="small" fill="outline" (click)="load()">Reintentar</ion-button>
+            </div>
+          }
           <section class="prog" aria-labelledby="t-prog">
             <h2 id="t-prog">Progresión por ejercicio</h2>
             @if (exerciseOptions().length === 0) {
@@ -100,19 +102,14 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 text="Tus ejercicios con carga aparecerán aquí después de tu primer entrenamiento."
               ></app-state-message>
             } @else {
-              <ion-select
-                class="big"
-                label="Ejercicio"
-                labelPlacement="stacked"
-                fill="outline"
-                interface="action-sheet"
-                [value]="exerciseId()"
-                (ionChange)="pickExercise($event.detail.value)"
-              >
-                @for (o of exerciseOptions(); track o.value) {
-                  <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-                }
-              </ion-select>
+              <div class="pz-field">
+                <label class="pz-label" for="ev-f1">Ejercicio</label>
+                <select id="ev-f1" class="pz-input big" (change)="pickExercise($any($event.target).value)">
+                  @for (o of exerciseOptions(); track o.value) {
+                    <option [value]="o.value" [selected]="exerciseId() === o.value">{{ o.label }}</option>
+                  }
+                </select>
+              </div>
 
               @if (allPoints().length > 0) {
                 <div class="kpis" aria-label="Cifras clave">
@@ -132,25 +129,42 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
               }
 
               @if (units().length > 1) {
-                <ion-select
-                  label="Unidad registrada"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  interface="action-sheet"
-                  [value]="unit()"
-                  (ionChange)="unit.set($event.detail.value)"
-                >
-                  @for (u of units(); track u) {
-                    <ion-select-option [value]="u">{{ u }}</ion-select-option>
-                  }
-                </ion-select>
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f2">Unidad registrada</label>
+                  <select id="ev-f2" class="pz-input" (change)="unit.set($any($event.target).value)">
+                    @for (u of units(); track u) {
+                      <option [value]="u" [selected]="unit() === u">{{ u }}</option>
+                    }
+                  </select>
+                </div>
                 <p class="hint">Este ejercicio tiene registros en más de una unidad: se muestran por separado.</p>
               }
 
               <div class="chips" role="group" aria-label="Rango de fechas">
-                <button type="button" (click)="range(28)">4 semanas</button>
-                <button type="button" (click)="range(84)">12 semanas</button>
-                <button type="button" (click)="range(null)">Todo</button>
+                <button
+                  type="button"
+                  [class.on]="activeRange() === 28"
+                  [attr.aria-pressed]="activeRange() === 28"
+                  (click)="range(28)"
+                >
+                  4 semanas
+                </button>
+                <button
+                  type="button"
+                  [class.on]="activeRange() === 84"
+                  [attr.aria-pressed]="activeRange() === 84"
+                  (click)="range(84)"
+                >
+                  12 semanas
+                </button>
+                <button
+                  type="button"
+                  [class.on]="activeRange() === null"
+                  [attr.aria-pressed]="activeRange() === null"
+                  (click)="range(null)"
+                >
+                  Todo
+                </button>
               </div>
 
               @if (points().length === 0) {
@@ -214,30 +228,26 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 <p>Se necesitan al menos dos semanas cerradas con entrenamientos para comparar.</p>
               } @else {
                 <div class="pair">
-                  <ion-select
-                    label="Semana A"
-                    labelPlacement="stacked"
-                    fill="outline"
-                    interface="action-sheet"
-                    [value]="weekA()"
-                    (ionChange)="weekA.set($event.detail.value)"
-                  >
-                    @for (w of weeks(); track w.weekStart) {
-                      <ion-select-option [value]="w.weekStart">{{ day(w.weekStart) }}</ion-select-option>
-                    }
-                  </ion-select>
-                  <ion-select
-                    label="Semana B"
-                    labelPlacement="stacked"
-                    fill="outline"
-                    interface="action-sheet"
-                    [value]="weekB()"
-                    (ionChange)="weekB.set($event.detail.value)"
-                  >
-                    @for (w of weeks(); track w.weekStart) {
-                      <ion-select-option [value]="w.weekStart">{{ day(w.weekStart) }}</ion-select-option>
-                    }
-                  </ion-select>
+                  <div class="pz-field">
+                    <label class="pz-label" for="ev-f3">Semana A</label>
+                    <select id="ev-f3" class="pz-input" (change)="weekA.set($any($event.target).value)">
+                      @for (w of weeks(); track w.weekStart) {
+                        <option [value]="w.weekStart" [selected]="weekA() === w.weekStart">
+                          {{ day(w.weekStart) }}
+                        </option>
+                      }
+                    </select>
+                  </div>
+                  <div class="pz-field">
+                    <label class="pz-label" for="ev-f4">Semana B</label>
+                    <select id="ev-f4" class="pz-input" (change)="weekB.set($any($event.target).value)">
+                      @for (w of weeks(); track w.weekStart) {
+                        <option [value]="w.weekStart" [selected]="weekB() === w.weekStart">
+                          {{ day(w.weekStart) }}
+                        </option>
+                      }
+                    </select>
+                  </div>
                 </div>
                 <table>
                   <thead>
@@ -274,36 +284,46 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                   <small>{{ m.delta }} · {{ m.count }} {{ m.count === 1 ? 'registro' : 'registros' }}</small>
                 </p>
               }
-              <ion-select
-                label="Qué mides"
-                labelPlacement="stacked"
-                fill="outline"
-                interface="action-sheet"
-                [value]="measureKind()"
-                (ionChange)="measureKind.set($event.detail.value)"
-              >
-                @for (o of measureOptions; track o.value) {
-                  <ion-select-option [value]="o.value">{{ o.label }} ({{ o.unit }})</ion-select-option>
-                }
-              </ion-select>
-              <div class="pair">
-                <ion-input
-                  label="Valor"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  inputmode="decimal"
-                  [value]="measureValue()"
-                  (ionInput)="measureValue.set($event.detail.value ?? '')"
-                ></ion-input>
-                <ion-input
-                  label="Fecha"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  type="date"
-                  [value]="measureDate()"
-                  (ionChange)="measureDate.set(text($event.detail.value))"
-                ></ion-input>
+              <div class="pz-field">
+                <label class="pz-label" for="ev-f5">Qué mides</label>
+                <select id="ev-f5" class="pz-input" (change)="measureKind.set($any($event.target).value)">
+                  @for (o of measureOptions; track o.value) {
+                    <option [value]="o.value" [selected]="measureKind() === o.value">
+                      {{ o.label }} ({{ o.unit }})
+                    </option>
+                  }
+                </select>
               </div>
+              <div class="pair">
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f9">{{ 'Valor (' + measureUnit() + ')' }}</label>
+                  <input
+                    id="ev-f9"
+                    class="pz-input"
+                    type="text"
+                    inputmode="decimal"
+                    [value]="measureValue()"
+                    [attr.aria-invalid]="measureError() ? 'true' : null"
+                    [attr.aria-describedby]="measureError() ? 'measure-error' : null"
+                    (input)="measureValue.set($any($event.target).value); measureError.set('')"
+                  />
+                </div>
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f10">Fecha</label>
+                  <input
+                    id="ev-f10"
+                    class="pz-input"
+                    type="date"
+                    [value]="measureDate()"
+                    [attr.aria-invalid]="measureError() ? 'true' : null"
+                    [attr.aria-describedby]="measureError() ? 'measure-error' : null"
+                    (change)="measureDate.set($any($event.target).value); measureError.set('')"
+                  />
+                </div>
+              </div>
+              @if (measureError()) {
+                <p class="field-error" id="measure-error" role="alert">{{ measureError() }}</p>
+              }
               <ion-button expand="block" [disabled]="saving()" (click)="saveMeasure()">Guardar medición</ion-button>
             </div>
           </details>
@@ -340,8 +360,15 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                   }
                   @if (g.goal.status === 'en_curso') {
                     <div class="row">
-                      <ion-button size="small" fill="outline" (click)="setGoal(g.goal, 'lograda')">Lograda</ion-button>
-                      <ion-button size="small" fill="clear" (click)="setGoal(g.goal, 'abandonada')"
+                      <ion-button size="small" fill="outline" [disabled]="saving()" (click)="setGoal(g.goal, 'lograda')"
+                        >Lograda</ion-button
+                      >
+                      <ion-button
+                        class="abandon"
+                        size="small"
+                        fill="clear"
+                        [disabled]="saving()"
+                        (click)="setGoal(g.goal, 'abandonada')"
                         >Abandonar</ion-button
                       >
                     </div>
@@ -349,63 +376,56 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                 </div>
               }
               <p class="sub">Nueva meta</p>
-              <ion-select
-                label="Tipo"
-                labelPlacement="stacked"
-                fill="outline"
-                interface="action-sheet"
-                [value]="goalKind()"
-                (ionChange)="goalKind.set($event.detail.value)"
-              >
-                @for (k of goalKinds; track k.value) {
-                  <ion-select-option [value]="k.value">{{ k.label }}</ion-select-option>
-                }
-              </ion-select>
-              @if (goalKind() === 'carga_ejercicio' || goalKind() === 'repeticiones_ejercicio') {
-                <ion-select
-                  label="Ejercicio"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  interface="action-sheet"
-                  [value]="goalExercise()"
-                  (ionChange)="goalExercise.set($event.detail.value)"
-                >
-                  @for (o of exerciseOptions(); track o.value) {
-                    <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
+              <div class="pz-field">
+                <label class="pz-label" for="ev-f6">Tipo</label>
+                <select id="ev-f6" class="pz-input" (change)="goalKind.set($any($event.target).value)">
+                  @for (k of goalKinds; track k.value) {
+                    <option [value]="k.value" [selected]="goalKind() === k.value">{{ k.label }}</option>
                   }
-                </ion-select>
+                </select>
+              </div>
+              @if (goalKind() === 'carga_ejercicio' || goalKind() === 'repeticiones_ejercicio') {
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f7">Ejercicio</label>
+                  <select id="ev-f7" class="pz-input" (change)="goalExercise.set($any($event.target).value)">
+                    @for (o of exerciseOptions(); track o.value) {
+                      <option [value]="o.value" [selected]="goalExercise() === o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
               }
               @if (goalKind() === 'medida') {
-                <ion-select
-                  label="Medida"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  interface="action-sheet"
-                  [value]="goalMeasure()"
-                  (ionChange)="goalMeasure.set($event.detail.value)"
-                >
-                  @for (o of measureOptions; track o.value) {
-                    <ion-select-option [value]="o.value">{{ o.label }}</ion-select-option>
-                  }
-                </ion-select>
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f8">Medida</label>
+                  <select id="ev-f8" class="pz-input" (change)="goalMeasure.set($any($event.target).value)">
+                    @for (o of measureOptions; track o.value) {
+                      <option [value]="o.value" [selected]="goalMeasure() === o.value">{{ o.label }}</option>
+                    }
+                  </select>
+                </div>
               }
               <div class="pair">
-                <ion-input
-                  label="Valor objetivo"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  inputmode="decimal"
-                  [value]="goalTarget()"
-                  (ionInput)="goalTarget.set($event.detail.value ?? '')"
-                ></ion-input>
-                <ion-input
-                  label="Fecha límite (opcional)"
-                  labelPlacement="stacked"
-                  fill="outline"
-                  type="date"
-                  [value]="goalDate()"
-                  (ionChange)="goalDate.set(text($event.detail.value))"
-                ></ion-input>
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f11">Valor objetivo</label>
+                  <input
+                    id="ev-f11"
+                    class="pz-input"
+                    type="text"
+                    inputmode="decimal"
+                    [value]="goalTarget()"
+                    (input)="goalTarget.set($any($event.target).value)"
+                  />
+                </div>
+                <div class="pz-field">
+                  <label class="pz-label" for="ev-f12">Fecha límite (opcional)</label>
+                  <input
+                    id="ev-f12"
+                    class="pz-input"
+                    type="date"
+                    [value]="goalDate()"
+                    (change)="goalDate.set($any($event.target).value)"
+                  />
+                </div>
               </div>
               <ion-button expand="block" [disabled]="saving()" (click)="saveGoal()">Crear meta</ion-button>
               <p class="hint">El inicio sale de tu último registro. Sin registro, no se calcula el avance.</p>
@@ -443,9 +463,8 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     </ng-template>
   `,
   styles: `
-    ion-select,
-    ion-input {
-      margin-top: var(--pz-space-3);
+    .pz-field {
+      margin: var(--pz-space-3) 0 0;
     }
     ion-button {
       margin-top: var(--pz-space-3);
@@ -453,13 +472,15 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
     .prog h2 {
       margin-top: var(--pz-space-2);
     }
-    ion-select.big {
+    select.big {
       min-height: 60px;
       font-size: var(--pz-text-lg);
     }
-    .fold-body ion-select:first-child,
-    .fold-body ion-input:first-child {
+    .fold-body > .pz-field:first-child {
       margin-top: 0;
+    }
+    .pair .pz-field {
+      margin-top: var(--pz-space-3);
     }
     .pair {
       display: grid;
@@ -485,6 +506,12 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       letter-spacing: 0.05em;
       text-transform: uppercase;
       box-shadow: var(--pz-shadow-btn);
+    }
+    /* Rango elegido: mismo patrón que .chip.on del selector de ejercicios. */
+    .chips button.on {
+      background: var(--pz-section);
+      border-color: var(--pz-ink);
+      color: var(--pz-ink);
     }
     .chips button:active {
       transform: translate(var(--pz-press), var(--pz-press));
@@ -630,6 +657,24 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
       border-width: 0 var(--pz-border-control) 0 0;
       border-radius: 0;
     }
+    .partial {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--pz-space-2);
+      padding: var(--pz-space-3);
+      margin-bottom: var(--pz-space-3);
+    }
+    .partial p {
+      flex: 1 1 14rem;
+      margin: 0;
+    }
+    .partial ion-button {
+      margin-top: 0;
+    }
+    .row .abandon {
+      margin-inline-start: auto;
+    }
     .row {
       display: flex;
       flex-wrap: wrap;
@@ -644,6 +689,7 @@ export class EvolutionPage implements ViewDidEnter {
   private readonly tracking = inject(TrackingService);
   private readonly stats = inject(StatsService);
   private readonly toasts = inject(ToastController);
+  private readonly alerts = inject(AlertController);
 
   readonly measureOptions = MEASURE_OPTIONS;
   readonly goalKinds = GOAL_KINDS;
@@ -651,6 +697,12 @@ export class EvolutionPage implements ViewDidEnter {
   readonly loading = signal(true);
   readonly error = signal('');
   readonly saving = signal(false);
+  /** Rango de fechas activo en días (null = todo el historial). Por defecto se muestra todo. */
+  readonly activeRange = signal<number | null>(null);
+  /** true si alguna fuente secundaria (informes, mediciones, metas, estadísticas) falló al cargar. */
+  readonly partialLoad = signal(false);
+  readonly measureError = signal('');
+  readonly measureUnit = computed(() => MEASURE_OPTIONS.find((o) => o.value === this.measureKind())?.unit ?? '');
 
   private readonly sessions = signal<Map<string, ExerciseSession[]>>(new Map());
   readonly exerciseId = signal<string | null>(null);
@@ -778,16 +830,24 @@ export class EvolutionPage implements ViewDidEnter {
 
   async load() {
     this.error.set('');
+    this.partialLoad.set(false);
     this.loading.set(true);
+    let partial = false;
+    const soft =
+      <T>(fallback: T) =>
+      () => {
+        partial = true;
+        return fallback;
+      };
     try {
       await this.catalog.ensureLoaded();
       const ids = await this.progression.performed();
       const [sessions, stored, measures, goals, stats] = await Promise.all([
         this.progression.sessions(ids, 200),
-        this.reports.list(26).catch(() => []),
-        this.tracking.measurements().catch(() => []),
-        this.tracking.goals().catch(() => []),
-        this.stats.load().catch(() => null),
+        this.reports.list(26).catch(soft([])),
+        this.tracking.measurements().catch(soft([])),
+        this.tracking.goals().catch(soft([])),
+        this.stats.load().catch(soft(null)),
       ]);
       // Solo ejercicios con alguna carga registrada.
       const withLoad = new Map([...sessions].filter(([, list]) => unitsOf(list).length > 0));
@@ -807,6 +867,7 @@ export class EvolutionPage implements ViewDidEnter {
     } catch {
       this.error.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
+      this.partialLoad.set(partial);
       this.loading.set(false);
     }
   }
@@ -817,6 +878,7 @@ export class EvolutionPage implements ViewDidEnter {
   }
 
   range(days: number | null) {
+    this.activeRange.set(days);
     this.to.set('');
     this.from.set(days === null ? '' : new Date(Date.now() - days * DAY).toLocaleDateString('en-CA'));
   }
@@ -842,20 +904,22 @@ export class EvolutionPage implements ViewDidEnter {
   async saveMeasure() {
     const value = parseLoad(this.measureValue());
     if (value === null || value <= 0 || !this.measureDate()) {
-      await this.toast('Escribe un valor y una fecha válidos.');
+      this.measureError.set('Escribe un valor mayor que cero y una fecha válida.');
       return;
     }
     if (this.measureDate() > today()) {
-      await this.toast('La fecha no puede ser futura.');
+      this.measureError.set('La fecha no puede ser futura.');
       return;
     }
+    this.measureError.set('');
     this.saving.set(true);
     try {
       await this.tracking.addMeasurement(this.measureKind(), value, this.measureDate());
       this.measures.set(await this.tracking.measurements());
       this.measureValue.set('');
+      await this.toast('Medición guardada.');
     } catch {
-      await this.toast('No se pudo guardar la medición.');
+      await this.toast('No se pudo guardar la medición.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -866,11 +930,11 @@ export class EvolutionPage implements ViewDidEnter {
     const kind = this.goalKind();
     const needsExercise = kind === 'carga_ejercicio' || kind === 'repeticiones_ejercicio';
     if (target === null) {
-      await this.toast('Escribe el valor objetivo.');
+      await this.toast('Escribe el valor objetivo.', 'warning');
       return;
     }
     if (needsExercise && !this.goalExercise()) {
-      await this.toast('Elige el ejercicio.');
+      await this.toast('Elige el ejercicio.', 'warning');
       return;
     }
     const exerciseId = needsExercise ? this.goalExercise() : null;
@@ -904,18 +968,34 @@ export class EvolutionPage implements ViewDidEnter {
       this.goals.set(await this.tracking.goals());
       this.goalTarget.set('');
     } catch {
-      await this.toast('No se pudo crear la meta. Revisa la fecha límite.');
+      await this.toast('No se pudo crear la meta. Revisa la fecha límite.', 'warning');
     } finally {
       this.saving.set(false);
     }
   }
 
   async setGoal(goal: Goal, status: Goal['status']) {
+    if (this.saving()) return;
+    this.saving.set(true);
     try {
+      if (status === 'abandonada') {
+        const alert = await this.alerts.create({
+          header: '¿Abandonar la meta?',
+          message: `Se marcará "${goal.title}" como abandonada.`,
+          buttons: [
+            { text: 'Cancelar', role: 'cancel' },
+            { text: 'Abandonar', role: 'destructive' },
+          ],
+        });
+        await alert.present();
+        if ((await alert.onDidDismiss()).role !== 'destructive') return;
+      }
       await this.tracking.setGoalStatus(goal.id, status);
       this.goals.set(await this.tracking.goals());
     } catch {
-      await this.toast('No se pudo actualizar la meta.');
+      await this.toast('No se pudo actualizar la meta.', 'warning');
+    } finally {
+      this.saving.set(false);
     }
   }
 
@@ -929,8 +1009,7 @@ export class EvolutionPage implements ViewDidEnter {
   date = (iso: string) => formatDay(iso, true);
   statusLabel = (s: string) => (s === 'en_curso' ? 'En curso' : s === 'lograda' ? 'Lograda' : 'Abandonada');
 
-  private async toast(message: string) {
-    const t = await this.toasts.create({ message, duration: 2500, position: 'top' });
-    await t.present();
+  private toast(message: string, tone: 'success' | 'warning' = 'success') {
+    return presentFeedbackToast(this.toasts, message, tone);
   }
 }

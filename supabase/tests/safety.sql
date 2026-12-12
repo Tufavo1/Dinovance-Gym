@@ -170,9 +170,10 @@ $$;
 do $$
 declare
   v_found text[]; v_expected text[] := array[
-    'accept_routine_share', 'audit_row', 'decline_routine_share', 'exercise_block_reasons', 'handle_new_user',
+    '_are_partners', 'accept_routine_share', 'audit_row', 'create_own_exercise', 'decline_routine_share',
+    'delete_my_account', 'delete_own_exercise', 'exercise_block_reasons', 'exercise_is_visible', 'handle_new_user',
     'invite_partner', 'my_partner', 'partner_weekly_summary', 'respond_partner', 'routine_exercises_safety',
-    'set_partner_sharing', 'share_routine_with_partner'];
+    'set_own_exercise_visibility', 'set_partner_sharing', 'share_routine_with_partner', 'update_own_exercise'];
   v_bad text;
 begin
   select array_agg(p.proname::text order by p.proname) into v_found
