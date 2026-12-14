@@ -216,6 +216,17 @@ export function requiredGear(ex: Exercise): string[] | null {
 export const isPullUp = (name: string) => /^(pullups|chin-up)$/i.test(name);
 
 /**
+ * Equipo realmente disponible a partir de lo que la persona marcó. Una estación multifuncional trae
+ * poleas, así que cuenta como 'poleas'; NO cuenta como 'maquinas' (guiadas). Lógica ÚNICA: la usan el
+ * generador, el núcleo de seguridad y la pantalla de equipo.
+ */
+export function availableGear(gear: Iterable<string>): Set<string> {
+  const out = new Set(gear);
+  if (out.has('multifuncional')) out.add('poleas');
+  return out;
+}
+
+/**
  * Equipo que exige un ejercicio, ajustado a lo que hay en el lugar. Algunas máquinas de gimnasio (hip
  * thrust, dominadas asistidas) no existen en el dataset y se resuelven aquí. Lógica ÚNICA: la usan el
  * generador y el núcleo de seguridad (`safety/validate.ts`). `maxRank` es el nivel máximo permitido.

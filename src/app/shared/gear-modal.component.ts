@@ -16,7 +16,7 @@ import {
 import { addIcons } from 'ionicons';
 import { barbellOutline, homeOutline } from 'ionicons/icons';
 
-import { EXTRA_GEAR, GEAR_GROUPS, PLACE_PRESETS, gearCounts, requiredGear } from '../core/equipment';
+import { EXTRA_GEAR, GEAR_GROUPS, PLACE_PRESETS, availableGear, gearCounts, requiredGear } from '../core/equipment';
 import { ExerciseService } from '../core/exercise.service';
 import { PLACE_OPTIONS } from '../core/models';
 import { ProfileService } from '../core/profile.service';
@@ -169,7 +169,7 @@ export class GearModalComponent implements OnInit {
   readonly allCodes = computed(() => this.groups().flatMap((g) => g.items.map((i) => i.value)));
   readonly total = computed(() => this.allCodes().length);
   readonly unlocked = computed(() => {
-    const have = new Set(this.sel());
+    const have = availableGear(this.sel());
     return this.catalog.exercises().filter((e) => {
       const need = requiredGear(e);
       return need !== null && need.every((n) => have.has(n));

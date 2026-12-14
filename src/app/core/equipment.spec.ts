@@ -1,5 +1,5 @@
 import { CURATED } from './catalog/curated';
-import { gearCounts, requiredGear } from './equipment';
+import { availableGear, gearCounts, requiredGear } from './equipment';
 import type { Exercise } from './models';
 // Recorte de free-exercise-db (Unlicense): solo id, name, equipment y category.
 import DATASET from './testing/free-exercise-db.fixture.json';
@@ -103,5 +103,19 @@ describe('ficha curada DV_Safety_Bar_Squat', () => {
   });
   it('gearCounts lo cuenta para barra_seguridad', () => {
     expect(gearCounts([safety()]).get('barra_seguridad')).toBe(1);
+  });
+});
+
+describe('availableGear', () => {
+  it('multifuncional suma poleas pero no máquinas', () => {
+    const g = availableGear(['multifuncional']);
+    expect(g.has('poleas')).toBe(true);
+    expect(g.has('maquinas')).toBe(false);
+    expect(g.has('multifuncional')).toBe(true);
+  });
+  it('sin multifuncional no agrega nada y no muta la entrada', () => {
+    const src = ['barra'];
+    expect([...availableGear(src)]).toEqual(['barra']);
+    expect(src).toEqual(['barra']);
   });
 });

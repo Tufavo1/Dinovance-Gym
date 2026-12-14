@@ -217,6 +217,11 @@ describe('validatePlan: advertencias y recomendaciones nunca bloquean', () => {
     });
   });
 
+  it('multifuncional cuenta como poleas: no avisa de Seated Cable Rows, sí de una máquina guiada', () => {
+    const c = ctx({ equipment: ['multifuncional'] });
+    expect(codes(run(plan([it_('Seated_Cable_Rows')]), c))).not.toContain('EQUIPO_NO_DISPONIBLE');
+    expect(codes(run(plan([it_('Hack_Squat')]), c))).toContain('EQUIPO_NO_DISPONIBLE');
+  });
 
   it('VOLUMEN_ALTO: 60 series de pecho en la semana', () => {
     const f = run(
