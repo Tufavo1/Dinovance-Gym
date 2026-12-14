@@ -325,6 +325,11 @@ const GUIDE_OPTIONS = [
                 }
               </ul>
 
+              @if (!c.timed && c.item.notes) {
+                <p class="block-title">Nota del ejercicio</p>
+                <p class="item-note">{{ c.item.notes }}</p>
+              }
+
               @if (c.item.rationale) {
                 <details class="why">
                   <summary>¿Por qué este ejercicio?</summary>
