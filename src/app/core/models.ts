@@ -1,3 +1,6 @@
+/** Modo de la interfaz de entrenamiento (ver `training/training-mode.ts`). */
+export type TrainingMode = 'basico' | 'avanzado';
+
 export interface Option {
   value: string;
   label: string;
@@ -353,6 +356,8 @@ export interface HealthProfile {
   medical_notes: string | null;
   consent_health_data: boolean;
   consent_at: string | null;
+  /** Modo de la interfaz de entrenamiento. El motor es el mismo en ambos. Solo lo lee y cambia su dueña. */
+  training_mode: TrainingMode;
 }
 
 export interface InjuryRecord {
@@ -427,4 +432,7 @@ export interface InjuryDraft {
   description: string;
 }
 
-export type HealthInput = Omit<HealthProfile, 'user_id' | 'consent_at'>;
+/** `training_mode` solo se envía al crear el perfil (el servidor lo ignora si ya existe). */
+export type HealthInput = Omit<HealthProfile, 'user_id' | 'consent_at' | 'training_mode'> & {
+  training_mode?: TrainingMode;
+};

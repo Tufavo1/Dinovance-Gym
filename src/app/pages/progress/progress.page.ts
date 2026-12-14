@@ -22,6 +22,7 @@ import { trendingDownOutline, trendingUpOutline } from 'ionicons/icons';
 import { MUSCLE_LABEL_ES, TRACKED_MUSCLES, weeklyRange } from '../../core/evidence/programming';
 import { ExerciseService } from '../../core/exercise.service';
 import { isAccessDenied } from '../../core/postgrest-failure';
+import { TrainingModeService } from '../../core/training-mode.service';
 import { ProfileService } from '../../core/profile.service';
 import { ageFrom } from '../../core/routine.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
@@ -110,7 +111,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
               <span>{{ st.minutesTotal === 1 ? 'minuto en total' : 'minutos en total' }}</span>
             </div>
           </section>
-          @if (st.avgRpe) {
+          @if (st.avgRpe && tm.showRpe()) {
             <p class="effort">Esfuerzo promedio: {{ effortText(st.avgRpe) }} de 10</p>
           }
 
@@ -151,7 +152,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
               ></ng-container>
             </details>
 
-            @if (muscles().length > 0) {
+            @if (muscles().length > 0 && tm.showWeeklyVolume()) {
               <details class="pz-fold">
                 <summary>Series por músculo (7 días)</summary>
                 <p class="pz-fold-sub">
@@ -184,7 +185,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
               </details>
             }
 
-            @if (st.strength.length > 0) {
+            @if (st.strength.length > 0 && tm.showOneRm()) {
               <details class="pz-fold">
                 <summary>Fuerza por ejercicio</summary>
                 <p class="pz-fold-sub">La carga máxima que podrías mover una vez, estimada con tus series.</p>
@@ -217,13 +218,15 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
               </details>
             }
 
-            <details class="pz-fold">
-              <summary>Carga de entrenamiento</summary>
-              <p class="pz-fold-sub">Esfuerzo × minutos. Evita saltos bruscos entre semanas.</p>
-              <ng-container
-                *ngTemplateOutlet="barsTpl; context: { $implicit: charts().load, cls: 'warn' }"
-              ></ng-container>
-            </details>
+            @if (tm.showRpe()) {
+              <details class="pz-fold">
+                <summary>Carga de entrenamiento</summary>
+                <p class="pz-fold-sub">Esfuerzo × minutos. Evita saltos bruscos entre semanas.</p>
+                <ng-container
+                  *ngTemplateOutlet="barsTpl; context: { $implicit: charts().load, cls: 'warn' }"
+                ></ng-container>
+              </details>
+            }
           }
 
           <details class="pz-fold">
@@ -561,6 +564,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
   `,
 })
 export class ProgressPage implements ViewWillEnter {
+  readonly tm = inject(TrainingModeService);
   private readonly stats = inject(StatsService);
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);

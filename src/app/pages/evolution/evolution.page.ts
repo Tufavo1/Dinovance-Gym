@@ -14,6 +14,7 @@ import {
 import { exerciseSeries, sparkPoints, unitsOf } from '../../core/analysis/exercise-series';
 import type { WeeklyReport } from '../../core/analysis/weekly-report';
 import { ExerciseService } from '../../core/exercise.service';
+import { TrainingModeService } from '../../core/training-mode.service';
 import { ProgressionService } from '../../core/progression.service';
 import { formatLoad, parseLoad, type LoadUnit } from '../../core/progression/load-units';
 import type { ExerciseSession } from '../../core/progression/progression';
@@ -211,10 +212,10 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                     }
                   </tbody>
                 </table>
-                @if (last().e1rmKg !== null && points()[0].e1rmKg !== null) {
+                @if (tm.showOneRm() && last().e1rmKg !== null && points()[0].e1rmKg !== null) {
                   <p class="hint">Fuerza máxima estimada: {{ num(points()[0].e1rmKg!) }} → {{ kg(last().e1rmKg!) }}.</p>
                 }
-                @if (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro') {
+                @if (tm.showOneRm() && (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro')) {
                   <p class="hint">Sin fuerza estimada: los niveles y placas no tienen equivalencia en kilos.</p>
                 }
               }
@@ -683,6 +684,7 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
   `,
 })
 export class EvolutionPage implements ViewDidEnter {
+  readonly tm = inject(TrainingModeService);
   private readonly catalog = inject(ExerciseService);
   private readonly progression = inject(ProgressionService);
   private readonly reports = inject(ReportService);
@@ -785,7 +787,7 @@ export class EvolutionPage implements ViewDidEnter {
       { label: 'Series efectivas', a: a.sessions.effectiveSets, b: b.sessions.effectiveSets },
       { label: 'Ejercicios que mejoraron', a: a.improved.length, b: b.improved.length },
     ];
-    const keys = new Set([...a.muscles, ...b.muscles].map((m) => m.key));
+    const keys = new Set(this.tm.showWeeklyVolume() ? [...a.muscles, ...b.muscles].map((m) => m.key) : []);
     for (const k of keys) {
       const ma = a.muscles.find((m) => m.key === k);
       const mb = b.muscles.find((m) => m.key === k);

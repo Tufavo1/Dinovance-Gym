@@ -7,6 +7,8 @@ import { ExerciseService } from '../core/exercise.service';
 import { OwnExerciseService } from '../core/own-exercise.service';
 import { OwnExerciseError } from '../core/own-exercises/own-exercise-errors';
 import { validateOwnExercise, type OwnExerciseInput } from '../core/own-exercises/own-exercise.model';
+import { TrainingModeService } from '../core/training-mode.service';
+import { fakeTrainingMode } from './testing/training-mode.fake';
 import { fieldOf, OwnExerciseFormComponent } from './own-exercise-form.component';
 
 describe('OwnExerciseFormComponent', () => {
@@ -218,5 +220,80 @@ describe('OwnExerciseFormComponent', () => {
     const { c } = setup('Banca sueca');
     expect(c.primary()).toBe('chest');
     expect(c.visibility()).toBe('pareja');
+  });
+
+  describe('según el modo de entrenamiento', () => {
+    const ids = ['oe-name', 'oe-primary', 'oe-equipment', 'oe-pattern', 'oe-category', 'oe-steps'];
+    const present = (el: HTMLElement) => ids.filter((id) => el.querySelector(`#${id}`));
+
+    function setupMode(mode: 'basico' | 'avanzado') {
+      TestBed.overrideProvider(TrainingModeService, { useValue: fakeTrainingMode(mode) });
+      return setup();
+    }
+
+    it('básico: solo nombre, músculo, equipo y fotos; el resto va plegado en "Más detalles"', () => {
+      const { fixture } = setupMode('basico');
+      const el = fixture.nativeElement as HTMLElement;
+      expect(present(el)).toEqual(['oe-name', 'oe-primary', 'oe-equipment']);
+      expect(el.querySelector('#oe-photos-label')).toBeTruthy();
+      const toggle = el.querySelector<HTMLButtonElement>('.more-toggle')!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.getAttribute('aria-controls')).toBe('oe-more');
+      toggle.click();
+      fixture.detectChanges();
+      expect(present(el)).toEqual(ids);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('básico: si falta el patrón (obligatorio) al enviar, "Más detalles" se abre y marca el error', async () => {
+      const { fixture, c } = setupMode('basico');
+      c.primary.set('neck');
+      c.equipment.set('dumbbell');
+      await c.submit();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      expect(create).not.toHaveBeenCalled();
+      expect(el.querySelector('#oe-err-pattern')?.getAttribute('role')).toBe('alert');
+      expect(el.querySelector('.more-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('básico: con solo nombre + músculo + equipo se guarda sin abrir "Más detalles"', async () => {
+      const { fixture, c } = setupMode('basico');
+      c.onPrimary('chest');
+      c.onEquipment('dumbbell');
+      await c.submit();
+      fixture.detectChanges();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0]).toMatchObject({ movement_pattern: 'empuje_horizontal', category: 'strength' });
+      expect(c.moreOpen()).toBe(false);
+    });
+
+    it('el patrón propuesto sigue al músculo, pero uno elegido a mano no se pisa', () => {
+      const { c } = setupMode('avanzado');
+      c.onPrimary('chest');
+      expect(c.pattern()).toBe('empuje_horizontal');
+      c.onPrimary('lats');
+      expect(c.pattern()).toBe('traccion_vertical');
+      c.onPattern('traccion_horizontal');
+      c.onPrimary('quadriceps');
+      expect(c.pattern()).toBe('traccion_horizontal');
+    });
+
+    it('sin propuesta posible (cuello) el patrón queda vacío y el envío abre "Más detalles"', async () => {
+      const { c } = setupMode('basico');
+      c.onPrimary('neck');
+      c.onEquipment('bands');
+      expect(c.pattern()).toBe('');
+      await c.submit();
+      expect(create).not.toHaveBeenCalled();
+      expect(c.moreOpen()).toBe(true);
+    });
+
+    it('avanzado: todo visible y sin botón de plegar', () => {
+      const { fixture } = setupMode('avanzado');
+      const el = fixture.nativeElement as HTMLElement;
+      expect(present(el)).toEqual(ids);
+      expect(el.querySelector('.more-toggle')).toBeNull();
+    });
   });
 });

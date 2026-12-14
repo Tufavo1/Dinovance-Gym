@@ -81,6 +81,32 @@ describe('OnboardingPage: lo guardado es idéntico al del cuestionario anterior'
     expect(JSON.parse(JSON.stringify(saveOnboarding.mock.calls[0]))).toMatchSnapshot();
   });
 
+  it('al crear el perfil propone el modo según la experiencia (intermedio -> avanzado, principiante -> básico)', async () => {
+    const page = setup();
+    fill(page);
+    await page.finish();
+    const calls = saveOnboarding.mock.calls as unknown as [{ training_mode?: string }, unknown][];
+    expect(calls[0]![0].training_mode).toBe('avanzado');
+  });
+
+  it('principiante -> modo básico', async () => {
+    const nuevo = setup();
+    fill(nuevo);
+    nuevo.experience.set('principiante');
+    await nuevo.finish();
+    const calls = saveOnboarding.mock.calls as unknown as [{ training_mode?: string }, unknown][];
+    expect(calls[0]![0].training_mode).toBe('basico');
+  });
+
+  it('al reeditar el perfil NO envía training_mode (no pisa el modo elegido)', async () => {
+    const page = setup(true);
+    fill(page);
+    await page.finish();
+    const calls = saveOnboarding.mock.calls as unknown as [Record<string, unknown>, unknown][];
+    expect(calls).toHaveLength(1);
+    expect('training_mode' in calls[0]![0]).toBe(false);
+  });
+
   it('no guarda nada si falta un dato obligatorio, y lleva a la pantalla que lo pide', async () => {
     const page = setup();
     fill(page);

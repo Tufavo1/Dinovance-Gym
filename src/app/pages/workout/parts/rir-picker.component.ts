@@ -1,6 +1,26 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 
+import { rpeOf } from '../../../core/prescription/set-plan';
+import { EFFORT_OPTIONS } from '../../../core/training/training-mode';
 import { ExplainComponent } from './explain.component';
+
+const EFFORT_HINTS: Record<number, string> = {
+  4: 'Me sobraban varias',
+  2: 'Me quedaban un par',
+  0: 'No podía hacer otra',
+};
+
+/** Distancia de un valor al rango objetivo (0 = dentro). */
+const distance = (rir: number, [lo, hi]: readonly [number, number]) => (rir < lo ? lo - rir : rir > hi ? rir - hi : 0);
+
+/**
+ * Opciones de esfuerzo ideales para hoy ("Justo"): las que caen en el rango objetivo o, si ninguna, la más cercana.
+ * Solo para el registro simple (3 botones).
+ */
+export function idealEffortLabels(target: readonly [number, number]): string[] {
+  const near = Math.min(...EFFORT_OPTIONS.map((o) => distance(o.rir, target)));
+  return EFFORT_OPTIONS.filter((o) => distance(o.rir, target) === near).map((o) => o.label);
+}
 
 export interface RirOption {
   /** Repeticiones que le quedaban (se guarda tal cual). */
@@ -19,18 +39,30 @@ export interface RirOption {
     @if (context()) {
       <h3 class="ctx">{{ context() }}</h3>
     }
-    <h2 class="big">¿Cuántas más podías hacer?</h2>
-    <p class="hint center-text">Lo ideal hoy: {{ target()[0] }} o {{ target()[1] }} más.</p>
-    <div class="rir-list">
-      @for (o of options(); track o.rir) {
-        <button class="rir" [class.ideal]="o.rir >= target()[0] && o.rir <= target()[1]" (click)="chosen.emit(o.rir)">
+    @if (simple()) {
+      <h2 class="big">¿Cómo te resultó la serie?</h2>
+      <p class="hint center-text">Lo ideal hoy: {{ ideal() }}.</p>
+    } @else {
+      <h2 class="big">¿Cuántas más podías hacer?</h2>
+      <p class="hint center-text">Lo ideal hoy: {{ target()[0] }} o {{ target()[1] }} más.</p>
+    }
+    <div
+      class="rir-list"
+      role="group"
+      [attr.aria-label]="simple() ? 'Cómo te resultó la serie' : 'Cuántas más podías hacer'"
+    >
+      @for (o of shown(); track o.rir) {
+        <button type="button" class="rir" [class.ideal]="isIdeal(o.rir)" (click)="chosen.emit(o.rir)">
           <span class="rir-text">{{ o.text }}</span>
           <span class="rir-hint">
             {{ o.hint }}
-            @if (o.rir >= target()[0] && o.rir <= target()[1]) {
+            @if (isIdeal(o.rir)) {
               · <strong>Objetivo de hoy</strong>
             }
           </span>
+          @if (showRpe()) {
+            <span class="rir-hint rpe">RIR {{ o.rir }} · RPE {{ rpeOf(o.rir) }}</span>
+          }
         </button>
       }
     </div>
@@ -95,9 +127,30 @@ export interface RirOption {
   `,
 })
 export class RirPickerComponent {
+  /** Opciones del registro con RIR (0-4). En el registro simple se usan las 3 de "Fácil / Justo / Al límite". */
   readonly options = input.required<RirOption[]>();
+  /** true = 3 botones Fácil / Justo / Al límite (guardan RIR 4 / 2 / 0). */
+  readonly simple = input(false);
+  /** Muestra al lado de cada opción su RIR y el RPE equivalente. */
+  readonly showRpe = input(false);
   readonly target = input.required<readonly [number, number]>();
   /** Serie a la que se refiere (útil al retomar tras recargar). */
   readonly context = input('');
   readonly chosen = output<number>();
+
+  protected readonly rpeOf = rpeOf;
+  protected readonly shown = computed<RirOption[]>(() =>
+    this.simple()
+      ? EFFORT_OPTIONS.map((o) => ({ rir: o.rir, text: o.label, hint: EFFORT_HINTS[o.rir] }))
+      : this.options(),
+  );
+  protected readonly ideal = computed(() => idealEffortLabels(this.target()).join(' o '));
+
+  protected isIdeal(rir: number): boolean {
+    return this.simple() ? this.ideal().split(' o ').includes(this.labelOf(rir)) : distance(rir, this.target()) === 0;
+  }
+
+  private labelOf(rir: number): string {
+    return EFFORT_OPTIONS.find((o) => o.rir === rir)?.label ?? '';
+  }
 }

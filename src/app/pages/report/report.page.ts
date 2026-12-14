@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { addIcons } from 'ionicons';
 import { warningOutline } from 'ionicons/icons';
@@ -23,7 +24,10 @@ import { ExerciseService } from '../../core/exercise.service';
 import { BODY_AREA_OPTIONS, labelOf } from '../../core/models';
 import { ProgressionService, type StoredRecommendation } from '../../core/progression.service';
 import { formatLoad } from '../../core/progression/load-units';
+import type { ProgressionAction } from '../../core/progression/progression';
 import { ReportService } from '../../core/report.service';
+import { TrainingModeService } from '../../core/training-mode.service';
+import { LOAD_CUE_LABELS, loadCue } from '../../core/training/training-mode';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { formatDay, formatNumber } from '../../shared/format';
@@ -76,6 +80,7 @@ const TREND_LABEL: Record<string, string> = {
     TabBarComponent,
     ProgressSwitcherComponent,
     ExplainComponent,
+    NgTemplateOutlet,
     SkeletonComponent,
     StateMessageComponent,
   ],
@@ -208,47 +213,55 @@ const TREND_LABEL: Record<string, string> = {
               </ion-card-content>
             </ion-card>
 
+            <ng-template #warnings>
+              @for (i of r.imbalances; track i) {
+                <p class="alert pz-fill-danger">
+                  <ion-icon name="warning-outline" aria-hidden="true"></ion-icon><span>{{ i }}</span>
+                </p>
+              }
+              @for (v of r.volumeSpikes; track v) {
+                <p class="alert pz-fill-danger">
+                  <ion-icon name="warning-outline" aria-hidden="true"></ion-icon><span>Aumento brusco: {{ v }}</span>
+                </p>
+              }
+            </ng-template>
+
             @if (r.hasData) {
-              <details class="pz-fold">
-                <summary>Músculos trabajados</summary>
-                <div class="fold-body">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Grupo</th>
-                        <th scope="col">Directas</th>
-                        <th scope="col">Indirectas</th>
-                        <th scope="col">Rango</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (m of r.muscles; track m.key) {
-                        <tr [class]="m.status">
-                          <th scope="row">{{ m.name }}</th>
-                          <td>{{ m.directSets }}</td>
-                          <td>{{ m.indirectSets }}</td>
-                          <td>{{ m.range ? m.range[0] + '-' + m.range[1] : 'sin referencia' }}</td>
+              @if (tm.showWeeklyVolume()) {
+                <details class="pz-fold">
+                  <summary>Músculos trabajados</summary>
+                  <div class="fold-body">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Grupo</th>
+                          <th scope="col">Directas</th>
+                          <th scope="col">Indirectas</th>
+                          <th scope="col">Rango</th>
                         </tr>
-                      }
-                    </tbody>
-                  </table>
-                  <p class="hint">Series de la semana. Las indirectas cuentan la mitad.</p>
-                  <app-explain label="¿Qué es “sin referencia”?">
-                    No hay un rango respaldado por la evidencia para ese grupo.
-                  </app-explain>
-                  @for (i of r.imbalances; track i) {
-                    <p class="alert pz-fill-danger">
-                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon><span>{{ i }}</span>
-                    </p>
-                  }
-                  @for (v of r.volumeSpikes; track v) {
-                    <p class="alert pz-fill-danger">
-                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon
-                      ><span>Aumento brusco: {{ v }}</span>
-                    </p>
-                  }
-                </div>
-              </details>
+                      </thead>
+                      <tbody>
+                        @for (m of r.muscles; track m.key) {
+                          <tr [class]="m.status">
+                            <th scope="row">{{ m.name }}</th>
+                            <td>{{ m.directSets }}</td>
+                            <td>{{ m.indirectSets }}</td>
+                            <td>{{ m.range ? m.range[0] + '-' + m.range[1] : 'sin referencia' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                    <p class="hint">Series de la semana. Las indirectas cuentan la mitad.</p>
+                    <app-explain label="¿Qué es “sin referencia”?">
+                      No hay un rango respaldado por la evidencia para ese grupo.
+                    </app-explain>
+                    <ng-container *ngTemplateOutlet="warnings"></ng-container>
+                  </div>
+                </details>
+              } @else {
+                <!-- Sin el detalle por músculo, los avisos de desequilibrio y de aumento brusco siguen a la vista. -->
+                <ng-container *ngTemplateOutlet="warnings"></ng-container>
+              }
 
               <details class="pz-fold">
                 <summary>Rendimiento por ejercicio</summary>
@@ -266,10 +279,10 @@ const TREND_LABEL: Record<string, string> = {
                       </p>
                       <p>{{ loadText(e.load, e.unit) }} · {{ e.reps.join(', ') }} repeticiones</p>
                       <p class="small">{{ e.detail }}</p>
-                      @if (e.planned) {
+                      @if (e.planned && tm.showRir()) {
                         <p class="small">{{ e.planned }}</p>
                       }
-                      @if (e.effort; as effort) {
+                      @if (tm.showFullReport() ? e.effort : null; as effort) {
                         <dl class="facts">
                           <dt>
                             RPE de fuerza promedio ({{ effort.ratedSets - effort.reserveFourOrMore }} con RIR exacto)
@@ -311,36 +324,44 @@ const TREND_LABEL: Record<string, string> = {
                           }
                         </dl>
                       }
-                      <p class="small">
-                        <strong>{{ action(e.advice.action) }}.</strong> {{ e.advice.reason }} {{ e.advice.nextGoal }}
-                      </p>
+                      @if (tm.loadAdvice() === 'cue') {
+                        <p class="small">
+                          <strong>{{ cueText(e.advice) }}.</strong>
+                        </p>
+                      } @else {
+                        <p class="small">
+                          <strong>{{ action(e.advice.action) }}.</strong> {{ e.advice.reason }} {{ e.advice.nextGoal }}
+                        </p>
+                      }
                     </div>
                   }
-                  <details>
-                    <summary>Cuándo usar cada métrica</summary>
-                    <ul>
-                      <li>
-                        <strong>RPE de fuerza y RIR.</strong> Úsalos para ajustar el esfuerzo del día. RPE 8 equivale a
-                        unas 2 repeticiones en reserva. El promedio usa series con un RIR exacto.
-                      </li>
-                      <li>
-                        <strong>% de 1RM.</strong> Sirve como referencia de carga en fuerza cuando hay al menos dos
-                        sesiones anteriores comparables. Usa el mismo ejercicio, equipo y forma de registrar la carga.
-                      </li>
-                      <li>
-                        <strong>8RM y 10RM.</strong> Sirven para entender cómo cambia la carga con las repeticiones. Son
-                        estimaciones de capacidad, nunca metas de carga ni pruebas máximas.
-                      </li>
-                      <li>
-                        <strong>Cercanía al fallo.</strong> RIR 0 indica que declaraste no tener otra repetición
-                        disponible. Detén la serie si la técnica se deteriora o aparece dolor.
-                      </li>
-                      <li>
-                        <strong>VBT.</strong> Requiere un sensor que mida la velocidad de cada repetición. La app
-                        todavía no registra esa señal.
-                      </li>
-                    </ul>
-                  </details>
+                  @if (tm.showFullReport()) {
+                    <details>
+                      <summary>Cuándo usar cada métrica</summary>
+                      <ul>
+                        <li>
+                          <strong>RPE de fuerza y RIR.</strong> Úsalos para ajustar el esfuerzo del día. RPE 8 equivale
+                          a unas 2 repeticiones en reserva. El promedio usa series con un RIR exacto.
+                        </li>
+                        <li>
+                          <strong>% de 1RM.</strong> Sirve como referencia de carga en fuerza cuando hay al menos dos
+                          sesiones anteriores comparables. Usa el mismo ejercicio, equipo y forma de registrar la carga.
+                        </li>
+                        <li>
+                          <strong>8RM y 10RM.</strong> Sirven para entender cómo cambia la carga con las repeticiones.
+                          Son estimaciones de capacidad, nunca metas de carga ni pruebas máximas.
+                        </li>
+                        <li>
+                          <strong>Cercanía al fallo.</strong> RIR 0 indica que declaraste no tener otra repetición
+                          disponible. Detén la serie si la técnica se deteriora o aparece dolor.
+                        </li>
+                        <li>
+                          <strong>VBT.</strong> Requiere un sensor que mida la velocidad de cada repetición. La app
+                          todavía no registra esa señal.
+                        </li>
+                      </ul>
+                    </details>
+                  }
                 </div>
               </details>
 
@@ -352,12 +373,16 @@ const TREND_LABEL: Record<string, string> = {
                     <dd>{{ r.recovery.avgReadiness !== null ? r.recovery.avgReadiness + ' / 5' : 'sin declarar' }}</dd>
                     <dt>Fatiga percibida</dt>
                     <dd>{{ r.recovery.avgFatigue !== null ? r.recovery.avgFatigue + ' / 5' : 'sin declarar' }}</dd>
-                    <dt>Esfuerzo de las sesiones</dt>
-                    <dd>
-                      {{ r.recovery.avgSessionRpe !== null ? r.recovery.avgSessionRpe + ' / 10' : 'sin declarar' }}
-                    </dd>
-                    <dt>Repeticiones que te sobraron (promedio)</dt>
-                    <dd>{{ r.recovery.avgRir !== null ? r.recovery.avgRir : 'sin registrar' }}</dd>
+                    @if (tm.showRpe()) {
+                      <dt>Esfuerzo de las sesiones</dt>
+                      <dd>
+                        {{ r.recovery.avgSessionRpe !== null ? r.recovery.avgSessionRpe + ' / 10' : 'sin declarar' }}
+                      </dd>
+                    }
+                    @if (tm.showRir()) {
+                      <dt>Repeticiones que te sobraron (promedio)</dt>
+                      <dd>{{ r.recovery.avgRir !== null ? r.recovery.avgRir : 'sin registrar' }}</dd>
+                    }
                     <dt>Molestias</dt>
                     <dd>
                       @if (r.recovery.discomfortAreas.length === 0) {
@@ -575,6 +600,7 @@ export class ReportPage implements ViewDidEnter {
     addIcons({ warningOutline });
   }
 
+  readonly tm = inject(TrainingModeService);
   private readonly reports = inject(ReportService);
   private readonly progression = inject(ProgressionService);
   private readonly catalog = inject(ExerciseService);
@@ -662,6 +688,11 @@ export class ReportPage implements ViewDidEnter {
   day = (iso: string) => formatDay(iso);
   statusText = (st: string) => STATUS_LABEL[st] ?? st;
   action = (a: string) => ACTION_LABEL[a] ?? a;
+  /** Indicación sin kilos ni porcentajes (sube / mantén / baja); sin datos, el nombre de la acción. */
+  cueText = (advice: { action: ProgressionAction }) => {
+    const cue = loadCue(advice);
+    return cue ? LOAD_CUE_LABELS[cue] : this.action(advice.action);
+  };
   trend = (t: string) => TREND_LABEL[t] ?? t;
   area = (a: string) => labelOf(BODY_AREA_OPTIONS, a);
   loadText = (v: number | null, unit: StoredRecommendation['load_unit']) => formatLoad(v, unit);

@@ -178,6 +178,8 @@ class Backend {
   /** Con vínculo de pareja aceptado y una oferta de rutina recibida (pantalla /pareja). */
   partnerOffers = false;
   places = ['gimnasio'];
+  /** Modo de entrenamiento que devuelve health_profiles (columna training_mode). */
+  trainingMode: 'basico' | 'avanzado' = 'avanzado';
 
   constructor(opts: BackendOptions = {}) {
     this.offline = opts.offline ?? false;
@@ -252,6 +254,7 @@ class Backend {
             medical_notes: null,
             consent_health_data: true,
             consent_at: '2026-01-01T00:00:00Z',
+            training_mode: this.trainingMode,
           },
         ];
       case 'exercises':
@@ -558,6 +561,159 @@ async function answerClosing(page: Page, except: string[] = []) {
   if (!except.includes('fatigue')) await q('fatigue').getByRole('radio', { name: '2', exact: true }).click();
   if (!except.includes('discomfort')) await q('discomfort').getByRole('button', { name: 'Sin molestias' }).click();
   if (!except.includes('guide_rating')) await q('guide_rating').getByRole('button').nth(3).click(); // "Buena"
+}
+
+/** Texto técnico que el modo básico no debe mostrar en ninguna parte de la pantalla. */
+const JARGON = /\b(RIR|RPE|sRPE|1RM|e1RM)\b/;
+const noJargon = (page: Page) => expect(page.locator('body')).not.toContainText(JARGON);
+
+test.describe('modos de entrenamiento (backend simulado)', () => {
+  test('modo básico: Fácil / Justo / Al límite guardan RIR 4 / 2 / 0, la carita guarda el sRPE y no hay siglas', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    backend.trainingMode = 'basico';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await noJargon(page);
+    await axeScan(page, 'básico: presentación del ejercicio');
+
+    await begin(page, 'Calentamiento 1 de 2');
+    await main(page).click();
+    await skipRest(page);
+    await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await skipRest(page);
+    // Sin tipos de serie a la vista: "Serie 1 de 2" y no "Serie principal".
+    await expect(heading(page, 'Serie 1 de 2')).toBeVisible(WAIT);
+    await expect(page.getByText('Esfuerzo ideal hoy: Justo.')).toBeVisible();
+    await noJargon(page);
+    await main(page).click();
+
+    await expect(heading(page, '¿Cómo te resultó la serie?')).toBeVisible(WAIT);
+    await noJargon(page);
+    await axeScan(page, 'básico: cómo te resultó la serie');
+    await page.screenshot({ path: shot('10-basico-esfuerzo'), fullPage: true });
+    const options = page.getByRole('group', { name: 'Cómo te resultó la serie' }).getByRole('button');
+    await expect(options).toHaveCount(3);
+    for (const b of await options.all()) expect((await b.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await page.getByRole('button', { name: /^Fácil/ }).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await page.getByRole('button', { name: /^Justo/ }).click();
+    await page.getByRole('radio', { name: '8', exact: true }).click();
+    await main(page).click();
+
+    await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+    await begin(page, 'Serie 1 de 2');
+    await main(page).click();
+    await page.getByRole('button', { name: /^Al límite/ }).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await page.getByRole('button', { name: /^Justo/ }).click();
+    await expect(heading(page, 'Serie extra')).toBeVisible(WAIT);
+    await expect(page.getByText('Serie extra: baja el peso y sigue sin descanso')).toHaveCount(1); // ayuda plegada
+    await noJargon(page);
+    await main(page).click();
+    await page.getByRole('button', { name: /^Al límite/ }).click();
+    await page.getByRole('radio', { name: '9', exact: true }).click();
+    await main(page).click();
+    await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+
+    // Cierre: caritas en lugar de la escala 1-10.
+    const q = (key: string) => page.locator(`[data-question="${key}"]`);
+    await expect(q('session_rpe').getByText('¿Cómo te sentiste?')).toBeVisible();
+    await noJargon(page);
+    await axeScan(page, 'básico: fin del día con caritas');
+    await q('session_rpe').screenshot({ path: shot('11-basico-caritas') });
+    await q('session_rpe').getByRole('radio', { name: /Duro/ }).click();
+    await q('readiness').getByRole('radio', { name: '3', exact: true }).click();
+    await q('fatigue').getByRole('radio', { name: '2', exact: true }).click();
+    await q('discomfort').getByRole('button', { name: 'Sin molestias' }).click();
+    await q('guide_rating').getByRole('button').nth(3).click();
+    await main(page).click(); // Guardar
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    await noJargon(page);
+
+    expect(backend.logCalls).toHaveLength(1);
+    const w = backend.logCalls[0] as { sets: Record<string, unknown>[] } & Record<string, unknown>;
+    expect(w.sets.map((s) => s['rir'])).toEqual([null, null, 4, 2, 0, 2, 0]);
+    expect(w.sets.map((s) => s['set_kind'])).toEqual([
+      'aproximacion',
+      'aproximacion',
+      'top',
+      'backoff',
+      'efectiva',
+      'efectiva',
+      'drop',
+    ]);
+    expect(w['session_rpe']).toBe(8); // carita "Duro"
+    expect(backend.unhandled).toEqual([]);
+  });
+
+  test('modo avanzado: selector de 5 opciones con RIR y RPE, y escala 1-10 al cierre', async ({ page }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    backend.trainingMode = 'avanzado';
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+
+    await playWholeDayUntilEffort(page);
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
+    const options = page.getByRole('group', { name: 'Cuántas más podías hacer' }).getByRole('button');
+    await expect(options).toHaveCount(5);
+    await expect(page.getByText('RIR 2 · RPE 8')).toBeVisible();
+    await expect(page.getByText('RIR 0 · RPE 10')).toBeVisible();
+    await axeScan(page, 'avanzado: selector de esfuerzo con RIR y RPE');
+    await page.getByRole('button', { name: /Me quedaba 1/ }).click();
+    await skipRest(page);
+    await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await page.getByRole('radio', { name: '8', exact: true }).click();
+    await main(page).click();
+    await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+    await begin(page, 'Serie 1 de 2');
+    await main(page).click();
+    await pickRir(page, /Me quedaban 2/);
+    await skipRest(page);
+    await expect(heading(page, 'Serie 2 de 2')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /Me quedaba 1/);
+    await expect(heading(page, 'Bajada de peso')).toBeVisible(WAIT);
+    await main(page).click();
+    await pickRir(page, /No podía ni una más/);
+    await page.getByRole('radio', { name: '9', exact: true }).click();
+    await main(page).click();
+    await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+    await expect(page.locator('[data-question="session_rpe"]').getByText('¿Qué tan duro fue hoy?')).toBeVisible();
+    await expect(page.locator('[data-question="session_rpe"] app-faces-picker')).toHaveCount(0);
+    await answerClosing(page);
+    await axeScan(page, 'avanzado: fin del día con escala 1-10');
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+
+    const w = backend.logCalls[0] as { sets: Record<string, unknown>[] } & Record<string, unknown>;
+    expect(w.sets.map((s) => s['rir'])).toEqual([null, null, 1, 2, 2, 1, 0]);
+    expect(w['session_rpe']).toBe(7);
+  });
+});
+
+/** Avanzado: hasta dejar la serie principal hecha, esperando el esfuerzo. */
+async function playWholeDayUntilEffort(page: Page) {
+  await begin(page, 'Calentamiento 1 de 2');
+  await main(page).click();
+  await skipRest(page);
+  await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
+  await main(page).click();
+  await skipRest(page);
+  await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
+  await main(page).click();
 }
 
 test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)', () => {

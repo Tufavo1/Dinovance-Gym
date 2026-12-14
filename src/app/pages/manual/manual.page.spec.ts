@@ -5,12 +5,13 @@ import { signal } from '@angular/core';
 
 import { DraftService } from '../../core/drafts.service';
 import { ExerciseService } from '../../core/exercise.service';
-import type { Exercise } from '../../core/models';
+import type { Exercise, TrainingMode } from '../../core/models';
 import { ctxFor } from '../../core/routine/prescription';
 import type { GeneratedRoutine } from '../../core/routine/generator';
 import { MAX_DROPS_PER_SESSION, rirTarget } from '../../core/prescription/set-plan';
 import { ProfileService } from '../../core/profile.service';
 import { RoutineService, SafetyBlockError } from '../../core/routine.service';
+import { trainingModeProvider } from '../../shared/testing/training-mode.fake';
 import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { ManualPage } from './manual.page';
 
@@ -41,7 +42,7 @@ describe('ManualPage', () => {
   let ownCreate: ReturnType<typeof vi.fn>;
   let draftSet: ReturnType<typeof vi.fn>;
 
-  async function setup(opts: { draft?: unknown; catalog?: Exercise[] } = {}) {
+  async function setup(opts: { draft?: unknown; catalog?: Exercise[]; mode?: TrainingMode } = {}) {
     draftSet = vi.fn();
     saveManual = vi.fn();
     ownCreate = vi.fn(async () => null);
@@ -67,6 +68,7 @@ describe('ManualPage', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        trainingModeProvider(opts.mode ?? 'avanzado'),
         {
           provide: DraftService,
           useValue: {
@@ -332,6 +334,63 @@ describe('ManualPage', () => {
       page.resetItem();
       expect(page.day()[0].rir).toBeNull();
       expect(page.day()[0].drop).toBe(false);
+    });
+  });
+
+  describe('modo básico y avanzado', () => {
+    const savedExercises = () => (saveManual.mock.calls[0][0] as GeneratedRoutine).days[0].exercises;
+    const JARGON = /\b(RIR|RPE|1RM)\b/i;
+    const sheetText = () => {
+      const parts = [document.body.textContent ?? ''];
+      for (const n of Array.from(document.body.querySelectorAll<HTMLElement>('[aria-label],[title]'))) {
+        parts.push(n.getAttribute('aria-label') ?? '', n.getAttribute('title') ?? '');
+      }
+      return parts.join('\n');
+    };
+
+    it('básico: la hoja de edición solo ofrece series, repeticiones y descanso, sin la palabra RIR', async () => {
+      const { fixture, page } = await setup({ mode: 'basico' });
+      page.editIdx.set(0);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const text = sheetText();
+      expect(text).toContain('Esfuerzo ajustado automáticamente');
+      expect(text).not.toMatch(JARGON);
+      expect(text).not.toContain('Drop set');
+      expect(document.body.querySelector('ion-textarea.item-notes')).toBeNull();
+    });
+
+    it('avanzado: la hoja de edición muestra RIR objetivo, drop set y notas', async () => {
+      const { fixture, page } = await setup({ mode: 'avanzado' });
+      page.editIdx.set(0);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const text = sheetText();
+      expect(text).toContain('RIR objetivo');
+      expect(text).toContain('Drop set');
+      expect(document.body.querySelector('ion-textarea.item-notes')).not.toBeNull();
+    });
+
+    it('básico: guarda con RIR del generador y sin drop set aunque el borrador los trajera', async () => {
+      const { page } = await setup({ mode: 'basico' });
+      page.days.set([[{ ...item('a'), rir: 4, drop: true }, item('b'), item('c')]]);
+      await page.save();
+      const [a] = savedExercises();
+      const p = page.athlete()!;
+      const first = page.day()[0];
+      expect(a.set_plan?.some((s) => s.kind === 'drop')).toBe(false);
+      expect(a.rir_min).toBe(rirTarget(ctxFor(first.exercise, p, first))[0]);
+    });
+
+    it('avanzado: conserva el RIR y el drop set elegidos', async () => {
+      const { page } = await setup({ mode: 'avanzado' });
+      page.days.set([[{ ...item('a'), rir: 4, drop: true }, item('b'), item('c')]]);
+      await page.save();
+      const [a] = savedExercises();
+      expect(a.set_plan?.some((s) => s.kind === 'drop')).toBe(true);
+      expect(a.rir_min).toBe(4);
     });
   });
 });

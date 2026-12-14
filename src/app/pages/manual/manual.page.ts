@@ -75,12 +75,13 @@ import {
   effectiveRir,
   supportsDrop,
   supportsRir,
-  toManualExercise,
 } from '../../core/manual/manual-prescription';
 import { PART_GUIDE } from '../../core/manual/part-guide';
 import { MAX_DROPS_PER_SESSION } from '../../core/prescription/set-plan';
 import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
+import { TrainingModeService } from '../../core/training-mode.service';
+import { toManualExerciseForMode } from '../../core/training/training-mode';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { exercisesForMuscle, type GeneratedRoutine, type MuscleOption } from '../../core/routine/generator';
@@ -659,8 +660,11 @@ function searchText(value: string): string {
               }}
               · descanso {{ clock(it.recommended.rest_seconds) }}. Es tu rutina: puedes cambiarlo.
             </p>
-            <!-- Parte C: el bloque de RIR y el de drop set se ocultan en modo básico con una sola condición. -->
-            @if (canRir(it)) {
+            <!-- RIR objetivo, drop set y notas: solo con los campos avanzados; en básico el esfuerzo se asigna solo. -->
+            @if (!tm.manualAdvancedFields() && canRir(it)) {
+              <p class="hint">Esfuerzo ajustado automáticamente según tu perfil.</p>
+            }
+            @if (tm.manualAdvancedFields() && canRir(it)) {
               <div class="field" role="group" aria-label="RIR objetivo">
                 <span>RIR objetivo</span>
                 <ion-button
@@ -688,7 +692,7 @@ function searchText(value: string): string {
                 }
               </p>
             }
-            @if (canDrop(it)) {
+            @if (tm.manualAdvancedFields() && canDrop(it)) {
               <div class="drop-toggle">
                 <ion-toggle [checked]="it.drop === true" (ionChange)="setDrop($event)">
                   Drop set en la última serie
@@ -700,7 +704,7 @@ function searchText(value: string): string {
               </p>
               <p class="hint drop-notice" role="status">{{ dropNotice() }}</p>
             }
-            @if (canNotes(it)) {
+            @if (tm.manualAdvancedFields() && canNotes(it)) {
               <ion-textarea
                 class="item-notes"
                 label="Notas del ejercicio (opcional)"
@@ -829,6 +833,7 @@ function searchText(value: string): string {
 })
 export class ManualPage implements OnInit {
   protected readonly plural = plural;
+  readonly tm = inject(TrainingModeService);
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
   private readonly ownUi = inject(OwnExerciseUi);
@@ -1588,7 +1593,7 @@ export class ManualPage implements OnInit {
         day_index: k + 1,
         name: `Día ${k + 1} · ${this.dayName(i)}`,
         estimated_minutes: minutes[i] ?? 0,
-        exercises: d.map((it) => toManualExercise(it, p)),
+        exercises: d.map((it) => toManualExerciseForMode(this.tm.mode(), it, p)),
       })),
     };
     this.saving.set(true);
