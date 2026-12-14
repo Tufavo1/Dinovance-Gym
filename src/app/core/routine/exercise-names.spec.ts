@@ -5,6 +5,10 @@ describe('nombres en español', () => {
     expect(exerciseName({ name: 'Leg Press' })).toBe('Prensa de piernas');
   });
 
+  it('Split Squat with Dumbbells es sentadilla dividida, no búlgara', () => {
+    expect(exerciseName({ name: 'Split Squat with Dumbbells' })).toBe('Sentadilla dividida con mancuernas');
+  });
+
   it('traduce en orden castellano y con concordancia', () => {
     expect(translateName('Decline Smith Press', 'barbell')).toBe('Press declinado en máquina Smith');
     expect(translateName('Leverage Decline Chest Press', 'machine')).toBe('Press de pecho declinado en máquina');
