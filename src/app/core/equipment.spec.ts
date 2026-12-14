@@ -88,3 +88,20 @@ describe('catálogo completo (free-exercise-db)', () => {
     expect(nulls.length, `Siguen sin equipo conocido:\n${lista}`).toBeLessThan(81);
   });
 });
+
+describe('ficha curada DV_Safety_Bar_Squat', () => {
+  const ficha = CURATED.find((c) => c.id === 'DV_Safety_Bar_Squat');
+  const safety = (): Exercise => ({
+    ...ex(ficha?.create?.name ?? '', ficha?.create?.equipment ?? null),
+    id: 'DV_Safety_Bar_Squat',
+    required_gear: ficha?.gear ?? null,
+  });
+
+  it('existe y exige barra de seguridad y rack', () => {
+    expect(ficha).toBeDefined();
+    expect(requiredGear(safety())).toEqual(expect.arrayContaining(['barra_seguridad', 'rack']));
+  });
+  it('gearCounts lo cuenta para barra_seguridad', () => {
+    expect(gearCounts([safety()]).get('barra_seguridad')).toBe(1);
+  });
+});
