@@ -127,4 +127,8 @@ out.push("\nnotify pgrst, 'reload schema';\n");
 
 const file = resolve(root, 'supabase/migrations/014_catalog_seed.sql');
 writeFileSync(file, out.join('\n'));
+console.warn(
+  'AVISO: la migración 014 ya está aplicada en producción (migrate.sh registra por nombre y no la reaplica).\n' +
+    '       Lo nuevo del catálogo necesita además una migración nueva con número mayor (p. ej. 027_catalog_safety_bar.sql).',
+);
 console.log(`${file}: ${MUSCLES.length} músculos, ${MOVEMENT_PATTERNS.length} patrones, ${CURATED.length} fichas curadas.`);
