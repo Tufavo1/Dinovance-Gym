@@ -26,6 +26,7 @@ import { alertCircleOutline, shieldCheckmarkOutline } from 'ionicons/icons';
 
 import { GEAR_GROUPS, PLACE_PRESETS } from '../../core/equipment';
 import { sanitizeFrequency, sanitizeMarks } from '../../core/training/benchmarks';
+import { TRAINING_MODE_LABELS, proposeMode } from '../../core/training/training-mode';
 import {
   BODY_AREA_OPTIONS,
   ACTIVITY_LEVEL_OPTIONS,
@@ -233,6 +234,9 @@ const STEPS: readonly { title: string; why: string }[] = [
               errorId="err-experience"
               (choose)="experience.set($event.value)"
             />
+            @if (!editMode && experience()) {
+              <p class="hint">Te dejamos en modo {{ proposedModeLabel() }}; puedes cambiarlo en Perfil.</p>
+            }
             <app-choice-cards
               legend="¿Cuándo fue la última vez que entrenaste con regularidad?"
               [options]="lastTrainedOptions"
@@ -1001,6 +1005,8 @@ export class OnboardingPage {
   readonly medicalNotes = signal('');
   readonly consent = signal(false);
 
+  /** Modo con el que queda la persona al crear su perfil (según su experiencia). */
+  readonly proposedModeLabel = computed(() => TRAINING_MODE_LABELS[proposeMode(this.experience())]);
   readonly experienceLabel = computed(() => labelOf(EXPERIENCE_OPTIONS, this.experience()));
   readonly lastTrainedLabel = computed(() => labelOf(LAST_TRAINED_OPTIONS, this.lastTrained()));
   readonly activityLabel = computed(() => labelOf(ACTIVITY_LEVEL_OPTIONS, this.activityLevel()).toLowerCase());
@@ -1218,6 +1224,8 @@ export class OnboardingPage {
         has_medical_condition: this.hasMedical(),
         medical_notes: this.hasMedical() ? this.medicalNotes().trim() || null : null,
         consent_health_data: true,
+        // Solo al crear el perfil: al reeditar no se pisa el modo elegido (el servidor también lo ignora).
+        ...(this.editMode ? {} : { training_mode: proposeMode(this.experience()) }),
       };
       await this.profiles.saveOnboarding(health, this.hasInjuries() ? this.injuries() : []);
       this.saved = true;

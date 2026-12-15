@@ -115,6 +115,7 @@ const AREA_MUSCLES: AreaMuscle[] = [
 function health(o: Partial<HealthProfile> = {}): HealthProfile {
   return {
     user_id: 'u1',
+    training_mode: 'avanzado',
     experience: 'principiante',
     days_per_week: 3,
     session_minutes: 60,
@@ -341,6 +342,16 @@ describe('generateRoutine', () => {
     // Lo que no le gusta tampoco aparece como alternativa.
     const avoided = findAlternatives(input({ avoid: [id('Leg Press')] }), id('Hack Squat'), []);
     expect(avoided.map((a) => a.exercise.name)).not.toContain('Leg Press');
+  });
+});
+
+describe('estación multifuncional', () => {
+  it('cuenta como poleas: desbloquea ejercicios de polea y no los de máquina guiada', () => {
+    const names = allIds(run({}, { gear: ['multifuncional'] })).map(nameOf);
+    expect(names.some((n) => n === 'Seated Cable Rows' || n === 'Wide-Grip Lat Pulldown')).toBe(true);
+    for (const n of ['Hack Squat', 'Leg Press', 'Leverage Iso Row', 'Leverage Chest Press']) {
+      expect(names).not.toContain(n);
+    }
   });
 });
 

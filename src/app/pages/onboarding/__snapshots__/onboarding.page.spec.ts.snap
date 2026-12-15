@@ -62,6 +62,7 @@ exports[`OnboardingPage: lo guardado es idéntico al del cuestionario anterior >
     },
     "stress_level": "medio",
     "training_approach": "equilibrado",
+    "training_mode": "avanzado",
     "training_styles": [
       "pesas",
       "otro",

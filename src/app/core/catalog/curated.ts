@@ -430,6 +430,48 @@ export const CURATED: CuratedExercise[] = [
     reps: [5, 10],
   },
   {
+    id: 'DV_Safety_Bar_Squat',
+    pattern: 'dominante_rodilla',
+    principal: ['cuadriceps', 'gluteo_mayor'],
+    secundarios: ['aductor_mayor', 'isquiotibiales', 'erectores_espinales'],
+    funcion:
+      'Extensión de rodilla y cadera con carga axial; la barra con mango y almohadillas reparte el peso sobre los hombros y mantiene el tronco más vertical.',
+    errores: [
+      'Rodillas hacia dentro',
+      'Dejar caer el pecho hacia delante',
+      'Levantar los talones',
+      'Recorrido parcial',
+    ],
+    precauciones: [
+      'Usa rack con seguros',
+      'Con molestia de hombro la barra se tolera mejor que la recta, pero no la fuerces',
+      'No recomendado con dolor lumbar o de rodilla activo',
+    ],
+    seguridad: [
+      NEUTRA,
+      'Usa los seguros del rack a la altura correcta',
+      'Sujeta los mangos sin tirar de ellos hacia abajo',
+    ],
+    variantes: ['Sentadilla con barra', 'Sentadilla en Smith', 'Sentadilla goblet'],
+    reps: [5, 10],
+    gear: ['barra_seguridad', 'rack'],
+    create: {
+      name: 'Safety Bar Squat',
+      nameEs: 'Sentadilla con barra safety squat',
+      equipment: 'barbell',
+      mechanic: 'compound',
+      level: 'intermediate',
+      force: 'push',
+      instructionsEs: [
+        'Ajusta el rack con la barra safety a la altura de los hombros y los seguros por debajo del punto más bajo de la sentadilla.',
+        'Métete bajo la barra, apoya las almohadillas sobre los hombros y sujeta los mangos sin tirar de ellos.',
+        'Saca la barra del rack, da dos pasos atrás y separa los pies al ancho de los hombros.',
+        'Baja con la espalda neutra y las rodillas siguiendo la línea de los pies, hasta donde mantengas los talones apoyados.',
+        'Empuja el suelo para subir manteniendo el pecho alto y vuelve a dejar la barra en el rack.',
+      ],
+    },
+  },
+  {
     id: 'Smith_Machine_Squat',
     pattern: 'dominante_rodilla',
     principal: ['cuadriceps', 'gluteo_mayor'],

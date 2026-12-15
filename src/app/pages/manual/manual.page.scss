@@ -415,6 +415,18 @@ ion-reorder {
     }
   }
 }
+.drop-toggle {
+  margin: 12px 0 4px;
+  ion-toggle {
+    min-height: var(--pz-target);
+  }
+}
+.drop-notice:empty {
+  display: none;
+}
+.item-notes {
+  margin: 12px 0;
+}
 .move-actions {
   display: flex;
   gap: var(--pz-space-2);

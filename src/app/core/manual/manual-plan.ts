@@ -4,6 +4,7 @@ import type { AthleteProfile } from '../routine/athlete-profile';
 import { estimateMinutes } from '../routine/prescription';
 import { MAIN_LIFTS, MUSCLE_ES, patternOf } from '../routine/rules';
 import { validatePlan, type SafetyFinding } from '../safety/validate';
+import { withDropRoom } from './manual-prescription';
 
 /**
  * Reglas para rutinas creadas a mano. La persona decide todo, pero la app "contradice" con
@@ -23,6 +24,10 @@ export interface PlanItem {
   reps_max: number;
   rest_seconds: number;
   notes: string | null;
+  /** RIR objetivo elegido (0-4). Ausente o null = el que asignaría el generador (se calcula al guardar). */
+  rir?: number | null;
+  /** Drop set en la última serie (máximo `MAX_DROPS_PER_SESSION` por día). */
+  drop?: boolean;
   /** Lo recomendado para la persona (para poder volver a ello). */
   recommended: { sets: number; reps_min: number; reps_max: number; rest_seconds: number };
 }
@@ -178,12 +183,18 @@ export function sortDay(day: PlanDay): PlanDay {
   return [...day].sort((a, b) => rank(a) - rank(b));
 }
 
-/** Mueve los ejercicios de un músculo de un día a otro. */
+/**
+ * Mueve los ejercicios de un músculo de un día a otro. Si en el día de destino quedan más drop sets
+ * que el tope por sesión (R-08), se desactivan los sobrantes: el tope manda sobre lo que se movió.
+ */
 export function moveMuscle(days: PlanDay[], from: number, to: number, muscle: string): PlanDay[] {
   const moving = days[from].filter((it) => it.exercise.primary_muscles.includes(muscle));
   return days.map((day, i) => {
     if (i === from) return day.filter((it) => !moving.includes(it));
-    if (i === to) return sortDay([...day, ...moving.filter((m) => !day.some((d) => d.exercise.id === m.exercise.id))]);
+    if (i === to) {
+      const arriving = moving.filter((m) => !day.some((d) => d.exercise.id === m.exercise.id));
+      return sortDay([...day, ...withDropRoom(day, arriving)]);
+    }
     return day;
   });
 }

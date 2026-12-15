@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
@@ -41,5 +44,15 @@ describe('ExercisePickerComponent: ¿No está? Crear ejercicio', () => {
     const { c, emitted } = setup(null);
     await c.createOwn();
     expect(emitted).toHaveLength(0);
+  });
+
+  it('"Crear ejercicio" va ANTES de la lista de resultados en la plantilla', () => {
+    // El contenido del modal de Ionic solo se pinta al presentarlo: se comprueba el orden en la plantilla.
+    const src = readFileSync(join(process.cwd(), 'src/app/shared/exercise-picker.component.ts'), 'utf8');
+    const create = src.indexOf('<div class="create">');
+    const list = src.indexOf('<ion-list lines="full">');
+    expect(create).toBeGreaterThan(-1);
+    expect(list).toBeGreaterThan(-1);
+    expect(create).toBeLessThan(list);
   });
 });

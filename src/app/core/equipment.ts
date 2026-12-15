@@ -48,14 +48,20 @@ export const EXTRA_GEAR: (GearOption & { match: RegExp })[] = [
   { value: 'barra_trampa', label: 'Barra hexagonal (trap bar)', group: 'Más implementos', match: /trap bar/ },
   { value: 'barra_seguridad', label: 'Barra de seguridad (safety bar)', group: 'Más implementos', match: /safety bar/ },
   { value: 'trineo', label: 'Trineo o rickshaw', group: 'Más implementos', match: /\bsled|rickshaw/ },
-  { value: 'rueda_abdominal', label: 'Rueda abdominal', group: 'Más implementos', match: /wheel/ },
-  { value: 'anillas', label: 'Anillas o TRX (suspensión)', group: 'Más implementos', match: /suspended|iron cross/ },
+  { value: 'rueda_abdominal', label: 'Rueda abdominal', group: 'Más implementos', match: /ab roller|ab wheel/ },
+  {
+    value: 'anillas',
+    label: 'Anillas o TRX (suspensión)',
+    group: 'Más implementos',
+    match: /suspended|ring dips?|ring rows?/,
+  },
   {
     value: 'strongman',
     label: 'Strongman (yugo, neumático, piedras, tronco, farmer, jammer)',
     group: 'Más implementos',
-    match: /axle|atlas|\blog\b|yoke|\btires?\b|stones?\b|farmer|jammer/,
+    match: /axle|atlas|\blog\b|yoke|\btires?\b|stones?\b|farmer|jammer|conan/,
   },
+  { value: 'cuerda_trepar', label: 'Cuerda para trepar', group: 'Más implementos', match: /rope climb/ },
 ];
 
 /** Implementos extra que el dataset usa, con cuántos ejercicios desbloquea cada uno. */
@@ -125,6 +131,7 @@ export function requiredGear(ex: Exercise): string[] | null {
   if (/\bpins?\b/.test(name)) need.add('rack');
   if (/hanging bar/.test(name)) need.add('barra_dominadas');
 
+  let unknownEquipment = false;
   switch (ex.equipment) {
     case 'barbell':
       need.add('barra');
@@ -161,8 +168,8 @@ export function requiredGear(ex: Exercise): string[] | null {
     case '':
       break;
     default:
-      // "other" y valores desconocidos: solo se aceptan los estiramientos (en el suelo).
-      if (ex.category !== 'stretching' && extras.length === 0) return null;
+      // "other" y valores desconocidos: se afinan por nombre más abajo; si no queda nada, se descartan.
+      unknownEquipment = true;
   }
 
   if (/\bbands?\b/.test(name)) need.add('bandas');
@@ -184,22 +191,40 @@ export function requiredGear(ex: Exercise): string[] | null {
     need.add('rack');
   }
 
-  if (!ex.equipment || ex.equipment === 'body only') {
-    if (/pull-?up|chin-?up/.test(name)) need.add('barra_dominadas');
-    else if (/bench dip/.test(name)) need.add('banco');
-    else if (/\bdips?\b/.test(name)) need.add('paralelas');
+  if (!ex.equipment || ex.equipment === 'body only' || unknownEquipment) {
+    if (/pull-?up|chin-?up/.test(name) || (unknownEquipment && /weighted pull ?ups?|\bchins?\b|muscle up/.test(name))) {
+      need.add('barra_dominadas');
+    } else if (/bench dip/.test(name)) need.add('banco');
+    else if (/\bdips?\b/.test(name) && !/ring dips?/.test(name)) need.add('paralelas');
+    if (/rope climb/.test(name)) need.add('cuerda_trepar');
   }
+  if (unknownEquipment && /hyperextension/.test(name)) need.add('maquinas');
 
   if (ex.category === 'olympic weightlifting') need.add('plataforma');
 
   // Equipo adicional declarado en la ficha curada (por ejemplo, un banco para la plancha Copenhague).
   for (const g of ex.required_gear ?? []) need.add(g);
 
+  // Equipo "other"/desconocido sin ninguna pista: no se sabe qué hace falta, así que no se recomienda
+  // (salvo los estiramientos, que se hacen en el suelo).
+  if (unknownEquipment && ex.category !== 'stretching' && need.size === 0) return null;
+
   return [...need];
 }
 
 /** Las dominadas completas no existen en el dataset como máquina: se identifican por nombre. */
 export const isPullUp = (name: string) => /^(pullups|chin-up)$/i.test(name);
+
+/**
+ * Equipo realmente disponible a partir de lo que la persona marcó. Una estación multifuncional trae
+ * poleas, así que cuenta como 'poleas'; NO cuenta como 'maquinas' (guiadas). Lógica ÚNICA: la usan el
+ * generador, el núcleo de seguridad y la pantalla de equipo.
+ */
+export function availableGear(gear: Iterable<string>): Set<string> {
+  const out = new Set(gear);
+  if (out.has('multifuncional')) out.add('poleas');
+  return out;
+}
 
 /**
  * Equipo que exige un ejercicio, ajustado a lo que hay en el lugar. Algunas máquinas de gimnasio (hip

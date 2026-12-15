@@ -83,7 +83,15 @@ import {
 } from '../../core/progression/load-units';
 import type { ExerciseSession } from '../../core/progression/progression';
 import { adviseSession, type SessionAdvice } from '../../core/progression/session-advice';
+import { TrainingModeService } from '../../core/training-mode.service';
 import type { LoadAthlete } from '../../core/training/load-advisor';
+import {
+  LOAD_CUE_LABELS,
+  faceFromSrpe,
+  loadCue,
+  loadCueFromDelta,
+  srpeFromFace,
+} from '../../core/training/training-mode';
 import { sessionMetrics } from '../../core/training/strength-math';
 import { clock, exerciseTimes, secondsBetween } from '../../core/training/session-time';
 import { setupCues, techniqueCues } from '../../core/training/technique';
@@ -98,7 +106,8 @@ import { DoneStatsComponent } from './parts/done-stats.component';
 import { ScalePickerComponent } from './parts/scale-picker.component';
 import { SegmentProgressComponent } from './parts/segment-progress.component';
 import { RestPanelComponent } from './parts/rest-panel.component';
-import { RirPickerComponent } from './parts/rir-picker.component';
+import { FacesPickerComponent } from './parts/faces-picker.component';
+import { RirPickerComponent, idealEffortLabels } from './parts/rir-picker.component';
 import { QuestionCardComponent } from './parts/question-card.component';
 import { ExplainComponent } from './parts/explain.component';
 import { ExerciseRatingComponent } from './parts/exercise-rating.component';
@@ -215,6 +224,7 @@ const GUIDE_OPTIONS = [
     SetEntryComponent,
     RestPanelComponent,
     RirPickerComponent,
+    FacesPickerComponent,
     ExerciseRatingComponent,
     ScalePickerComponent,
     DoneStatsComponent,
@@ -325,6 +335,11 @@ const GUIDE_OPTIONS = [
                 }
               </ul>
 
+              @if (!c.timed && c.item.notes) {
+                <p class="block-title">Nota del ejercicio</p>
+                <p class="item-note">{{ c.item.notes }}</p>
+              }
+
               @if (c.item.rationale) {
                 <details class="why">
                   <summary>¿Por qué este ejercicio?</summary>
@@ -355,9 +370,13 @@ const GUIDE_OPTIONS = [
                       Propuesta: <strong>{{ loadText(c.advice.suggested, c.advice.settings) }}</strong
                       >.
                     }
-                    {{ c.advice.reason }}
+                    @if (adviceCue(); as cue) {
+                      <strong>{{ cue }}.</strong>
+                    } @else {
+                      {{ c.advice.reason }}
+                    }
                   </p>
-                  @if (c.advice.nextGoal) {
+                  @if (c.advice.nextGoal && !adviceCue()) {
                     <p class="hint"><strong>Hoy:</strong> {{ c.advice.nextGoal }}</p>
                   }
                   @if (c.advice.reference) {
@@ -398,7 +417,8 @@ const GUIDE_OPTIONS = [
                 [name]="c.name"
                 [frame]="frame()"
                 [title]="setTitle()"
-                [kind]="step()?.spec?.kind ?? null"
+                [kind]="helpKind()"
+                [effortGoal]="effortGoal()"
                 [lastTime]="lastTime()"
                 [showRir]="step()?.spec?.kind !== 'aproximacion'"
                 [repsText]="step() ? repsOf(step()!.spec.reps) : repsWords(c.item)"
@@ -443,6 +463,8 @@ const GUIDE_OPTIONS = [
               } @else if (rirChosen() === null && !c.timed) {
                 <app-rir-picker
                   [options]="rirOptions"
+                  [simple]="tm.effortInput() === 'simple'"
+                  [showRpe]="tm.showRpe()"
                   [target]="target"
                   [context]="setTitle()"
                   (chosen)="chooseRir($event)"
@@ -577,19 +599,31 @@ const GUIDE_OPTIONS = [
             <app-question-card
               key="session_rpe"
               [number]="num('session_rpe')"
-              title="¿Qué tan duro fue hoy?"
-              hint="1 es muy suave, como caminar; 10 es lo más duro que puedes."
+              [title]="tm.sessionFeel() === 'faces' ? '¿Cómo te sentiste?' : '¿Qué tan duro fue hoy?'"
+              [hint]="
+                tm.sessionFeel() === 'faces'
+                  ? 'Elige la carita que mejor describe cómo fue el entrenamiento de hoy.'
+                  : '1 es muy suave, como caminar; 10 es lo más duro que puedes.'
+              "
               [answered]="isAnswered('session_rpe')"
               [invalid]="isInvalid('session_rpe')"
             >
-              <app-scale-picker
-                label="¿Qué tan duro fue el entrenamiento de hoy?"
-                low="Muy fácil"
-                high="Al límite"
-                [values]="srpeScale"
-                [value]="sessionRpe()"
-                (picked)="sessionRpe.set($event)"
-              ></app-scale-picker>
+              @if (tm.sessionFeel() === 'faces') {
+                <app-faces-picker
+                  label="¿Cómo te sentiste en el entrenamiento de hoy?"
+                  [value]="sessionFace()"
+                  (picked)="sessionRpe.set(srpeFromFace($event))"
+                ></app-faces-picker>
+              } @else {
+                <app-scale-picker
+                  label="¿Qué tan duro fue el entrenamiento de hoy?"
+                  low="Muy fácil"
+                  high="Al límite"
+                  [values]="srpeScale"
+                  [value]="sessionRpe()"
+                  (picked)="sessionRpe.set($event)"
+                ></app-scale-picker>
+              }
               <p class="hint center-text effort">{{ sessionRpe() ? srpeLabel(sessionRpe()!) : '' }}</p>
             </app-question-card>
 
@@ -1338,10 +1372,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly alerts = inject(AlertController);
   private readonly toasts = inject(ToastController);
+  /** Qué se muestra y cómo se registra el esfuerzo según el modo de entrenamiento (nunca se compara el modo). */
+  readonly tm = inject(TrainingModeService);
   /** Borrador del entrenamiento en curso, ligado a la persona con sesión al abrir la pantalla. */
   private readonly drafts = inject(DraftService).forCurrentUser();
 
   readonly rirOptions = RIR_OPTIONS;
+  protected readonly srpeFromFace = srpeFromFace;
   readonly guideOptions = GUIDE_OPTIONS;
   readonly srpeScale = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
@@ -1584,8 +1621,17 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const specs = c.plan.set_plan;
     const spec = specs[this.setNumber() - 1];
     if (!spec) return null;
-    const nth = specs.slice(0, this.setNumber() - 1).filter((x) => x.kind === spec.kind).length + 1;
-    const total = specs.filter((x) => x.kind === spec.kind).length;
+    // Sin tipos de serie a la vista: las series de trabajo se numeran juntas y el drop set se llama "Serie extra".
+    const plain = (k: string) => k !== 'aproximacion' && k !== 'drop';
+    const hideKinds = !this.tm.showSetKinds() && plain(spec.kind);
+    const nth = hideKinds
+      ? specs.slice(0, this.setNumber() - 1).filter((x) => plain(x.kind)).length + 1
+      : specs.slice(0, this.setNumber() - 1).filter((x) => x.kind === spec.kind).length + 1;
+    const total = hideKinds
+      ? specs.filter((x) => plain(x.kind)).length
+      : specs.filter((x) => x.kind === spec.kind).length;
+    if (hideKinds) return { spec, title: `Serie ${nth} de ${total}`, short: `Serie ${nth}` };
+    if (!this.tm.showSetKinds() && spec.kind === 'drop') return { spec, title: 'Serie extra', short: 'Serie extra' };
     switch (spec.kind) {
       case 'aproximacion':
         return { spec, title: `Calentamiento ${nth} de ${total}`, short: `Calentamiento ${nth}` };
@@ -1601,6 +1647,28 @@ export class WorkoutPage implements OnInit, OnDestroy {
         return { spec, title: `Serie ${nth} de ${total}`, short: `Serie ${nth}` };
     }
   });
+
+  /** Tipo de serie que explica la ayuda de la serie en curso: sin tipos a la vista solo el calentamiento y la serie extra. */
+  readonly helpKind = computed(() => {
+    const kind = this.step()?.spec.kind ?? null;
+    if (this.tm.showSetKinds()) return kind;
+    return kind === 'aproximacion' ? kind : kind === 'drop' ? 'drop_basico' : null;
+  });
+
+  /** Esfuerzo ideal de hoy con las palabras del registro simple; null cuando se muestra el objetivo en repeticiones. */
+  effortGoal(): string | null {
+    return this.tm.effortInput() === 'simple' ? idealEffortLabels(this.target).join(' o ') : null;
+  }
+
+  /** Indicación de carga sin kilos ni porcentajes (sube / mantén / baja); null si se muestra el detalle o no hay datos. */
+  readonly adviceCue = computed(() => {
+    if (this.tm.loadAdvice() !== 'cue') return null;
+    const cue = loadCue(this.current()?.advice.progression);
+    return cue ? LOAD_CUE_LABELS[cue] : null;
+  });
+
+  /** Carita (1-5) de la calificación de la sesión, si ya se eligió. */
+  readonly sessionFace = computed(() => faceFromSrpe(this.sessionRpe()));
 
   /** Motivo de la carga del motor: no se muestra antes de aproximaciones, back-off ni drop (hablaría de otra carga). */
   readonly restReason = computed(() => {
@@ -2018,9 +2086,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
             value: next,
             label: formatLoad(next, settings.unit, settings.unitLabel),
             text:
-              rir > hi
-                ? `Te sobraron ${rir >= 4 ? '4 o más' : rir}: si quieres, haz la siguiente serie más exigente.`
-                : `Fue muy pesado (te quedaban ${rir}): si quieres, haz la siguiente serie más liviana.`,
+              this.tm.loadAdvice() === 'cue'
+                ? `${LOAD_CUE_LABELS[loadCueFromDelta(next - (w ?? 0), c.advice.mode)]} en la siguiente serie, si quieres.`
+                : rir > hi
+                  ? `Te sobraron ${rir >= 4 ? '4 o más' : rir}: si quieres, haz la siguiente serie más exigente.`
+                  : `Fue muy pesado (te quedaban ${rir}): si quieres, haz la siguiente serie más liviana.`,
           },
     );
     const prevSpec = this.step()?.spec;

@@ -8,7 +8,7 @@
  *  - advertencia: conviene corregirlo, pero la persona decide.
  *  - recomendación: sugerencia de mejora.
  */
-import { gearFor } from '../equipment';
+import { availableGear, gearFor } from '../equipment';
 import { bigGroupRange } from '../evidence/programming';
 import type { Exercise, ExerciseContraindication } from '../models';
 import { strengthMinutes } from '../routine/prescription';
@@ -122,7 +122,7 @@ export function exerciseBlockReasons(ex: Exercise, ctx: SafetyContext): BlockRea
 
 /** Alternativas seguras: mismo músculo principal o patrón, no bloqueadas; orden determinista. */
 function alternativesFor(ex: Exercise, ctx: SafetyContext, catalog: Map<string, Exercise>): string[] {
-  const gear = new Set(ctx.equipment);
+  const gear = availableGear(ctx.equipment);
   const ranked: { id: string; tier: number; gear: number }[] = [];
   for (const alt of catalog.values()) {
     if (alt.id === ex.id || NOT_FOR_ROUTINE.test(alt.name) || isWork(alt) !== isWork(ex)) continue;
@@ -150,7 +150,7 @@ function itemMinutes(ex: Exercise, it: PlanItemLite): number {
 /** Valida un plan semanal. No modifica la entrada. */
 export function validatePlan(days: PlanDayLite[], ctx: SafetyContext, catalog: Map<string, Exercise>): SafetyFinding[] {
   const out: SafetyFinding[] = [];
-  const gear = new Set(ctx.equipment);
+  const gear = availableGear(ctx.equipment);
   const all: PlanItemLite[] = [];
   const maxMinutes = ctx.session_minutes ? ctx.session_minutes * 1.1 : DEFAULT_MAX_MINUTES;
 

@@ -1,8 +1,18 @@
-import { Component, computed, inject, type OnInit } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { AlertController, IonContent, IonHeader, IonIcon, IonTitle, IonToolbar, ModalController } from '@ionic/angular';
+import {
+  AlertController,
+  IonContent,
+  IonHeader,
+  IonIcon,
+  IonTitle,
+  IonToolbar,
+  ModalController,
+  ToastController,
+} from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
+  addCircleOutline,
   barbellOutline,
   chatbubbleEllipsesOutline,
   chevronForwardOutline,
@@ -14,12 +24,17 @@ import {
 } from 'ionicons/icons';
 
 import { AuthService } from '../../core/auth.service';
+import { ExerciseService } from '../../core/exercise.service';
 import { MessageService } from '../../core/message.service';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
+import { OwnExerciseService } from '../../core/own-exercise.service';
 import { ProfileService } from '../../core/profile.service';
+import { TrainingModeService } from '../../core/training-mode.service';
+import { TRAINING_MODES, TRAINING_MODE_LABELS, type TrainingMode } from '../../core/training/training-mode';
 import { WorkoutService } from '../../core/workout.service';
 import { count } from '../../shared/plural';
 import { goalLabel } from '../../shared/goal-label';
+import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { askGear } from '../../shared/gear-modal.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
@@ -29,6 +44,12 @@ interface MeLink {
   title: string;
   detail: string;
   badge?: boolean;
+}
+
+interface ModeChoice {
+  value: TrainingMode;
+  label: string;
+  detail: string;
 }
 
 interface MeGroup {
@@ -82,6 +103,40 @@ interface MeGroup {
               <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
             </button>
           </div>
+        </section>
+
+        <section class="grp" aria-labelledby="g-propios">
+          <h2 id="g-propios">Tus ejercicios</h2>
+          <div class="rows">
+            <a class="row" routerLink="/ejercicios-propios">
+              <span class="ico" aria-hidden="true"><ion-icon name="add-circle-outline"></ion-icon></span>
+              <span class="txt"
+                ><span class="t">Mis ejercicios</span><span class="d">{{ ownDetail() }}</span></span
+              >
+              <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+            </a>
+          </div>
+        </section>
+
+        <section class="grp" aria-labelledby="g-modo">
+          <h2 id="g-modo">Modo de entrenamiento</h2>
+          <fieldset class="modes" [disabled]="!tm.loaded() || savingMode()">
+            <legend class="pz-sr-only">Modo de entrenamiento</legend>
+            @for (m of modeChoices; track m.value) {
+              <label class="mode" [class.on]="m.value === shownMode()">
+                <input
+                  type="radio"
+                  name="training-mode"
+                  [value]="m.value"
+                  [checked]="m.value === shownMode()"
+                  (change)="chooseMode(m.value)"
+                />
+                <span class="t">{{ m.label }}</span>
+                <span class="d">{{ m.detail }}</span>
+              </label>
+            }
+          </fieldset>
+          <p class="hint">Cambiar de modo no borra ni modifica tus rutinas, tu historial ni tus datos.</p>
         </section>
 
         @for (g of groups; track g.title) {
@@ -150,6 +205,60 @@ interface MeGroup {
     .grp h2 {
       margin: 0 0 var(--pz-space-2);
       font-size: 1.4rem;
+    }
+    /* Selector de modo: dos tarjetas con radio nativo (flechas del teclado y lectores de pantalla sin código extra). */
+    .modes {
+      display: grid;
+      gap: var(--pz-space-2);
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+    .mode {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-height: 64px;
+      box-sizing: border-box;
+      padding: var(--pz-space-3) var(--pz-space-4);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      cursor: pointer;
+    }
+    .mode.on {
+      border: var(--pz-border-card) solid var(--pz-ink);
+      background: var(--pz-section);
+      color: var(--pz-ink);
+      box-shadow: var(--pz-shadow-btn);
+    }
+    .mode.on .d {
+      color: var(--pz-ink-2);
+    }
+    .mode input:focus-visible {
+      outline: 0;
+    }
+    .mode input {
+      position: absolute;
+      opacity: 0;
+      inset: 0;
+      margin: 0;
+      cursor: pointer;
+    }
+    .mode:has(input:focus-visible) {
+      outline: 3px solid var(--pz-accent-text);
+      outline-offset: 2px;
+    }
+    .modes:disabled .mode {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .hint {
+      margin: var(--pz-space-2) 0 0;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
     }
     .grp.out {
       margin-top: var(--pz-space-5);
@@ -254,6 +363,11 @@ export class MePage implements OnInit {
   private readonly alerts = inject(AlertController);
   private readonly modals = inject(ModalController);
   private readonly workouts = inject(WorkoutService);
+  private readonly toasts = inject(ToastController);
+  private readonly catalog = inject(ExerciseService);
+  private readonly own = inject(OwnExerciseService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly tm = inject(TrainingModeService);
   readonly msgs = inject(MessageService);
 
   readonly groups: readonly MeGroup[] = [
@@ -290,6 +404,25 @@ export class MePage implements OnInit {
     },
   ];
 
+  readonly modeChoices: readonly ModeChoice[] = TRAINING_MODES.map((value) => ({
+    value,
+    label: TRAINING_MODE_LABELS[value],
+    detail:
+      value === 'basico'
+        ? 'Lo esencial: series, repeticiones, peso y cómo te sentiste. Sin siglas ni cifras técnicas.'
+        : 'Todo el detalle: repeticiones en reserva (RIR y RPE), fuerza estimada (1RM), volumen por músculo e informe completo.',
+  }));
+  /** Modo elegido mientras se guarda (null = el del perfil). Si falla, vuelve al del perfil. */
+  private readonly pendingMode = signal<TrainingMode | null>(null);
+  readonly shownMode = computed(() => this.pendingMode() ?? this.tm.mode());
+  readonly savingMode = computed(() => this.pendingMode() !== null);
+
+  /** Cuántos ejercicios propios tengo (los de mi pareja no cuentan). */
+  readonly ownDetail = computed(() => {
+    const n = this.own.mine().length;
+    return n > 0 ? count(n, 'ejercicio propio', 'ejercicios propios') : 'Crea los que no están en el catálogo';
+  });
+
   readonly goal = computed(() => goalLabel(this.profiles.health()?.goal));
   readonly places = computed(() => this.profiles.health()?.places ?? []);
   readonly gearDetail = computed(() => {
@@ -306,6 +439,7 @@ export class MePage implements OnInit {
 
   constructor() {
     addIcons({
+      addCircleOutline,
       personOutline,
       heartOutline,
       barbellOutline,
@@ -319,11 +453,36 @@ export class MePage implements OnInit {
 
   ngOnInit() {
     void this.msgs.refresh();
+    // El conteo de ejercicios propios sale del catálogo; si no carga, queda el texto de invitación.
+    void this.catalog.ensureLoaded().catch(() => undefined);
   }
 
   firstName(): string {
     const name = this.profiles.profile()?.full_name?.trim();
     return name ? name.split(/\s+/)[0] : '';
+  }
+
+  /** Cambia el modo: solo toca esa preferencia, nunca las rutinas ni el historial. Si falla, vuelve al anterior. */
+  async chooseMode(mode: TrainingMode) {
+    if (this.savingMode() || mode === this.tm.mode()) return;
+    this.pendingMode.set(mode);
+    try {
+      await this.tm.setMode(mode);
+      this.pendingMode.set(null);
+      await presentFeedbackToast(this.toasts, `Modo ${TRAINING_MODE_LABELS[mode].toLowerCase()} activado.`);
+    } catch {
+      this.pendingMode.set(null);
+      this.syncRadios();
+      await presentFeedbackToast(this.toasts, 'No pudimos cambiar el modo. Inténtalo de nuevo.', 'warning');
+    }
+  }
+
+  /** El radio que tocó la persona queda marcado por el navegador aunque el cambio falle: se devuelve al modo real. */
+  private syncRadios() {
+    const shown = this.tm.mode();
+    for (const r of this.host.nativeElement.querySelectorAll<HTMLInputElement>('input[name="training-mode"]')) {
+      r.checked = r.value === shown;
+    }
   }
 
   /** Abre el equipo del lugar de entrenamiento; con varios lugares, primero pregunta cuál. */

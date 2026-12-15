@@ -46,9 +46,20 @@ migrations() {
   done
 }
 
+# Huella (md5 de pg_get_functiondef) de las funciones que una reversa NO debe regresar a versiones viejas.
+SNAP_FNS="'log_workout','audit_row','purge_audit_log','invite_partner','my_partner','save_onboarding'"
+snapshot_fns() {
+  psqlc -d "$DB" -At -c "select p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ($SNAP_FNS) order by 1"
+}
+PRE026=""
+
 apply_migrations() {
   local tag="$1" f
   for f in $(migrations); do
+    # Antes de la 026 (primera pasada) se toma la huella para comprobar que su reversa no regresa funciones.
+    [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 026_* ]] && PRE026="$(snapshot_fns)"
     run_step "$tag $(basename "$f")" --single-transaction -o /dev/null < "$f"
   done
 }
@@ -100,6 +111,18 @@ for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
     cat "$down"
     for f in $(grep -oP '^-- reapply: \K.*' "$down"); do printf '\n'; cat "$MIG/$f"; done
   )
+  # La reversa de la 026 debe dejar log_workout, audit_row, purge_audit_log, invite_partner, my_partner y
+  # save_onboarding idénticas a como estaban antes de aplicarla.
+  if [[ "$(basename "$down")" == 026_* ]]; then
+    post="$(snapshot_fns)"
+    if [[ -n "$PRE026" && "$PRE026" == "$post" ]]; then
+      echo "   ok  la reversa 026 no regresó funciones (md5 de $(wc -l <<< "$post") definiciones iguales)"
+    else
+      echo "   FALLA  la reversa 026 cambió funciones respecto a antes de la 026" >&2
+      diff <(echo "$PRE026") <(echo "$post") >&2
+      FAILED+=("reversa 026 conserva funciones")
+    fi
+  fi
 done
 left="$(psqlc -d "$DB" -At -c "select string_agg(table_name, ', ') from information_schema.tables where table_schema = 'public' and table_name in ('muscles','movement_patterns','exercise_muscles','exercise_load_settings','load_recommendations','weekly_reports','fitness_goals','body_measurements','partner_links','audit_log')")"
 if [[ -n "$left" ]]; then

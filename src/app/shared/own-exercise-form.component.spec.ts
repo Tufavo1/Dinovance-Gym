@@ -3,10 +3,14 @@ import { TestBed } from '@angular/core/testing';
 import { AlertController, ModalController } from '@ionic/angular';
 
 import { DraftService } from '../core/drafts.service';
+import { requiredGear } from '../core/equipment';
 import { ExerciseService } from '../core/exercise.service';
+import type { Exercise } from '../core/models';
 import { OwnExerciseService } from '../core/own-exercise.service';
 import { OwnExerciseError } from '../core/own-exercises/own-exercise-errors';
 import { validateOwnExercise, type OwnExerciseInput } from '../core/own-exercises/own-exercise.model';
+import { TrainingModeService } from '../core/training-mode.service';
+import { fakeTrainingMode } from './testing/training-mode.fake';
 import { fieldOf, OwnExerciseFormComponent } from './own-exercise-form.component';
 
 describe('OwnExerciseFormComponent', () => {
@@ -14,9 +18,11 @@ describe('OwnExerciseFormComponent', () => {
   let update: ReturnType<typeof vi.fn>;
   let dismiss: ReturnType<typeof vi.fn>;
   let store: Map<string, unknown>;
+  let catalog: ReturnType<typeof signal<Exercise[]>>;
 
   beforeEach(() => {
     store = new Map();
+    catalog = signal<Exercise[]>([]);
     create = vi.fn(async () => 'own-1');
     update = vi.fn(async () => undefined);
     dismiss = vi.fn(async () => true);
@@ -25,7 +31,7 @@ describe('OwnExerciseFormComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: OwnExerciseService, useValue: { create, update, loadImages: async () => undefined } },
-        { provide: ExerciseService, useValue: { storageUrls: signal(new Map()) } },
+        { provide: ExerciseService, useValue: { storageUrls: signal(new Map()), exercises: catalog } },
         { provide: ModalController, useValue: { dismiss } },
         {
           provide: AlertController,
@@ -218,5 +224,131 @@ describe('OwnExerciseFormComponent', () => {
     const { c } = setup('Banca sueca');
     expect(c.primary()).toBe('chest');
     expect(c.visibility()).toBe('pareja');
+  });
+
+  describe('según el modo de entrenamiento', () => {
+    const ids = ['oe-name', 'oe-primary', 'oe-equipment', 'oe-pattern', 'oe-category', 'oe-steps'];
+    const present = (el: HTMLElement) => ids.filter((id) => el.querySelector(`#${id}`));
+
+    function setupMode(mode: 'basico' | 'avanzado') {
+      TestBed.overrideProvider(TrainingModeService, { useValue: fakeTrainingMode(mode) });
+      return setup();
+    }
+
+    it('básico: solo nombre, músculo, equipo y fotos; el resto va plegado en "Más detalles"', () => {
+      const { fixture } = setupMode('basico');
+      const el = fixture.nativeElement as HTMLElement;
+      expect(present(el)).toEqual(['oe-name', 'oe-primary', 'oe-equipment']);
+      expect(el.querySelector('#oe-photos-label')).toBeTruthy();
+      const toggle = el.querySelector<HTMLButtonElement>('.more-toggle')!;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.getAttribute('aria-controls')).toBe('oe-more');
+      toggle.click();
+      fixture.detectChanges();
+      expect(present(el)).toEqual(ids);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('básico: si falta el patrón (obligatorio) al enviar, "Más detalles" se abre y marca el error', async () => {
+      const { fixture, c } = setupMode('basico');
+      c.primary.set('neck');
+      c.equipment.set('dumbbell');
+      await c.submit();
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      expect(create).not.toHaveBeenCalled();
+      expect(el.querySelector('#oe-err-pattern')?.getAttribute('role')).toBe('alert');
+      expect(el.querySelector('.more-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('básico: con solo nombre + músculo + equipo se guarda sin abrir "Más detalles"', async () => {
+      const { fixture, c } = setupMode('basico');
+      c.onPrimary('chest');
+      c.onEquipment('dumbbell');
+      await c.submit();
+      fixture.detectChanges();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0]).toMatchObject({ movement_pattern: 'empuje_horizontal', category: 'strength' });
+      expect(c.moreOpen()).toBe(false);
+    });
+
+    it('el patrón propuesto sigue al músculo, pero uno elegido a mano no se pisa', () => {
+      const { c } = setupMode('avanzado');
+      c.onPrimary('chest');
+      expect(c.pattern()).toBe('empuje_horizontal');
+      c.onPrimary('lats');
+      expect(c.pattern()).toBe('traccion_vertical');
+      c.onPattern('traccion_horizontal');
+      c.onPrimary('quadriceps');
+      expect(c.pattern()).toBe('traccion_horizontal');
+    });
+
+    it('sin propuesta posible (cuello) el patrón queda vacío y el envío abre "Más detalles"', async () => {
+      const { c } = setupMode('basico');
+      c.onPrimary('neck');
+      c.onEquipment('bands');
+      expect(c.pattern()).toBe('');
+      await c.submit();
+      expect(create).not.toHaveBeenCalled();
+      expect(c.moreOpen()).toBe(true);
+    });
+
+    it('avanzado: todo visible y sin botón de plegar', () => {
+      const { fixture } = setupMode('avanzado');
+      const el = fixture.nativeElement as HTMLElement;
+      expect(present(el)).toEqual(ids);
+      expect(el.querySelector('.more-toggle')).toBeNull();
+    });
+  });
+
+  describe('casos reales de nombre y equipo', () => {
+    it.each([
+      ['Sentadilla con barra safety squat', 'barbell', 'quadriceps', ['barra', 'rack']],
+      ['Thruster con wall ball', 'medicine ball', 'quadriceps', ['balon_medicinal']],
+      ['Press militar con barra romana', 'barbell', 'shoulders', ['barra']],
+      ['Remo con barra romana', 'barbell', 'lats', ['barra']],
+    ])('%s se crea y requiredGear le da equipo coherente', async (name, equipment, muscle, gear) => {
+      const { fixture, c } = setup(name);
+      c.primary.set(muscle);
+      c.equipment.set(equipment);
+      c.pattern.set('empuje_horizontal');
+      await c.submit();
+      expect(create).toHaveBeenCalledTimes(1);
+      const input = create.mock.calls[0][0] as OwnExerciseInput;
+      expect(input).toMatchObject({ name, equipment });
+      expect(requiredGear({ name, equipment, category: 'strength' } as unknown as Exercise)).toEqual(gear);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.gear-warn')).toBeNull();
+    });
+  });
+
+  describe('aviso de implemento no marcable', () => {
+    it('el nombre exige cadenas y nadie las ofrece: avisa antes de guardar, en una región role=status', () => {
+      const { fixture, c } = setup('Press banca con chains');
+      c.equipment.set('barbell');
+      fixture.detectChanges();
+      const region = (fixture.nativeElement as HTMLElement).querySelector('.gear-status')!;
+      expect(region.getAttribute('role')).toBe('status');
+      expect(region.textContent).toContain('Este nombre hace que el ejercicio pida Cadenas para barra');
+      expect(c.gearWarning()).toBe('Cadenas para barra');
+    });
+
+    it('si el catálogo ya usa ese implemento (se puede marcar), no avisa', () => {
+      catalog.set([{ id: 'k', name: 'Chain Press', equipment: 'barbell', category: 'strength' } as Exercise]);
+      const { fixture, c } = setup('Press banca con chains');
+      c.equipment.set('barbell');
+      fixture.detectChanges();
+      expect(c.gearWarning()).toBe('');
+      expect(fixture.nativeElement.querySelector('.gear-warn')).toBeNull();
+    });
+
+    it('avisar no impide guardar', async () => {
+      const { c } = setup('Press banca con chains');
+      c.primary.set('chest');
+      c.equipment.set('barbell');
+      c.pattern.set('empuje_horizontal');
+      await c.submit();
+      expect(create).toHaveBeenCalledTimes(1);
+    });
   });
 });

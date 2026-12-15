@@ -2,6 +2,7 @@ import { Component, computed, input, output, signal, viewChild, type ElementRef 
 import { IonButton, IonIcon } from '@ionic/angular';
 
 import type { LoadSettings } from '../../../core/progression/load-units';
+import { DROP_LABEL_BASIC } from '../../../core/training/training-mode';
 import { LoadInputComponent } from '../../../shared/load-input.component';
 import { ExplainComponent } from './explain.component';
 
@@ -9,6 +10,8 @@ const KIND_HELP: Record<string, string> = {
   aproximacion: 'Series ligeras para entrar en calor. No cuentan como trabajo del día.',
   top: 'Tu serie más pesada. Las siguientes serán más livianas.',
   backoff: 'Bajas un poco el peso para sumar más repeticiones con buena técnica.',
+  /** Drop set tal como se nombra cuando no se muestran las siglas ni los tipos de serie. */
+  drop_basico: DROP_LABEL_BASIC,
   drop: 'Bajas el peso y sigues sin descansar para terminar de cansar el músculo.',
 };
 
@@ -29,7 +32,11 @@ const KIND_HELP: Record<string, string> = {
     <section class="goal pz-fill-pink pz-sticker">
       <p class="goal-line strong">Haz {{ repsText() }} repeticiones{{ withLoad() }}.</p>
       @if (showRir()) {
-        <p class="goal-line">Para cuando sientas que te quedan {{ target()[0] }} o {{ target()[1] }} más.</p>
+        @if (effortGoal(); as g) {
+          <p class="goal-line">Esfuerzo ideal hoy: {{ g }}.</p>
+        } @else {
+          <p class="goal-line">Para cuando sientas que te quedan {{ target()[0] }} o {{ target()[1] }} más.</p>
+        }
       }
       @if (lastTime(); as last) {
         <p class="goal-line last">La vez pasada: {{ last }}</p>
@@ -207,6 +214,8 @@ export class SetEntryComponent {
   readonly kind = input<string | null>(null);
   /** Las aproximaciones no piden el esfuerzo. */
   readonly showRir = input(true);
+  /** Esfuerzo ideal con las palabras del registro simple ("Justo"); si viene, reemplaza la meta en repeticiones. */
+  readonly effortGoal = input<string | null>(null);
   /** Repeticiones objetivo ya redactadas ("8 a 10"). */
   readonly repsText = input.required<string>();
   /** " con 80 kg" o vacío. */
