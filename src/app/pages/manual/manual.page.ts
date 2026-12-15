@@ -308,6 +308,10 @@ function searchText(value: string): string {
                 }
               </section>
             } @else {
+              <div class="create-own">
+                <span>¿No está en la lista?</span>
+                <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+              </div>
               <div class="browse-heading">
                 <h3>Explorar por zona</h3>
                 <ion-button fill="outline" [attr.aria-expanded]="showMap()" (click)="showMap.set(!showMap())">{{

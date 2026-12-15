@@ -12,6 +12,7 @@ import {
 } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
+  addCircleOutline,
   barbellOutline,
   chatbubbleEllipsesOutline,
   chevronForwardOutline,
@@ -23,8 +24,10 @@ import {
 } from 'ionicons/icons';
 
 import { AuthService } from '../../core/auth.service';
+import { ExerciseService } from '../../core/exercise.service';
 import { MessageService } from '../../core/message.service';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
+import { OwnExerciseService } from '../../core/own-exercise.service';
 import { ProfileService } from '../../core/profile.service';
 import { TrainingModeService } from '../../core/training-mode.service';
 import { TRAINING_MODES, TRAINING_MODE_LABELS, type TrainingMode } from '../../core/training/training-mode';
@@ -99,6 +102,19 @@ interface MeGroup {
               >
               <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
             </button>
+          </div>
+        </section>
+
+        <section class="grp" aria-labelledby="g-propios">
+          <h2 id="g-propios">Tus ejercicios</h2>
+          <div class="rows">
+            <a class="row" routerLink="/ejercicios-propios">
+              <span class="ico" aria-hidden="true"><ion-icon name="add-circle-outline"></ion-icon></span>
+              <span class="txt"
+                ><span class="t">Mis ejercicios</span><span class="d">{{ ownDetail() }}</span></span
+              >
+              <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+            </a>
           </div>
         </section>
 
@@ -348,6 +364,8 @@ export class MePage implements OnInit {
   private readonly modals = inject(ModalController);
   private readonly workouts = inject(WorkoutService);
   private readonly toasts = inject(ToastController);
+  private readonly catalog = inject(ExerciseService);
+  private readonly own = inject(OwnExerciseService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly tm = inject(TrainingModeService);
   readonly msgs = inject(MessageService);
@@ -399,6 +417,12 @@ export class MePage implements OnInit {
   readonly shownMode = computed(() => this.pendingMode() ?? this.tm.mode());
   readonly savingMode = computed(() => this.pendingMode() !== null);
 
+  /** Cuántos ejercicios propios tengo (los de mi pareja no cuentan). */
+  readonly ownDetail = computed(() => {
+    const n = this.own.mine().length;
+    return n > 0 ? count(n, 'ejercicio propio', 'ejercicios propios') : 'Crea los que no están en el catálogo';
+  });
+
   readonly goal = computed(() => goalLabel(this.profiles.health()?.goal));
   readonly places = computed(() => this.profiles.health()?.places ?? []);
   readonly gearDetail = computed(() => {
@@ -415,6 +439,7 @@ export class MePage implements OnInit {
 
   constructor() {
     addIcons({
+      addCircleOutline,
       personOutline,
       heartOutline,
       barbellOutline,
@@ -428,6 +453,8 @@ export class MePage implements OnInit {
 
   ngOnInit() {
     void this.msgs.refresh();
+    // El conteo de ejercicios propios sale del catálogo; si no carga, queda el texto de invitación.
+    void this.catalog.ensureLoaded().catch(() => undefined);
   }
 
   firstName(): string {

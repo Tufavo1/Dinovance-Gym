@@ -3,7 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { AlertController, ModalController } from '@ionic/angular';
 
 import { DraftService } from '../core/drafts.service';
+import { requiredGear } from '../core/equipment';
 import { ExerciseService } from '../core/exercise.service';
+import type { Exercise } from '../core/models';
 import { OwnExerciseService } from '../core/own-exercise.service';
 import { OwnExerciseError } from '../core/own-exercises/own-exercise-errors';
 import { validateOwnExercise, type OwnExerciseInput } from '../core/own-exercises/own-exercise.model';
@@ -16,9 +18,11 @@ describe('OwnExerciseFormComponent', () => {
   let update: ReturnType<typeof vi.fn>;
   let dismiss: ReturnType<typeof vi.fn>;
   let store: Map<string, unknown>;
+  let catalog: ReturnType<typeof signal<Exercise[]>>;
 
   beforeEach(() => {
     store = new Map();
+    catalog = signal<Exercise[]>([]);
     create = vi.fn(async () => 'own-1');
     update = vi.fn(async () => undefined);
     dismiss = vi.fn(async () => true);
@@ -27,7 +31,7 @@ describe('OwnExerciseFormComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: OwnExerciseService, useValue: { create, update, loadImages: async () => undefined } },
-        { provide: ExerciseService, useValue: { storageUrls: signal(new Map()) } },
+        { provide: ExerciseService, useValue: { storageUrls: signal(new Map()), exercises: catalog } },
         { provide: ModalController, useValue: { dismiss } },
         {
           provide: AlertController,
@@ -294,6 +298,57 @@ describe('OwnExerciseFormComponent', () => {
       const el = fixture.nativeElement as HTMLElement;
       expect(present(el)).toEqual(ids);
       expect(el.querySelector('.more-toggle')).toBeNull();
+    });
+  });
+
+  describe('casos reales de nombre y equipo', () => {
+    it.each([
+      ['Sentadilla con barra safety squat', 'barbell', 'quadriceps', ['barra', 'rack']],
+      ['Thruster con wall ball', 'medicine ball', 'quadriceps', ['balon_medicinal']],
+      ['Press militar con barra romana', 'barbell', 'shoulders', ['barra']],
+      ['Remo con barra romana', 'barbell', 'lats', ['barra']],
+    ])('%s se crea y requiredGear le da equipo coherente', async (name, equipment, muscle, gear) => {
+      const { fixture, c } = setup(name);
+      c.primary.set(muscle);
+      c.equipment.set(equipment);
+      c.pattern.set('empuje_horizontal');
+      await c.submit();
+      expect(create).toHaveBeenCalledTimes(1);
+      const input = create.mock.calls[0][0] as OwnExerciseInput;
+      expect(input).toMatchObject({ name, equipment });
+      expect(requiredGear({ name, equipment, category: 'strength' } as unknown as Exercise)).toEqual(gear);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.gear-warn')).toBeNull();
+    });
+  });
+
+  describe('aviso de implemento no marcable', () => {
+    it('el nombre exige cadenas y nadie las ofrece: avisa antes de guardar, en una región role=status', () => {
+      const { fixture, c } = setup('Press banca con chains');
+      c.equipment.set('barbell');
+      fixture.detectChanges();
+      const region = (fixture.nativeElement as HTMLElement).querySelector('.gear-status')!;
+      expect(region.getAttribute('role')).toBe('status');
+      expect(region.textContent).toContain('Este nombre hace que el ejercicio pida Cadenas para barra');
+      expect(c.gearWarning()).toBe('Cadenas para barra');
+    });
+
+    it('si el catálogo ya usa ese implemento (se puede marcar), no avisa', () => {
+      catalog.set([{ id: 'k', name: 'Chain Press', equipment: 'barbell', category: 'strength' } as Exercise]);
+      const { fixture, c } = setup('Press banca con chains');
+      c.equipment.set('barbell');
+      fixture.detectChanges();
+      expect(c.gearWarning()).toBe('');
+      expect(fixture.nativeElement.querySelector('.gear-warn')).toBeNull();
+    });
+
+    it('avisar no impide guardar', async () => {
+      const { c } = setup('Press banca con chains');
+      c.primary.set('chest');
+      c.equipment.set('barbell');
+      c.pattern.set('empuje_horizontal');
+      await c.submit();
+      expect(create).toHaveBeenCalledTimes(1);
     });
   });
 });

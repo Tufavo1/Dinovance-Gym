@@ -179,6 +179,36 @@ describe('ManualPage', () => {
     expect(page.day().map((i) => i.exercise.id)).toEqual(['propio-1']);
   });
 
+  it('con el buscador vacío "Crear ejercicio" se ve junto a "Explorar por zona" y abre el formulario sin nombre', async () => {
+    const { page, fixture } = await setup();
+    page.mode.set('agregar');
+    page.query.set('');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const btn = [...el.querySelectorAll('.create-own ion-button')].find((b) =>
+      b.textContent?.includes('Crear ejercicio'),
+    );
+    expect(btn).toBeTruthy();
+    expect(el.textContent).toContain('Explorar por zona');
+    const own = { ...ex('propio-2'), name: 'Remo propio', owner_id: 'u1', primary_muscles: ['lats'] } as Exercise;
+    ownCreate.mockResolvedValue(own);
+    page.days.set([[], []]);
+    (btn as HTMLElement).click();
+    await vi.waitFor(() => expect(page.day().map((i) => i.exercise.id)).toEqual(['propio-2']));
+    expect(ownCreate).toHaveBeenCalledWith('');
+  });
+
+  it('lo creado pasa por canAdd: si el día no lo admite, no se agrega y se avisa', async () => {
+    const { page } = await setup();
+    // 'a' ya está en el día: canAdd lo niega por repetido (los demás límites usan el mismo camino).
+    ownCreate.mockResolvedValue({ ...ex('a'), owner_id: 'u1' } as Exercise);
+    const alertCreate = vi.spyOn(TestBed.inject(AlertController), 'create');
+    await page.createOwn();
+    expect(page.day().map((i) => i.exercise.id)).toEqual(['a', 'b', 'c']);
+    expect(alertCreate).toHaveBeenCalled();
+    expect(alertCreate.mock.calls[0]?.[0]?.header).toBe('No se puede agregar aquí');
+  });
+
   it('si se cancela el formulario no agrega nada', async () => {
     const { page } = await setup();
     page.days.set([[], []]);

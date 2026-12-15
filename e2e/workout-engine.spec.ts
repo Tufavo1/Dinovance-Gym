@@ -180,6 +180,8 @@ class Backend {
   places = ['gimnasio'];
   /** Modo de entrenamiento que devuelve health_profiles (columna training_mode). */
   trainingMode: 'basico' | 'avanzado' = 'avanzado';
+  /** Ejercicios propios creados con la RPC create_own_exercise: se conservan entre recargas y salen en `exercises`. */
+  ownExercises: Record<string, unknown>[] = [];
 
   constructor(opts: BackendOptions = {}) {
     this.offline = opts.offline ?? false;
@@ -258,7 +260,7 @@ class Backend {
           },
         ];
       case 'exercises':
-        return catalog;
+        return [...catalog, ...this.ownExercises];
       case 'area_muscles':
         return [{ area: 'pecho', muscle: 'chest', risk: 'alto' }];
       case 'routines':
@@ -367,6 +369,30 @@ class Backend {
           partner_shares: true,
         },
       ]);
+    if (path === '/rest/v1/rpc/create_own_exercise') {
+      const p = (req.postDataJSON() as { p_exercise: Record<string, unknown> }).p_exercise;
+      const id = `own-e2e-${this.ownExercises.length + 1}`;
+      this.ownExercises.push({
+        id,
+        name: p['name'],
+        name_es: p['name'], // como la RPC real (migración 024): name_es = nombre
+
+        category: p['category'] ?? 'strength',
+        level: 'beginner',
+        force_type: p['force_type'] ?? null,
+        mechanic: p['mechanic'] ?? null,
+        equipment: p['equipment'],
+        primary_muscles: [p['primary_muscle']],
+        secondary_muscles: p['secondary_muscles'] ?? [],
+        instructions: p['instructions'] ?? [],
+        images: [],
+        movement_pattern: p['movement_pattern'] ?? null,
+        review_status: 'pendiente_revision',
+        owner_id: UID,
+        visibility: p['visibility'] ?? 'personal',
+      });
+      return this.json(route, id);
+    }
     if (path.startsWith('/rest/v1/rpc/')) {
       this.unhandled.push(`${method} ${path}`);
       return this.json(route, null);
@@ -375,7 +401,11 @@ class Backend {
       const table = path.slice('/rest/v1/'.length);
       if (method !== 'GET' && method !== 'HEAD')
         return route.fulfill({ status: 201, headers: this.cors(route), body: '' });
-      const data = this.tableRows(table);
+      let data = this.tableRows(table);
+      const byId = url.searchParams.get('id');
+      if (table === 'exercises' && byId?.startsWith('eq.')) {
+        data = data.filter((r) => (r as { id: string }).id === byId.slice(3));
+      }
       if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
         return data.length === 1
           ? this.json(route, data[0])
@@ -1631,5 +1661,71 @@ test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportaci
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${QA_SHOTS}/login-360-${scheme}.png` });
     }
+  });
+});
+
+test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', () => {
+  /** Rellena y guarda el formulario de ejercicio propio (modo avanzado: todos los campos visibles). */
+  async function fillAndSave(page: Page, name: string) {
+    const modal = page.locator('ion-modal').filter({ has: page.locator('#oe-name') });
+    const nameInput = modal.getByLabel('Nombre del ejercicio');
+    await expect(nameInput).toBeVisible(WAIT);
+    await nameInput.fill(name);
+    await modal.locator('#oe-primary').selectOption('chest');
+    await modal.locator('#oe-equipment').selectOption('dumbbell');
+    await modal.locator('#oe-pattern').selectOption('empuje_horizontal');
+    await modal.getByRole('button', { name: 'Crear ejercicio' }).click();
+    await expect(page.locator('#oe-name')).toHaveCount(0, WAIT);
+  }
+
+  test('Perfil, Mis ejercicios, crear, aparece en la lista y en el buscador del creador manual', async ({ page }) => {
+    const backend = new Backend();
+    backend.places = ['otro_gimnasio'];
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/tu');
+
+    const row = page.getByRole('link', { name: /Mis ejercicios/ });
+    await expect(row).toBeVisible(WAIT);
+    await expect(row).toContainText('Crea los que no están en el catálogo');
+    await row.click();
+    await expect(page).toHaveURL(/\/ejercicios-propios$/);
+    await expect(page.getByText('Aún no tienes ejercicios propios')).toBeVisible(WAIT);
+    const create = page.locator('ion-footer').getByRole('button', { name: 'Crear ejercicio' });
+    expect((await create.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await axeScan(page, 'mis ejercicios (vacío)');
+
+    await create.click();
+    await fillAndSave(page, 'Press sueco propio');
+    const item = page.getByRole('button', { name: /Press sueco propio.*Abrir opciones/ });
+    await expect(item).toBeVisible(WAIT);
+    await expect(item).toContainText('Propio');
+    await expect(item).toContainText('Sin revisar');
+    expect(backend.ownExercises).toHaveLength(1);
+    await axeScan(page, 'mis ejercicios (con lista)');
+
+    await page.goto('/crear-rutina');
+    const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+    await expect(search).toBeVisible(WAIT);
+    await search.fill('press sueco');
+    await expect(
+      page.getByRole('region', { name: 'Resultados de búsqueda' }).getByRole('button', {
+        name: 'Agregar Press sueco propio',
+      }),
+    ).toBeVisible(WAIT);
+  });
+
+  test('creador manual con el buscador vacío: Crear ejercicio lo deja agregado al día', async ({ page }) => {
+    const backend = new Backend();
+    backend.places = ['otro_gimnasio'];
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/crear-rutina');
+    await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
+    await expect(heading(page, 'Explorar por zona')).toBeVisible();
+    await page.getByRole('button', { name: 'Crear ejercicio' }).click();
+    await fillAndSave(page, 'Aperturas propias');
+    await expect(page.getByRole('button', { name: 'Mi día (1)' })).toBeVisible(WAIT);
+    expect(backend.ownExercises).toHaveLength(1);
   });
 });

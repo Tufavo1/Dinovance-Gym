@@ -23,6 +23,8 @@ import { OwnExerciseService } from '../core/own-exercise.service';
 import { TrainingModeService } from '../core/training-mode.service';
 import { MOVEMENT_PATTERNS } from '../core/anatomy/muscles';
 import { toOwnExerciseError } from '../core/own-exercises/own-exercise-errors';
+import { EXTRA_GEAR, GEAR_OPTIONS, gearCounts } from '../core/equipment';
+import { unmarkableGear } from '../core/own-exercises/gear-warning';
 import { suggestPattern } from '../core/own-exercises/suggest';
 import {
   OWN_EXERCISE_CATEGORIES,
@@ -189,6 +191,14 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
         @if (err('equipment'); as m) {
           <p class="field-error" id="oe-err-equipment" role="alert">{{ m }}</p>
         }
+        <div class="gear-status" role="status">
+          @if (gearWarning(); as w) {
+            <p class="gear-warn pz-fill-yellow">
+              Este nombre hace que el ejercicio pida {{ w }}. Ese implemento no se puede marcar en tu equipo, así que la
+              app no te lo recomendará. Si no lo necesitas, cambia el nombre.
+            </p>
+          }
+        </div>
       </div>
       @if (!tm.ownExerciseFullForm()) {
         <button
@@ -389,6 +399,15 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
       color: var(--pz-ink);
       font-weight: 700;
     }
+    .gear-warn {
+      margin: var(--pz-space-2) 0 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-fill);
+      color: var(--pz-ink);
+      font-size: var(--pz-text-sm);
+    }
     .chip:focus-visible {
       outline: 3px solid var(--pz-accent-text);
       outline-offset: 2px;
@@ -559,6 +578,25 @@ export class OwnExerciseFormComponent implements OnInit {
       visibility: this.visibility(),
     };
   });
+
+  /**
+   * Implementos que se pueden marcar en el modal de equipo: los básicos más los extras que algún ejercicio
+   * del catálogo cargado usa (misma regla que GearModalComponent.groups).
+   */
+  private readonly markableGear = computed(() => {
+    const counts = gearCounts(this.catalog.exercises());
+    return new Set([
+      ...GEAR_OPTIONS.map((g) => g.value),
+      ...EXTRA_GEAR.filter((g) => (counts.get(g.value) ?? 0) > 0).map((g) => g.value),
+    ]);
+  });
+
+  /** Aviso antes de guardar: el nombre exige un implemento que la persona no puede marcar (vacío si no). */
+  readonly gearWarning = computed(() =>
+    unmarkableGear(this.name(), this.equipment(), this.markableGear())
+      .map((g) => g.label)
+      .join(', '),
+  );
 
   private readonly localErrors = computed(() => {
     const out: Partial<Record<FieldKey, string>> = {};

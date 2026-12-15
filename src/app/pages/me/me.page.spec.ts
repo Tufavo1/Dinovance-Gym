@@ -4,8 +4,10 @@ import { Router, provideRouter } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 
 import { AuthService } from '../../core/auth.service';
+import { ExerciseService } from '../../core/exercise.service';
 import { MessageService } from '../../core/message.service';
 import type { HealthProfile } from '../../core/models';
+import { OwnExerciseService } from '../../core/own-exercise.service';
 import { ProfileService } from '../../core/profile.service';
 import { RoutineService } from '../../core/routine.service';
 import { TrainingModeService } from '../../core/training-mode.service';
@@ -28,6 +30,8 @@ describe('MePage: cerrar sesión', () => {
       providers: [
         provideRouter([]),
         modeProvider,
+        { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined } },
+        { provide: OwnExerciseService, useValue: { mine: () => [] } },
         { provide: AuthService, useValue: { signOut } },
         { provide: ProfileService, useValue: { profile: () => null, health: () => null, reset: vi.fn() } },
         { provide: MessageService, useValue: { unread: () => 0, refresh: async () => undefined, reset: vi.fn() } },
@@ -127,6 +131,8 @@ describe('MePage: modo de entrenamiento', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
+        { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined } },
+        { provide: OwnExerciseService, useValue: { mine: () => [] } },
         { provide: AuthService, useValue: { signOut: vi.fn(), user: () => ({ id: 'u1' }) } },
         { provide: ProfileService, useValue: { profile: () => null, health, reset: vi.fn(), setTrainingMode } },
         { provide: MessageService, useValue: { unread: () => 0, refresh: async () => undefined, reset: vi.fn() } },
@@ -197,5 +203,45 @@ describe('MePage: modo de entrenamiento', () => {
   it('mientras el perfil no ha cargado, el selector está deshabilitado', () => {
     const { el } = setup(null);
     expect(el.querySelector('fieldset.modes')?.hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('MePage: Mis ejercicios', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function setup(mine: unknown[]) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined } },
+        { provide: OwnExerciseService, useValue: { mine: () => mine } },
+        { provide: TrainingModeService, useValue: { loaded: () => true, mode: () => 'basico', setMode: vi.fn() } },
+        { provide: AuthService, useValue: { signOut: vi.fn() } },
+        { provide: ProfileService, useValue: { profile: () => null, health: () => null, reset: vi.fn() } },
+        { provide: MessageService, useValue: { unread: () => 0, refresh: async () => undefined, reset: vi.fn() } },
+        { provide: WorkoutService, useValue: { pendingCount: () => 0 } },
+        { provide: ModalController, useValue: {} },
+        { provide: AlertController, useValue: {} },
+        { provide: ToastController, useValue: {} },
+      ],
+    });
+    const fixture = TestBed.createComponent(MePage);
+    fixture.detectChanges();
+    const row = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      'a[href="/ejercicios-propios"]',
+    );
+    return row;
+  }
+
+  it('la fila enlaza a /ejercicios-propios y muestra cuántos ejercicios propios tengo', () => {
+    const row = setup([{ id: 'a' }, { id: 'b' }]);
+    expect(row?.textContent).toContain('Mis ejercicios');
+    expect(row?.textContent).toContain('2 ejercicios propios');
+  });
+
+  it('con uno usa el singular y sin ninguno invita a crear', () => {
+    expect(setup([{ id: 'a' }])?.textContent).toContain('1 ejercicio propio');
+    TestBed.resetTestingModule();
+    expect(setup([])?.textContent).toContain('Crea los que no están en el catálogo');
   });
 });
