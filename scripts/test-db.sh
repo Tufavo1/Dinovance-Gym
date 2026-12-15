@@ -104,6 +104,11 @@ apply_migrations "2.ª pasada"
 echo "3/5 Pruebas…"
 run_tests "pruebas"
 
+# 027 debe dejar la ficha con su equipo requerido (tras dos aplicaciones).
+g="$(psqlc -d "$DB" -At -c "select required_gear::text from public.exercises where id = 'DV_Safety_Bar_Squat'")"
+if [[ "$g" == "{barra_seguridad,rack}" ]]; then echo "   ok  027: DV_Safety_Bar_Squat con required_gear $g"
+else echo "   FALLA  027: required_gear='$g'" >&2; FAILED+=("027 safety bar required_gear"); fi
+
 echo "4/5 Reversas (de la más reciente a la más antigua)…"
 for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
   # Sustitución de proceso (no tubería): run_step corre en este shell y puede anotar el fallo.
@@ -113,6 +118,12 @@ for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
   )
   # La reversa de la 026 debe dejar log_workout, audit_row, purge_audit_log, invite_partner, my_partner y
   # save_onboarding idénticas a como estaban antes de aplicarla.
+  if [[ "$(basename "$down")" == 027_* ]]; then
+    n="$(psqlc -d "$DB" -At -c "select count(*) from public.exercises where id = 'DV_Safety_Bar_Squat'")"
+    o="$(psqlc -d "$DB" -At -c "select count(*) from public.exercises")"
+    if [[ "$n" == 0 && "$o" -gt 0 ]]; then echo "   ok  la reversa 027 quitó DV_Safety_Bar_Squat y dejó $o ejercicios"
+    else echo "   FALLA  reversa 027: safety bar=$n, otros ejercicios=$o" >&2; FAILED+=("reversa 027 quita solo su fila"); fi
+  fi
   if [[ "$(basename "$down")" == 026_* ]]; then
     post="$(snapshot_fns)"
     if [[ -n "$PRE026" && "$PRE026" == "$post" ]]; then
