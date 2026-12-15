@@ -249,6 +249,7 @@ const FULL_GEAR: string[] = ALL_GEAR.map((g) => g.value);
 function health(o: Partial<HealthProfile> = {}): HealthProfile {
   return {
     user_id: 'u1',
+    training_mode: 'avanzado',
     experience: 'principiante',
     days_per_week: 3,
     session_minutes: 60,

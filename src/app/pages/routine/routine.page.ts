@@ -42,6 +42,7 @@ import {
 } from 'ionicons/icons';
 
 import { ExerciseService } from '../../core/exercise.service';
+import { TrainingModeService } from '../../core/training-mode.service';
 import { estimateMinutesFor } from '../../core/routine/estimate';
 import type { Exercise } from '../../core/models';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
@@ -640,6 +641,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   /** Id de una rutina guardada (ruta /rutina/:id). Sin id se muestra la rutina activa. */
   readonly id = input<string>();
 
+  readonly tm = inject(TrainingModeService);
   readonly catalog = inject(ExerciseService);
   private readonly ownUi = inject(OwnExerciseUi);
   private readonly routines = inject(RoutineService);
@@ -801,7 +803,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
   /** Titular de la tarjeta: "3 series × 8-10" o "3 series de 30 s". */
   sets = setsLabel;
   /** Descanso y margen de reserva, sin siglas. */
-  detail = detailLabel;
+  detail = (e: StoredExercise) => detailLabel(this.tm.showRir() ? e : { ...e, rir_min: null, rir_max: null });
 
   /** "Gimnasio · 3 días por semana · Ganar músculo". */
   contextLine(r: StoredRoutine): string {

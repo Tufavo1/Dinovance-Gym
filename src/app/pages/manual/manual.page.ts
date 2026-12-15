@@ -19,7 +19,9 @@ import {
   IonReorderGroup,
   IonSelect,
   IonSelectOption,
+  IonTextarea,
   IonThumbnail,
+  IonToggle,
   IonTitle,
   IonToolbar,
   ToastController,
@@ -64,14 +66,28 @@ import {
   type PlanItem,
   type PlanWarning,
 } from '../../core/manual/manual-plan';
+import {
+  MAX_NOTES_LENGTH,
+  MAX_RIR,
+  MIN_RIR,
+  canActivateDrop,
+  defaultRirFor,
+  effectiveRir,
+  supportsDrop,
+  supportsRir,
+} from '../../core/manual/manual-prescription';
 import { PART_GUIDE } from '../../core/manual/part-guide';
+import { MAX_DROPS_PER_SESSION } from '../../core/prescription/set-plan';
 import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
+import { TrainingModeService } from '../../core/training-mode.service';
+import { toManualExerciseForMode } from '../../core/training/training-mode';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { exercisesForMuscle, type GeneratedRoutine, type MuscleOption } from '../../core/routine/generator';
 import { MUSCLE_ES } from '../../core/routine/rules';
 import { RoutineService, SafetyBlockError, ageFrom } from '../../core/routine.service';
+import { isTimedExercise } from '../../shared/prescription-label';
 import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { askGear } from '../../shared/gear-modal.component';
 import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../../shared/body-map.component';
@@ -96,6 +112,9 @@ interface DraftItem {
   reps_max: number;
   rest_seconds: number;
   notes: string | null;
+  /** Ausentes en borradores anteriores a la Parte B: se leen como "RIR automático" y "sin drop set". */
+  rir?: number | null;
+  drop?: boolean;
   recommended: PlanItem['recommended'];
 }
 
@@ -142,7 +161,9 @@ function searchText(value: string): string {
     IonReorderGroup,
     IonSelect,
     IonSelectOption,
+    IonTextarea,
     IonThumbnail,
+    IonToggle,
     BodyMapComponent,
     HelpButtonComponent,
     TabBarComponent,
@@ -287,6 +308,10 @@ function searchText(value: string): string {
                 }
               </section>
             } @else {
+              <div class="create-own">
+                <span>¿No está en la lista?</span>
+                <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+              </div>
               <div class="browse-heading">
                 <h3>Explorar por zona</h3>
                 <ion-button fill="outline" [attr.aria-expanded]="showMap()" (click)="showMap.set(!showMap())">{{
@@ -607,7 +632,7 @@ function searchText(value: string): string {
       [style.--pz-section]="sec().fill"
       [style.--pz-section-deep]="sec().deep"
       [isOpen]="editing() !== null"
-      (didDismiss)="editIdx.set(null)"
+      (didDismiss)="editIdx.set(null); dropNotice.set('')"
       [initialBreakpoint]="0.75"
       [breakpoints]="[0, 0.75, 1]"
     >
@@ -639,6 +664,63 @@ function searchText(value: string): string {
               }}
               · descanso {{ clock(it.recommended.rest_seconds) }}. Es tu rutina: puedes cambiarlo.
             </p>
+            <!-- RIR objetivo, drop set y notas: solo con los campos avanzados; en básico el esfuerzo se asigna solo. -->
+            @if (!tm.manualAdvancedFields() && canRir(it)) {
+              <p class="hint">Esfuerzo ajustado automáticamente según tu perfil.</p>
+            }
+            @if (tm.manualAdvancedFields() && canRir(it)) {
+              <div class="field" role="group" aria-label="RIR objetivo">
+                <span>RIR objetivo</span>
+                <ion-button
+                  fill="outline"
+                  [disabled]="rirOf(it) <= 0"
+                  (click)="bumpRir(-1)"
+                  aria-label="Menos RIR objetivo"
+                >
+                  <ion-icon slot="icon-only" name="remove"></ion-icon>
+                </ion-button>
+                <strong>{{ rirOf(it) }}</strong>
+                <ion-button
+                  fill="outline"
+                  [disabled]="rirOf(it) >= maxRir"
+                  (click)="bumpRir(1)"
+                  aria-label="Más RIR objetivo"
+                >
+                  <ion-icon slot="icon-only" name="add"></ion-icon>
+                </ion-button>
+              </div>
+              <p class="hint">
+                RIR es cuántas repeticiones te quedan en reserva al terminar la serie (0 = al límite).
+                @if (rirDefault(it) !== null) {
+                  Para ti la app usaría {{ rirDefault(it) }}.
+                }
+              </p>
+            }
+            @if (tm.manualAdvancedFields() && canDrop(it)) {
+              <div class="drop-toggle">
+                <ion-toggle [checked]="it.drop === true" (ionChange)="setDrop($event)">
+                  Drop set en la última serie
+                </ion-toggle>
+              </div>
+              <p class="hint">
+                Tras la última serie bajas el peso (~25 %) y sigues hasta cerca del fallo. Máximo {{ maxDrops }} por
+                día.
+              </p>
+              <p class="hint drop-notice" role="status">{{ dropNotice() }}</p>
+            }
+            @if (tm.manualAdvancedFields() && canNotes(it)) {
+              <ion-textarea
+                class="item-notes"
+                label="Notas del ejercicio (opcional)"
+                labelPlacement="floating"
+                fill="outline"
+                [maxlength]="maxNotes"
+                [counter]="true"
+                [autoGrow]="true"
+                [value]="it.notes ?? ''"
+                (ionInput)="setNotes($event.detail.value)"
+              ></ion-textarea>
+            }
             @if (restNote(it); as n) {
               <section class="warn pz-box medio pz-fill-yellow">
                 <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
@@ -755,6 +837,7 @@ function searchText(value: string): string {
 })
 export class ManualPage implements OnInit {
   protected readonly plural = plural;
+  readonly tm = inject(TrainingModeService);
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
   private readonly ownUi = inject(OwnExerciseUi);
@@ -968,6 +1051,8 @@ export class ManualPage implements OnInit {
             reps_max: it.reps_max,
             rest_seconds: it.rest_seconds,
             notes: it.notes,
+            rir: it.rir ?? null,
+            drop: it.drop === true,
             recommended: it.recommended,
           })),
         ),
@@ -984,7 +1069,12 @@ export class ManualPage implements OnInit {
       const draft = this.drafts.get<Draft>('manual');
       const byId = this.catalog.byId();
       const restored = (draft?.days ?? []).map((d) =>
-        d.filter((x) => byId.has(x.exercise_id)).map((x) => ({ ...x, exercise: byId.get(x.exercise_id)! }) as PlanItem),
+        d
+          .filter((x) => byId.has(x.exercise_id))
+          .map(
+            (x) =>
+              ({ ...x, rir: x.rir ?? null, drop: x.drop === true, exercise: byId.get(x.exercise_id)! }) as PlanItem,
+          ),
       );
       this.days.set(Array.from({ length: n }, (_, i) => restored[i] ?? []));
       const lost = (draft?.days ?? []).flat().filter((x) => !byId.has(x.exercise_id)).length;
@@ -1314,8 +1404,67 @@ export class ManualPage implements OnInit {
     });
   }
 
+  // ---------- RIR, drop set y notas del ejercicio en edición ----------
+
+  readonly maxNotes = MAX_NOTES_LENGTH;
+  readonly maxRir = MAX_RIR;
+  readonly maxDrops = MAX_DROPS_PER_SESSION;
+  /** Aviso (role="status") cuando se intenta pasar el tope de drop sets del día. */
+  readonly dropNotice = signal('');
+
+  canRir(it: PlanItem): boolean {
+    return supportsRir(it);
+  }
+
+  canDrop(it: PlanItem): boolean {
+    return supportsDrop(it);
+  }
+
+  /** RIR que se guardará para este ejercicio (el elegido o el que asignaría el generador). */
+  rirOf(it: PlanItem): number {
+    const p = this.athlete();
+    return (p ? effectiveRir(it, p) : null) ?? it.rir ?? 2;
+  }
+
+  /** RIR que asignaría el generador (null si no hay perfil o no aplica). */
+  rirDefault(it: PlanItem): number | null {
+    const p = this.athlete();
+    return p ? defaultRirFor(it, p) : null;
+  }
+
+  bumpRir(delta: number) {
+    this.updateEditing((it) => ({ ...it, rir: clamp(this.rirOf(it) + delta, MIN_RIR, MAX_RIR) }));
+  }
+
+  /** Activa o quita el drop set; no deja pasar el tope de la sesión (R-08). */
+  setDrop(ev: Event) {
+    const toggle = ev.target as { checked?: boolean } | null;
+    const on = (ev as CustomEvent<{ checked: boolean }>).detail.checked;
+    const it = this.editing();
+    if (!it || (it.drop === true) === on) return;
+    if (on && !canActivateDrop(this.day(), it)) {
+      if (toggle) toggle.checked = false;
+      const msg = `Máximo ${MAX_DROPS_PER_SESSION} drop sets por día. Quita uno de otro ejercicio para activar este.`;
+      this.dropNotice.set(msg);
+      void this.toast(msg, 'warning');
+      return;
+    }
+    this.dropNotice.set('');
+    this.updateEditing((x) => ({ ...x, drop: on }));
+  }
+
+  /** Las notas de un ejercicio por tiempo guardan su duración ("Mantén 30 segundos"): no se editan. */
+  canNotes(it: PlanItem): boolean {
+    return !isTimedExercise(it);
+  }
+
+  setNotes(value: string | null | undefined) {
+    const text = (value ?? '').slice(0, MAX_NOTES_LENGTH);
+    this.updateEditing((it) => (this.canNotes(it) ? { ...it, notes: text.length > 0 ? text : null } : it));
+  }
+
   resetItem() {
-    this.updateEditing((it) => ({ ...it, ...it.recommended }));
+    this.updateEditing((it) => ({ ...it, ...it.recommended, rir: null, drop: false }));
   }
 
   removeItem() {
@@ -1448,14 +1597,7 @@ export class ManualPage implements OnInit {
         day_index: k + 1,
         name: `Día ${k + 1} · ${this.dayName(i)}`,
         estimated_minutes: minutes[i] ?? 0,
-        exercises: d.map((it) => ({
-          exercise_id: it.exercise.id,
-          sets: it.sets,
-          reps_min: it.reps_min,
-          reps_max: it.reps_max,
-          rest_seconds: it.rest_seconds,
-          notes: it.notes,
-        })),
+        exercises: d.map((it) => toManualExerciseForMode(this.tm.mode(), it, p)),
       })),
     };
     this.saving.set(true);

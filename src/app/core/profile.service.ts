@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 
 import { AuthService } from './auth.service';
-import type { HealthInput, HealthProfile, InjuryDraft, InjuryRecord, Profile } from './models';
+import type { HealthInput, HealthProfile, InjuryDraft, InjuryRecord, Profile, TrainingMode } from './models';
 import { SupabaseService } from './supabase.service';
 
 @Injectable({ providedIn: 'root' })
@@ -81,6 +81,20 @@ export class ProfileService {
     const { error } = await this.sb.from('health_profiles').update({ place_equipment: next }).eq('user_id', uid);
     if (error) throw error;
     this.health.set({ ...h, place_equipment: next });
+  }
+
+  /**
+   * Cambia el modo de entrenamiento (básico / avanzado). Actualiza SOLO esa columna: no toca rutinas,
+   * historial ni el resto del perfil. RLS limita la fila a la persona con sesión.
+   */
+  async setTrainingMode(mode: TrainingMode): Promise<void> {
+    const uid = this.auth.user()?.id;
+    const h = this.health();
+    if (!uid || !h) throw new Error('Sin perfil');
+    if (mode !== 'basico' && mode !== 'avanzado') throw new Error('Modo no válido');
+    const { error } = await this.sb.from('health_profiles').update({ training_mode: mode }).eq('user_id', uid);
+    if (error) throw error;
+    this.health.set({ ...h, training_mode: mode });
   }
 
   /** Corrige los datos personales que usa el generador (edad, peso y estatura). */

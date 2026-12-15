@@ -27,6 +27,7 @@ const GYM_GEAR = PLACE_PRESETS['otro_gimnasio'];
 function base(id: string, o: Partial<HealthProfile> = {}): HealthProfile {
   return {
     user_id: id,
+    training_mode: 'avanzado',
     experience: 'intermedio',
     days_per_week: 3,
     session_minutes: 60,

@@ -187,6 +187,42 @@ describe('validatePlan: advertencias y recomendaciones nunca bloquean', () => {
     expect(codes(run(plan([it_('Hack_Squat')])))).not.toContain('EQUIPO_NO_DISPONIBLE');
   });
 
+  describe('EQUIPO_NO_DISPONIBLE con ejercicios "other" que ahora tienen equipo conocido', () => {
+    const other = (name: string, primary: string[]): Exercise => ({
+      id: name.replace(/[^A-Za-z0-9]+/g, '_'),
+      name,
+      category: 'strength',
+      level: 'beginner',
+      force_type: 'pull',
+      mechanic: 'compound',
+      equipment: 'other',
+      primary_muscles: primary,
+      secondary_muscles: [],
+      instructions: [],
+      images: [],
+    });
+    const cat = new Map(
+      [other('Ring Dips', ['triceps']), other('Inverted Row', ['middle back'])].map((e) => [e.id, e]),
+    );
+    const avisa = (id: string, equipment: string[]) =>
+      codes(validatePlan(plan([it_(id)]), ctx({ equipment }), cat)).includes('EQUIPO_NO_DISPONIBLE');
+
+    it('Ring Dips: sin aviso con anillas, con aviso sin ellas', () => {
+      expect(avisa('Ring_Dips', ['anillas'])).toBe(false);
+      expect(avisa('Ring_Dips', GYM)).toBe(true);
+    });
+    it('Inverted Row: sin aviso con barra de dominadas, con aviso sin ella', () => {
+      expect(avisa('Inverted_Row', ['barra_dominadas'])).toBe(false);
+      expect(avisa('Inverted_Row', GYM)).toBe(true);
+    });
+  });
+
+  it('multifuncional cuenta como poleas: no avisa de Seated Cable Rows, sí de una máquina guiada', () => {
+    const c = ctx({ equipment: ['multifuncional'] });
+    expect(codes(run(plan([it_('Seated_Cable_Rows')]), c))).not.toContain('EQUIPO_NO_DISPONIBLE');
+    expect(codes(run(plan([it_('Hack_Squat')]), c))).toContain('EQUIPO_NO_DISPONIBLE');
+  });
+
   it('VOLUMEN_ALTO: 60 series de pecho en la semana', () => {
     const f = run(
       plan(

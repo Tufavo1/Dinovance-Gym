@@ -126,6 +126,10 @@ const FILTERS = [
             {{ results().length }} {{ results().length === 1 ? 'ejercicio' : 'ejercicios' }}
           </p>
           @if (results().length > 0) {
+            <div class="create">
+              <span>¿No está?</span>
+              <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+            </div>
             <ion-list lines="full">
               @for (e of results(); track e.id) {
                 <div class="row">
@@ -159,10 +163,6 @@ const FILTERS = [
                 </div>
               }
             </ion-list>
-            <div class="create">
-              <span>¿No está?</span>
-              <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
-            </div>
           } @else {
             <app-state-message
               class="empty"
@@ -274,7 +274,7 @@ const FILTERS = [
       align-items: center;
       justify-content: center;
       gap: var(--pz-space-2);
-      padding: var(--pz-space-2) var(--pz-space-3) var(--pz-space-5);
+      padding: 0 var(--pz-space-3) var(--pz-space-2);
       color: var(--pz-text-2);
     }
     .create ion-button {

@@ -111,6 +111,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/data/data.page').then((m) => m.DataPage),
   },
   {
+    // Mis ejercicios: los propios y los que comparte mi pareja, con la opción de crear.
+    path: 'ejercicios-propios',
+    canActivate: [authGuard, onboardedGuard],
+    loadComponent: () => import('./pages/own-exercises/own-exercises.page').then((m) => m.OwnExercisesPage),
+  },
+  {
     path: 'mensajes',
     canActivate: [authGuard, onboardedGuard],
     loadComponent: () => import('./pages/messages/messages.page').then((m) => m.MessagesPage),

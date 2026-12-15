@@ -1,4 +1,4 @@
-import { CALISTHENICS_GEAR, gearFor, isPullUp } from '../equipment';
+import { CALISTHENICS_GEAR, availableGear, gearFor, isPullUp } from '../equipment';
 import {
   BODY_AREA_OPTIONS,
   FOCUS_OPTIONS,
@@ -196,7 +196,7 @@ function buildContext(input: GeneratorInput) {
 
   // ---- 2. Equipamiento efectivo ----
   const bodyweightOnly = styles.includes('gimnasia') && styles.every((s) => s === 'gimnasia' || s === 'movilidad');
-  const gear = new Set(bodyweightOnly ? input.gear.filter((g) => CALISTHENICS_GEAR.includes(g)) : input.gear);
+  const gear = availableGear(bodyweightOnly ? input.gear.filter((g) => CALISTHENICS_GEAR.includes(g)) : input.gear);
 
   // ---- Categorías según la modalidad ----
   const cats = new Set<string>();

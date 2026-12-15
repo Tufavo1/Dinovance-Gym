@@ -96,7 +96,11 @@ do $$
 declare
   v_id uuid; v_id2 uuid; v_day uuid; v_pres jsonb := '{"role":"compuesto_principal","rule_ids":["P1"],"engine_version":"2.0.0"}';
   v_ex jsonb := '{"exercise_id":"synthetic-adapt-press","sets":3,"reps_min":8,"reps_max":12,"rest_seconds":90}';
-  v_p jsonb;
+  v_p jsonb; v_id3 uuid; v_notes text; v_rmin smallint; v_rmax smallint;
+  v_manual jsonb := '{"role":"aislamiento","rir_target":[1,1],"rule_ids":["R-04","R-07","R-08"],"engine_version":"2.0.0","set_plan":[
+    {"kind":"efectiva","reps":[8,12],"rir":1,"rest_sec":90,"counts_as_volume":true},
+    {"kind":"efectiva","reps":[8,12],"rir":1,"rest_sec":90,"counts_as_volume":true},
+    {"kind":"drop","reps":[6,12],"rir":1,"load_pct":0.75,"rest_sec":0,"counts_as_volume":false}]}';
 begin
   perform pg_temp.ana();
   v_id := public.save_routine(jsonb_build_object('name', 'Con prescripción', 'goal', 'ganar_musculo', 'days_per_week', 1,
@@ -118,6 +122,17 @@ begin
   perform public.insert_routine_exercise(v_day, 6, v_ex);
   assert (select prescription from public.routine_exercises where day_id = v_day and position = 6) is null,
     '2d: insert_routine_exercise sin la clave debía guardar null';
+  -- 2g: creador manual (Parte B): set_plan con drop set, RIR y notas llegan intactos a la fila.
+  v_id3 := public.save_routine(jsonb_build_object('name', 'Manual con drop', 'goal', 'ganar_musculo', 'days_per_week', 1,
+    'place', 'otro_gimnasio', 'days', jsonb_build_array(jsonb_build_object('day_index', 1, 'name', 'Día 1', 'estimated_minutes', 30,
+      'exercises', jsonb_build_array(v_ex || jsonb_build_object('notes', 'Pausa de 1 s abajo', 'rir_min', 1, 'rir_max', 1,
+        'prescription', v_manual))))));
+  select re.prescription, re.notes, re.rir_min, re.rir_max into v_p, v_notes, v_rmin, v_rmax
+  from public.routine_exercises re join public.routine_days d on d.id = re.day_id where d.routine_id = v_id3;
+  assert v_p = v_manual, format('2g: la prescripción con drop set no se guardó intacta: %s', v_p);
+  assert jsonb_array_length(v_p -> 'set_plan') = 3 and v_p -> 'set_plan' -> 2 ->> 'kind' = 'drop',
+    '2g: el set_plan debe terminar con la serie drop';
+  assert v_notes = 'Pausa de 1 s abajo' and v_rmin = 1 and v_rmax = 1, format('2g: notes/rir no guardados (%s, %s, %s)', v_notes, v_rmin, v_rmax);
   insert into ctx values ('a_day', v_day::text);
 end;
 $$;

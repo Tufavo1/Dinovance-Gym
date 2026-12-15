@@ -20,8 +20,12 @@ import { DraftService } from '../core/drafts.service';
 import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
 import { OwnExerciseService } from '../core/own-exercise.service';
+import { TrainingModeService } from '../core/training-mode.service';
 import { MOVEMENT_PATTERNS } from '../core/anatomy/muscles';
 import { toOwnExerciseError } from '../core/own-exercises/own-exercise-errors';
+import { EXTRA_GEAR, GEAR_OPTIONS, gearCounts } from '../core/equipment';
+import { unmarkableGear } from '../core/own-exercises/gear-warning';
+import { suggestPattern } from '../core/own-exercises/suggest';
 import {
   OWN_EXERCISE_CATEGORIES,
   OWN_EXERCISE_EQUIPMENT,
@@ -156,7 +160,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
           id="oe-primary"
           class="pz-input"
           required
-          (change)="primary.set($any($event.target).value)"
+          (change)="onPrimary($any($event.target).value)"
           [attr.aria-invalid]="err('primary') ? 'true' : null"
           [attr.aria-describedby]="err('primary') ? 'oe-err-primary' : null"
         >
@@ -175,7 +179,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
           id="oe-equipment"
           class="pz-input"
           required
-          (change)="equipment.set($any($event.target).value)"
+          (change)="onEquipment($any($event.target).value)"
           [attr.aria-invalid]="err('equipment') ? 'true' : null"
           [attr.aria-describedby]="err('equipment') ? 'oe-err-equipment' : null"
         >
@@ -187,57 +191,69 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
         @if (err('equipment'); as m) {
           <p class="field-error" id="oe-err-equipment" role="alert">{{ m }}</p>
         }
-      </div>
-      <div class="pz-field">
-        <label class="pz-label" for="oe-pattern">Patrón de movimiento</label>
-        <select
-          id="oe-pattern"
-          class="pz-input"
-          required
-          (change)="pattern.set($any($event.target).value)"
-          [attr.aria-invalid]="err('pattern') ? 'true' : null"
-          [attr.aria-describedby]="err('pattern') ? 'oe-err-pattern' : 'oe-hint-pattern'"
-        >
-          <option value="" [selected]="!pattern()">Elige uno</option>
-          @for (x of patterns; track x.code) {
-            <option [value]="x.code" [selected]="pattern() === x.code">{{ x.nameEs }}</option>
+        <div class="gear-status" role="status">
+          @if (gearWarning(); as w) {
+            <p class="gear-warn pz-fill-yellow">
+              Este nombre hace que el ejercicio pida {{ w }}. Ese implemento no se puede marcar en tu equipo, así que la
+              app no te lo recomendará. Si no lo necesitas, cambia el nombre.
+            </p>
           }
-        </select>
-        <p class="hint" id="oe-hint-pattern">Elige bien músculo y movimiento: con eso la app revisa tus lesiones.</p>
-        @if (err('pattern'); as m) {
-          <p class="field-error" id="oe-err-pattern" role="alert">{{ m }}</p>
-        }
+        </div>
       </div>
-      <div class="pz-field">
-        <label class="pz-label" for="oe-category">Categoría</label>
-        <select
-          id="oe-category"
-          class="pz-input"
-          required
-          (change)="category.set($any($event.target).value)"
-          [attr.aria-invalid]="err('category') ? 'true' : null"
-          [attr.aria-describedby]="err('category') ? 'oe-err-category' : null"
+      @if (!tm.ownExerciseFullForm()) {
+        <button
+          type="button"
+          class="more-toggle"
+          [attr.aria-expanded]="moreOpen()"
+          aria-controls="oe-more"
+          (click)="moreOpen.set(!moreOpen())"
         >
-          @for (x of categories; track x) {
-            <option [value]="x" [selected]="category() === x">{{ categoryLabels[x] }}</option>
-          }
-        </select>
-        @if (err('category'); as m) {
-          <p class="field-error" id="oe-err-category" role="alert">{{ m }}</p>
-        }
-      </div>
-
-      <button
-        type="button"
-        class="more-toggle"
-        [attr.aria-expanded]="moreOpen()"
-        aria-controls="oe-more"
-        (click)="moreOpen.set(!moreOpen())"
-      >
-        {{ moreOpen() ? 'Menos detalles' : 'Más detalles' }}
-      </button>
-      @if (moreOpen()) {
+          {{ moreOpen() ? 'Menos detalles' : 'Más detalles' }}
+        </button>
+      }
+      @if (tm.ownExerciseFullForm() || moreOpen()) {
         <div id="oe-more">
+          <div class="pz-field">
+            <label class="pz-label" for="oe-pattern">Patrón de movimiento</label>
+            <select
+              id="oe-pattern"
+              class="pz-input"
+              required
+              (change)="onPattern($any($event.target).value)"
+              [attr.aria-invalid]="err('pattern') ? 'true' : null"
+              [attr.aria-describedby]="err('pattern') ? 'oe-err-pattern' : 'oe-hint-pattern'"
+            >
+              <option value="" [selected]="!pattern()">Elige uno</option>
+              @for (x of patterns; track x.code) {
+                <option [value]="x.code" [selected]="pattern() === x.code">{{ x.nameEs }}</option>
+              }
+            </select>
+            <p class="hint" id="oe-hint-pattern">
+              Elige bien músculo y movimiento: con eso la app revisa tus lesiones.
+            </p>
+            @if (err('pattern'); as m) {
+              <p class="field-error" id="oe-err-pattern" role="alert">{{ m }}</p>
+            }
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="oe-category">Categoría</label>
+            <select
+              id="oe-category"
+              class="pz-input"
+              required
+              (change)="category.set($any($event.target).value)"
+              [attr.aria-invalid]="err('category') ? 'true' : null"
+              [attr.aria-describedby]="err('category') ? 'oe-err-category' : null"
+            >
+              @for (x of categories; track x) {
+                <option [value]="x" [selected]="category() === x">{{ categoryLabels[x] }}</option>
+              }
+            </select>
+            @if (err('category'); as m) {
+              <p class="field-error" id="oe-err-category" role="alert">{{ m }}</p>
+            }
+          </div>
+
           <div class="pz-field" role="group" aria-labelledby="oe-sec-label">
             <p class="pz-label" id="oe-sec-label">Músculos secundarios (opcional)</p>
             <div class="chips">
@@ -383,6 +399,15 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
       color: var(--pz-ink);
       font-weight: 700;
     }
+    .gear-warn {
+      margin: var(--pz-space-2) 0 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-fill);
+      color: var(--pz-ink);
+      font-size: var(--pz-text-sm);
+    }
     .chip:focus-visible {
       outline: 3px solid var(--pz-accent-text);
       outline-offset: 2px;
@@ -489,6 +514,8 @@ export class OwnExerciseFormComponent implements OnInit {
   @Input() exercise: Exercise | null = null;
   @Input() sec: SectionVars = TU_SECTION;
 
+  /** Qué tan completo es el formulario según el modo: en el corto, patrón, categoría, secundarios y pasos van plegados. */
+  readonly tm = inject(TrainingModeService);
   private readonly own = inject(OwnExerciseService);
   private readonly catalog = inject(ExerciseService);
   private readonly modalCtrl = inject(ModalController);
@@ -532,6 +559,8 @@ export class OwnExerciseFormComponent implements OnInit {
 
   private ready = false;
   private seq = 0;
+  /** Si la persona eligió (o ya traía) el patrón, no se vuelve a proponer. */
+  private patternTouched = false;
 
   readonly input = computed<OwnExerciseInput>(() => {
     const steps = this.steps()
@@ -549,6 +578,25 @@ export class OwnExerciseFormComponent implements OnInit {
       visibility: this.visibility(),
     };
   });
+
+  /**
+   * Implementos que se pueden marcar en el modal de equipo: los básicos más los extras que algún ejercicio
+   * del catálogo cargado usa (misma regla que GearModalComponent.groups).
+   */
+  private readonly markableGear = computed(() => {
+    const counts = gearCounts(this.catalog.exercises());
+    return new Set([
+      ...GEAR_OPTIONS.map((g) => g.value),
+      ...EXTRA_GEAR.filter((g) => (counts.get(g.value) ?? 0) > 0).map((g) => g.value),
+    ]);
+  });
+
+  /** Aviso antes de guardar: el nombre exige un implemento que la persona no puede marcar (vacío si no). */
+  readonly gearWarning = computed(() =>
+    unmarkableGear(this.name(), this.equipment(), this.markableGear())
+      .map((g) => g.label)
+      .join(', '),
+  );
 
   private readonly localErrors = computed(() => {
     const out: Partial<Record<FieldKey, string>> = {};
@@ -593,6 +641,7 @@ export class OwnExerciseFormComponent implements OnInit {
       this.primary.set(ex.primary_muscles[0] ?? '');
       this.secondary.set(ex.secondary_muscles ?? []);
       this.pattern.set(ex.movement_pattern ?? '');
+      this.patternTouched = !!this.pattern();
       this.steps.set((ex.instructions_es ?? ex.instructions ?? []).join('\n'));
       this.visibility.set(ex.visibility === 'pareja' ? 'pareja' : 'personal');
       this.moreOpen.set(this.secondary().length > 0 || this.steps().length > 0);
@@ -607,6 +656,7 @@ export class OwnExerciseFormComponent implements OnInit {
         this.equipment.set(d.equipment ?? '');
         this.primary.set(d.primary ?? '');
         this.pattern.set(d.pattern ?? '');
+        this.patternTouched = !!this.pattern();
         this.secondary.set(d.secondary ?? []);
         this.steps.set(d.steps ?? '');
         this.visibility.set(d.visibility === 'pareja' ? 'pareja' : 'personal');
@@ -632,6 +682,27 @@ export class OwnExerciseFormComponent implements OnInit {
   /** Error visible de un campo: el de validación local o el que devolvió el servidor. */
   err(field: FieldKey): string {
     return this.localErrors()[field] ?? this.serverFields()[field] ?? '';
+  }
+
+  onPrimary(v: string) {
+    this.primary.set(v);
+    this.suggest();
+  }
+
+  onEquipment(v: string) {
+    this.equipment.set(v);
+    this.suggest();
+  }
+
+  onPattern(v: string) {
+    this.pattern.set(v);
+    this.patternTouched = true;
+  }
+
+  /** Propone el patrón según músculo y equipo mientras la persona no lo haya elegido a mano. */
+  private suggest() {
+    if (this.patternTouched) return;
+    this.pattern.set(suggestPattern(this.primary(), this.equipment()) ?? '');
   }
 
   toggleSecondary(m: string) {
@@ -697,7 +768,9 @@ export class OwnExerciseFormComponent implements OnInit {
     try {
       const problems = validateOwnExercise(this.input());
       if (problems.length > 0) {
-        if (problems.some((m) => ['steps', 'secondary'].includes(fieldOf(m) ?? ''))) this.moreOpen.set(true);
+        if (problems.some((m) => ['steps', 'secondary', 'pattern', 'category'].includes(fieldOf(m) ?? ''))) {
+          this.moreOpen.set(true);
+        }
         this.focusFirstError();
         return;
       }

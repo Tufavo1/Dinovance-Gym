@@ -18,7 +18,7 @@ const NAMES_ES: Record<string, string> = {
   'Barbell Lunge': 'Zancada con barra',
   'Dumbbell Lunges': 'Zancadas con mancuernas',
   'Dumbbell Step Ups': 'Subida al banco con mancuernas',
-  'Split Squat with Dumbbells': 'Sentadilla búlgara con mancuernas',
+  'Split Squat with Dumbbells': 'Sentadilla dividida con mancuernas',
   'Romanian Deadlift': 'Peso muerto rumano',
   'Stiff-Legged Dumbbell Deadlift': 'Peso muerto piernas rígidas con mancuernas',
   'Barbell Deadlift': 'Peso muerto con barra',
