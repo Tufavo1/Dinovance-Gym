@@ -234,8 +234,10 @@ function buildContext(input: GeneratorInput) {
     if (!need || !need.every((g) => gear.has(g))) continue;
     const { ex, note } = adapt(raw, gear);
     if ((LEVEL_RANK[ex.level ?? 'intermediate'] ?? 1) > p.maxRank) continue;
-    if (p.cautious && highRiskCategory(ex)) continue;
-    if (isExcludedByHealth(ex)) continue;
+    // La seguridad se evalúa con la categoría REAL del catálogo (la que usan validatePlan y la base), no con
+    // la que `adapt` cambia para el equipo: si no, el guardado bloquearía lo que el generador propuso.
+    if (p.cautious && highRiskCategory(raw)) continue;
+    if (isExcludedByHealth(raw)) continue;
     if (avoid.has(ex.id)) continue;
     if (note) exerciseNote.set(ex.id, note);
     pool.push(ex);

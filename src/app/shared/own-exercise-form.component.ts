@@ -19,6 +19,7 @@ import { cameraOutline, closeCircle, imagesOutline } from 'ionicons/icons';
 import { DraftService } from '../core/drafts.service';
 import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
+import { truncateText } from '../core/truncate-text';
 import { OwnExerciseService } from '../core/own-exercise.service';
 import { TrainingModeService } from '../core/training-mode.service';
 import { MOVEMENT_PATTERNS } from '../core/anatomy/muscles';
@@ -662,7 +663,7 @@ export class OwnExerciseFormComponent implements OnInit {
         this.visibility.set(d.visibility === 'pareja' ? 'pareja' : 'personal');
         this.moreOpen.set(this.secondary().length > 0 || this.steps().length > 0);
       } else {
-        this.name.set(this.initialName.trim().slice(0, OWN_EXERCISE_LIMITS.nameMax));
+        this.name.set(truncateText(this.initialName.trim(), OWN_EXERCISE_LIMITS.nameMax));
       }
     }
     this.ready = true;

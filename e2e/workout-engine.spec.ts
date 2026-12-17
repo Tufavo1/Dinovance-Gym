@@ -966,6 +966,41 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     expect(await loadValue(page)).toBe('62.5');
   });
 
+  test('carga: se puede teclear decimales y miles tecla a tecla sin que el campo se vacíe', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    const input = page.getByLabel('Carga', { exact: true });
+    for (const [typed, shown] of [
+      ['12,5', '12,5'],
+      ['7.25', '7.25'],
+      ['1250', '1250'],
+    ]) {
+      await input.fill('');
+      await input.pressSequentially(typed);
+      await expect(input).toHaveValue(typed);
+      await input.blur();
+      await expect(input).toHaveValue(shown.replace('.', ','));
+    }
+  });
+
+  test('carga inválida: avisa, no vacía la serie y al salir conserva el último valor válido', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    const input = page.getByLabel('Carga', { exact: true });
+    await input.fill('');
+    await input.pressSequentially('250');
+    await input.pressSequentially('0'); // 2500 supera el máximo de 2000
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByRole('status').filter({ hasText: 'Valor no válido' })).toBeVisible();
+    await input.blur();
+    await expect(input).toHaveValue('250');
+    await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   test('dolor reciente en la zona: aviso de bloqueo de progresión y la carga no sube', async ({ page }) => {
     const backend = new Backend();
     backend.historyMode = 'dolor';

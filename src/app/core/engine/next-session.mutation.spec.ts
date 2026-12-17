@@ -233,3 +233,61 @@ describe('applyWeeklyVolume (E3)', () => {
     expect(out.map((i) => i.exercise_id)).toEqual(['z', 'a']);
   });
 });
+
+describe('regreso tras pausa (E1): decisión y borde de 14 días', () => {
+  const up = D('subir_carga', { load: 42.5 });
+  const e1 = (days: number, c: Partial<ApplyCtx> = {}, s: Partial<ExerciseState> = {}) =>
+    apply([up], {}, { days_since_last_session: days, ...c }, s).applied.find((d) => d.rule === 'E1');
+
+  it('13 días no es pausa; 14 sí (frontera inclusive)', () => {
+    expect(e1(13)).toBeUndefined();
+    expect(e1(14)).toBeDefined();
+    expect(apply([up], {}, { days_since_last_session: 13 }).next.load).toBe(42.5);
+    expect(apply([up], {}, { days_since_last_session: 14 }).next.load).toBe(40);
+  });
+  it('la decisión E1 lleva todos sus campos', () => {
+    expect(e1(20)).toMatchObject({
+      kind: 'mantener',
+      rule: 'E1',
+      scope: 'proxima',
+      engine_version: expect.any(String),
+      data_used: { days_since_last_session: 20, threshold_days: 14 },
+      previous: { load: 40 },
+      change: { load: 40 },
+    });
+    expect(e1(20)!.data_used['evidence']).toEqual(['R-06']);
+  });
+  it('la justificación nombra los días y la carga con su unidad', () => {
+    expect(e1(20)!.justification).toBe('Pausa de 20 días: no subas la carga; retoma con 40 kg.');
+    expect(e1(20, { unit_label: 'lb' })!.justification).toContain('retoma con 40 lb.');
+    expect(e1(20, { unit_label: '' })!.justification).toContain('retoma con 40.');
+  });
+  it('sin carga previa dice "la carga anterior"', () => {
+    expect(e1(20, {}, { load: null })!.justification).toContain('retoma con la carga anterior.');
+  });
+  it('E1 se añade al final, tras las decisiones aplicadas', () => {
+    const r = apply([D('ajustar_descanso', { rest_sec: 120 })], {}, { days_since_last_session: 30 });
+    expect(r.applied.map((d) => d.rule)).toEqual(['T', 'E1']);
+  });
+});
+
+describe('offset de RIR: bordes de offsetRir', () => {
+  it('offset 0 devuelve una copia igual (no la misma referencia)', () => {
+    const r = apply([], { rir_offset: 0 }, {}, { rir: [2, 3] });
+    expect(r.next.rir).toEqual([2, 3]);
+    expect(r.next.rir).not.toBe(STATE.rir);
+  });
+  it('offset positivo suma a ambos extremos', () => {
+    expect(apply([], { rir_offset: 2 }, {}, { rir: [1, 2] }).next.rir).toEqual([3, 4]);
+    expect(apply([], { rir_offset: 1 }, {}, { rir: [0, 0] }).next.rir).toEqual([1, 1]);
+  });
+  it('offset negativo: el máximo baja pero nunca queda bajo el mínimo', () => {
+    expect(apply([], { rir_offset: -1 }, {}, { rir: [3, 4] }).next.rir).toEqual([2, 3]);
+    expect(apply([], { rir_offset: -3 }, {}, { rir: [3, 4] }).next.rir).toEqual([0, 1]);
+    // cautela: el mínimo no baja de 2 y el máximo lo acompaña
+    expect(apply([], { rir_offset: -3 }, { cautious: true }, { rir: [3, 3] }).next.rir).toEqual([2, 2]);
+  });
+  it('offset -1 es el borde: ya se considera negativo (aplica piso)', () => {
+    expect(apply([], { rir_offset: -1 }, { cautious: true }, { rir: [2, 2] }).next.rir).toEqual([2, 2]);
+  });
+});

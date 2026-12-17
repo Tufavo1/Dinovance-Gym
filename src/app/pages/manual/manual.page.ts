@@ -78,6 +78,7 @@ import {
 } from '../../core/manual/manual-prescription';
 import { PART_GUIDE } from '../../core/manual/part-guide';
 import { MAX_DROPS_PER_SESSION } from '../../core/prescription/set-plan';
+import { truncateText } from '../../core/truncate-text';
 import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { TrainingModeService } from '../../core/training-mode.service';
@@ -1400,6 +1401,8 @@ export class ManualPage implements OnInit {
         next.reps_max = Math.max(next.reps_max, next.reps_min);
       }
       if (key === 'reps_max') next.reps_max = clamp(it.reps_max + delta, Math.max(1, it.reps_min), 50);
+      // Si con el nuevo rango ya no cabe un drop set (p. ej. 1-1), se apaga para no gastar el cupo del día.
+      if (next.drop === true && !supportsDrop(next)) next.drop = false;
       return next;
     });
   }
@@ -1459,7 +1462,7 @@ export class ManualPage implements OnInit {
   }
 
   setNotes(value: string | null | undefined) {
-    const text = (value ?? '').slice(0, MAX_NOTES_LENGTH);
+    const text = truncateText(value ?? '', MAX_NOTES_LENGTH);
     this.updateEditing((it) => (this.canNotes(it) ? { ...it, notes: text.length > 0 ? text : null } : it));
   }
 
