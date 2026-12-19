@@ -7,6 +7,7 @@ import { localStore, toRejectedHeader, type RejectedHeader } from './local-store
 import type { StoredRoutine } from './routine.service';
 import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
+import { quotaMessage } from './quota-error';
 import type { IncompleteReason } from './adaptation/analyze';
 import type { SetKind } from './prescription/set-plan';
 import type { LoadKind, LoadUnit } from './progression/load-units';
@@ -131,8 +132,12 @@ export interface RpcFailure {
 
 /** El servidor rechazó el entrenamiento de forma definitiva (no se encola). */
 export class WorkoutRejectedError extends Error {
+  /** Mensaje en español si el rechazo es el tope de datos por persona (DG010); si no, `null`. */
+  readonly quotaMessage: string | null;
   constructor(readonly failure: RpcFailure) {
-    super(failure.message);
+    const quota = quotaMessage(failure);
+    super(quota ?? failure.message);
+    this.quotaMessage = quota;
     this.name = 'WorkoutRejectedError';
   }
 }
