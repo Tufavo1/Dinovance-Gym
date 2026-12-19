@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 import { ExerciseService } from './exercise.service';
 import type { Exercise } from './models';
+import { fetchAllRows } from './paginate';
 import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 import { e1rm } from './training/strength-math';
@@ -186,27 +187,33 @@ export class StatsService {
     if (!this.auth.user()) throw new Error('Sin sesión');
     await this.catalog.ensureLoaded();
     const since = new Date(Date.now() - 120 * DAY).toISOString();
-    const [w, s, b] = await Promise.all([
+    const [w, sets, b] = await Promise.all([
       this.sb
         .from('workout_logs')
         .select('id,started_at,finished_at,session_rpe,tonnage_kg,effective_sets,paused_s')
         .gte('started_at', since)
         .order('started_at', { ascending: true })
         .limit(500),
-      this.sb
-        .from('set_logs')
-        .select('workout_id,exercise_id,reps,weight_kg,rir,created_at')
-        .gte('created_at', since)
-        .order('created_at', { ascending: true })
-        .limit(5000),
+      // Por páginas y con orden estable: PostgREST corta en 1000 filas y, en orden ascendente, lo que se perdía
+      // era lo MÁS RECIENTE (Home, Rutina y Evolución mostraban métricas incompletas).
+      fetchAllRows<SetRow>(
+        (from, to) =>
+          this.sb
+            .from('set_logs')
+            .select('workout_id,exercise_id,reps,weight_kg,rir,created_at')
+            .gte('created_at', since)
+            .order('created_at', { ascending: true })
+            .order('id')
+            .range(from, to),
+        50_000,
+      ),
       this.sb.from('body_metrics').select('measured_on,weight_kg').order('measured_on', { ascending: true }).limit(400),
     ]);
     if (w.error) throw postgrestFailure(w.error, w.status);
-    if (s.error) throw postgrestFailure(s.error, s.status);
     const weights = ((b.data ?? []) as WeightRow[]).map((r) => ({ ...r, weight_kg: Number(r.weight_kg) }));
     const stats = computeStats(
       (w.data ?? []) as WorkoutRow[],
-      ((s.data ?? []) as SetRow[]).map((r) => ({ ...r, weight_kg: r.weight_kg === null ? null : Number(r.weight_kg) })),
+      sets.map((r) => ({ ...r, weight_kg: r.weight_kg === null ? null : Number(r.weight_kg) })),
       this.catalog.byId(),
       weights,
       !b.error,

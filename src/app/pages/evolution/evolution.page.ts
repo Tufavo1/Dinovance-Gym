@@ -12,13 +12,12 @@ import {
 } from '@ionic/angular';
 
 import { exerciseSeries, sparkPoints, unitsOf } from '../../core/analysis/exercise-series';
-import type { WeeklyReport } from '../../core/analysis/weekly-report';
 import { ExerciseService } from '../../core/exercise.service';
 import { TrainingModeService } from '../../core/training-mode.service';
 import { ProgressionService } from '../../core/progression.service';
 import { formatLoad, parseLoad, type LoadUnit } from '../../core/progression/load-units';
 import type { ExerciseSession } from '../../core/progression/progression';
-import { ReportService } from '../../core/report.service';
+import { ReportService, type ReportSummary } from '../../core/report.service';
 import { exerciseName } from '../../core/routine/exercise-names';
 import { StatsService } from '../../core/stats.service';
 import {
@@ -712,7 +711,7 @@ export class EvolutionPage implements ViewDidEnter {
   readonly from = signal('');
   readonly to = signal('');
 
-  readonly weeks = signal<WeeklyReport[]>([]);
+  readonly weeks = signal<ReportSummary[]>([]);
   readonly weekA = signal('');
   readonly weekB = signal('');
 

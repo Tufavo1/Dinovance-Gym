@@ -18,19 +18,17 @@ interface SettingsRow {
   machine_name: string | null;
 }
 
-interface SetRow {
-  id?: string;
+/** Fila de exercise_recent_sessions. */
+interface RecentSetRow {
+  id: string;
   workout_id: string;
   exercise_id: string;
   set_number: number;
   reps: number | null;
-  load_value: number | null;
-  load_unit: LoadUnit;
+  load_value: number | string | null;
+  load_unit: LoadUnit | null;
   rir: number | null;
   started_at: string;
-}
-
-interface SpecialSet {
   set_kind: RecordedSet['kind'] | null;
   shortfall_reason: string | null;
 }
@@ -47,6 +45,13 @@ export interface StoredRecommendation {
   status: 'pendiente' | 'aceptada' | 'rechazada';
   decided_at: string | null;
   created_at: string;
+}
+
+export interface RecommendationInput {
+  exerciseId: string;
+  /** Lunes de la semana (YYYY-MM-DD). */
+  weekStart: string;
+  advice: ProgressionAdvice;
 }
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -111,25 +116,25 @@ export class ProgressionService {
   /**
    * Sesiones registradas de estos ejercicios, de la más antigua a la más reciente (máximo las
    * últimas `perExercise` de cada uno). Cada serie viene en la unidad en que se registró.
+   * El servidor (exercise_recent_sessions) ya entrega solo esas sesiones, con el tipo de serie y el motivo de
+   * serie corta: no se baja el historial completo ni se hace una segunda consulta. Se pagina porque la API
+   * corta en 1000 filas; el orden del servidor es estable, así que las páginas no se solapan ni se saltan filas.
    */
   async sessions(exerciseIds: string[], perExercise = 8): Promise<Map<string, ExerciseSession[]>> {
     const map = new Map<string, ExerciseSession[]>();
     if (exerciseIds.length === 0) return map;
-    // Las más recientes primero (hasta 6000 series), y luego se ordenan de la más antigua a la más nueva.
-    const recent = await fetchAllRows<SetRow>(
-      (from, to) =>
-        this.sb
-          .from('set_history')
-          .select('id,workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,started_at')
-          .in('exercise_id', exerciseIds)
-          .order('started_at', { ascending: false })
-          .order('id')
-          .range(from, to),
-      6000,
-    );
-    const rows = recent.reverse();
-    // Tipo de serie y motivo viven en set_logs: solo se leen las filas que no son "efectiva" sin motivo.
-    const special = await this.specialSets(exerciseIds);
+    const rows: RecentSetRow[] = [];
+    // Lotes de ejercicios: el servidor admite hasta 1000 por llamada.
+    for (let i = 0; i < exerciseIds.length; i += 500) {
+      const ids = exerciseIds.slice(i, i + 500);
+      rows.push(
+        ...(await fetchAllRows<RecentSetRow>(
+          (from, to) =>
+            this.sb.rpc('exercise_recent_sessions', { p_exercise_ids: ids, p_sessions: perExercise }).range(from, to),
+          100_000,
+        )),
+      );
+    }
     for (const r of rows) {
       const list = map.get(r.exercise_id) ?? [];
       let session = list.find((x) => x.workoutId === r.workout_id);
@@ -138,42 +143,19 @@ export class ProgressionService {
         list.push(session);
         map.set(r.exercise_id, list);
       }
-      const extra = r.id ? special.get(r.id) : undefined;
       session.sets.push({
         reps: r.reps,
         load: num(r.load_value),
         rir: r.rir,
         order: r.set_number,
-        ...(extra?.set_kind && extra.set_kind !== 'efectiva' ? { kind: extra.set_kind } : {}),
-        ...(extra?.shortfall_reason ? { shortfall: extra.shortfall_reason } : {}),
+        ...(r.set_kind && r.set_kind !== 'efectiva' ? { kind: r.set_kind } : {}),
+        ...(r.shortfall_reason ? { shortfall: r.shortfall_reason } : {}),
       });
     }
-    for (const [id, list] of map) {
+    for (const list of map.values()) {
+      list.sort((a, b) => a.date.localeCompare(b.date));
       // Dentro de cada sesión, las series van en el orden en que se hicieron.
       for (const session of list) session.sets.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      map.set(id, list.slice(-perExercise));
-    }
-    return map;
-  }
-
-  /** Series con tipo distinto de "efectiva" o con motivo de serie corta, por id. Base sin la 022: sin filas. */
-  private async specialSets(exerciseIds: string[]): Promise<Map<string, SpecialSet>> {
-    const map = new Map<string, SpecialSet>();
-    try {
-      const rows = await fetchAllRows<SpecialSet & { id: string }>(
-        (from, to) =>
-          this.sb
-            .from('set_logs')
-            .select('id,set_kind,shortfall_reason')
-            .in('exercise_id', exerciseIds)
-            .or('set_kind.neq.efectiva,shortfall_reason.not.is.null')
-            .order('id')
-            .range(from, to),
-        6000,
-      );
-      for (const r of rows) map.set(r.id, r);
-    } catch {
-      // Sin la migración 022 todas las series se tratan como efectivas.
     }
     return map;
   }
@@ -181,54 +163,34 @@ export class ProgressionService {
   /** Ejercicios en los que la persona tiene series con repeticiones registradas (último año). */
   async performed(): Promise<string[]> {
     const since = new Date(Date.now() - 365 * 86_400_000).toISOString();
-    const data = await fetchAllRows<{ exercise_id: string }>((from, to) =>
-      this.sb
-        .from('set_history')
-        .select('exercise_id')
-        .gte('started_at', since)
-        .not('reps', 'is', null)
-        .order('started_at')
-        .order('id')
-        .range(from, to),
+    const rows = await fetchAllRows<string>((from, to) =>
+      this.sb.rpc('performed_exercise_ids', { p_since: since }).range(from, to),
     );
-    return [...new Set(data.map((r) => r.exercise_id))];
+    return [...new Set(rows)];
   }
 
-  /** Guarda (o actualiza si sigue pendiente) la recomendación de una semana para un ejercicio. */
-  async storeRecommendation(
-    exerciseId: string,
-    weekStart: string,
-    advice: ProgressionAdvice,
-    owner: string,
-  ): Promise<void> {
-    const existing = await this.sb
-      .from('load_recommendations')
-      .select('id,status')
-      .eq('user_id', owner)
-      .eq('exercise_id', exerciseId)
-      .eq('week_start', weekStart)
-      .maybeSingle();
-    if (existing.error) throw existing.error;
-    if (this.auth.user()?.id !== owner) return;
-    // Una recomendación ya aceptada o rechazada no se reescribe: queda como historial.
-    if (existing.data && existing.data.status !== 'pendiente') return;
-    const row = {
-      user_id: owner,
-      exercise_id: exerciseId,
-      week_start: weekStart,
-      action: advice.action,
-      current_value: advice.currentLoad,
-      suggested_value: advice.suggestedLoad,
-      load_unit: advice.unit,
-      reason: advice.reason.slice(0, 600),
-      evidence: { ...advice.evidence, weekly_policy: 1 },
-    };
-    const { error } = existing.data
-      ? await this.sb.from('load_recommendations').update(row).eq('id', existing.data.id).eq('status', 'pendiente')
-      : await this.sb
-          .from('load_recommendations')
-          .upsert(row, { onConflict: 'user_id,exercise_id,week_start', ignoreDuplicates: true });
-    if (error) throw error;
+  /**
+   * Guarda en lote (una sola llamada, una transacción) las recomendaciones de carga de una o varias semanas.
+   * Una que ya fue aceptada o rechazada no se reescribe: queda como historial; una pendiente se actualiza.
+   * El servidor toma el dueño de la sesión: `owner` solo evita escribir si la cuenta cambió mientras tanto.
+   */
+  async storeRecommendations(rows: RecommendationInput[], owner: string): Promise<void> {
+    if (rows.length === 0 || this.auth.user()?.id !== owner) return;
+    for (let i = 0; i < rows.length; i += 200) {
+      if (this.auth.user()?.id !== owner) return;
+      const p_rows = rows.slice(i, i + 200).map(({ exerciseId, weekStart, advice }) => ({
+        exercise_id: exerciseId,
+        week_start: weekStart,
+        action: advice.action,
+        current_value: advice.currentLoad,
+        suggested_value: advice.suggestedLoad,
+        load_unit: advice.unit,
+        reason: advice.reason.slice(0, 600),
+        evidence: { ...advice.evidence, weekly_policy: 1 },
+      }));
+      const { error } = await this.sb.rpc('store_recommendations', { p_rows });
+      if (error) throw error;
+    }
   }
 
   async recommendations(limit = 60): Promise<StoredRecommendation[]> {

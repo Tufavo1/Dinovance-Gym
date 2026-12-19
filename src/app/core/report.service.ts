@@ -15,7 +15,7 @@ import { weeklyRange } from './evidence/programming';
 import { ExerciseService } from './exercise.service';
 import { fetchAllRows } from './paginate';
 import { ProfileService } from './profile.service';
-import { ProgressionService } from './progression.service';
+import { ProgressionService, type RecommendationInput } from './progression.service';
 import type { LoadUnit } from './progression/load-units';
 import { RoutineService, ageFrom } from './routine.service';
 import { areasOfExercise, engineLevel } from './engine/advice';
@@ -31,6 +31,42 @@ export interface StoredReport {
   week_start: string;
   generated_at: string;
   report: WeeklyReport;
+}
+
+/** Lo que usan las listas y la comparación de semanas: sin el detalle por ejercicio (≈26 KB por informe completo). */
+export type ReportSummary = Pick<
+  WeeklyReport,
+  'weekStart' | 'weekEnd' | 'hasData' | 'sessions' | 'muscles' | 'improved'
+>;
+
+export interface StoredReportSummary {
+  week_start: string;
+  generated_at: string;
+  report: ReportSummary;
+}
+
+/** Columnas de weekly_reports para las listas: rutas JSON de PostgREST, el informe completo no viaja. */
+const SUMMARY_COLUMNS =
+  'week_start,generated_at,weekStart:report->weekStart,weekEnd:report->weekEnd,hasData:report->hasData,sessions:report->sessions,muscles:report->muscles,improved:report->improved';
+
+/** Datos de entrada compartidos por todas las semanas que se calculan juntas (se piden una sola vez). */
+interface ReportContext {
+  workouts: ReportWorkout[];
+  sets: ReportSet[];
+  routine: Awaited<ReturnType<RoutineService['loadActive']>>['routine'];
+  settings: Awaited<ReturnType<ProgressionService['loadSettings']>>;
+  athlete: ReturnType<typeof buildAthleteProfile> | null;
+  defaultRir: [number, number];
+  plan: Map<string, PlannedExercise>;
+}
+
+/** Ventana de datos de un informe: 6 semanas anteriores y la semana misma (7 días). */
+function windowOf(weekStart: Date): { from: Date; to: Date } {
+  const from = new Date(weekStart);
+  const to = new Date(weekStart);
+  from.setDate(from.getDate() - 42);
+  to.setDate(to.getDate() + 7);
+  return { from, to };
 }
 
 /**
@@ -95,24 +131,26 @@ export class ReportService {
       8,
       includeLastEmpty,
     );
-    let generated = 0;
-    for (const week of weeks) {
-      const report = await this.build(week, owner);
-      if (this.auth.user()?.id !== owner) break;
-      // El informe marca el cierre solo después de guardar todos los cambios de carga posibles.
-      for (const e of report.exercises) {
-        if (e.advice.action !== 'subir' && e.advice.action !== 'bajar') continue;
-        if (this.auth.user()?.id !== owner) return generated;
-        await this.progression.storeRecommendation(e.exercise_id, report.weekStart, e.advice, owner);
-      }
-      if (this.auth.user()?.id !== owner) break;
-      const { error } = await this.sb
-        .from('weekly_reports')
-        .upsert({ user_id: owner, week_start: report.weekStart, report }, { onConflict: 'user_id,week_start' });
-      if (error) throw error;
-      generated++;
-    }
-    return generated;
+    if (weeks.length === 0) return 0;
+    // Una sola lectura de entrenamientos y series para todas las semanas pendientes (antes, 2 consultas por
+    // semana), y un solo guardado en lote de recomendaciones e informes (antes, 2 peticiones por ejercicio).
+    const ctx = await this.context(weeks, owner);
+    if (this.auth.user()?.id !== owner) return 0;
+    const reports = weeks.map((week) => this.buildFrom(week, ctx));
+    const recommendations: RecommendationInput[] = reports.flatMap((report) =>
+      report.exercises
+        .filter((e) => e.advice.action === 'subir' || e.advice.action === 'bajar')
+        .map((e) => ({ exerciseId: e.exercise_id, weekStart: report.weekStart, advice: e.advice })),
+    );
+    // El informe marca el cierre de la semana: solo se guarda después de guardar todos los cambios de carga.
+    await this.progression.storeRecommendations(recommendations, owner);
+    if (this.auth.user()?.id !== owner) return 0;
+    const { error } = await this.sb.from('weekly_reports').upsert(
+      reports.map((report) => ({ user_id: owner, week_start: report.weekStart, report })),
+      { onConflict: 'user_id,week_start' },
+    );
+    if (error) throw error;
+    return reports.length;
   }
 
   /** Informe de la semana en curso (no se guarda: la semana aún no termina). */
@@ -122,14 +160,28 @@ export class ReportService {
     return this.build(mondayOfWeek(new Date()), owner);
   }
 
-  async list(limit = 12): Promise<StoredReport[]> {
+  /** Informes guardados, sin el detalle por ejercicio. El informe completo de una semana: `get`. */
+  async list(limit = 12): Promise<StoredReportSummary[]> {
     const { data, error } = await this.sb
       .from('weekly_reports')
-      .select('week_start,generated_at,report')
+      .select(SUMMARY_COLUMNS)
       .order('week_start', { ascending: false })
       .limit(limit);
     if (error) throw error;
-    return (data ?? []) as StoredReport[];
+    return ((data ?? []) as unknown as (ReportSummary & { week_start: string; generated_at: string })[]).map(
+      ({ week_start, generated_at, ...report }) => ({ week_start, generated_at, report }),
+    );
+  }
+
+  /** Informe completo guardado de una semana (lunes, YYYY-MM-DD), o null si no existe. */
+  async get(weekStart: string): Promise<WeeklyReport | null> {
+    const { data, error } = await this.sb
+      .from('weekly_reports')
+      .select('report')
+      .eq('week_start', weekStart)
+      .maybeSingle();
+    if (error) throw error;
+    return (data?.report as WeeklyReport | undefined) ?? null;
   }
 
   /** Vuelve a calcular el informe de una semana (por ejemplo, tras importar entrenamientos). */
@@ -149,34 +201,46 @@ export class ReportService {
   }
 
   private async build(weekStart: Date, owner: string): Promise<WeeklyReport> {
+    return this.buildFrom(weekStart, await this.context([weekStart], owner));
+  }
+
+  /**
+   * Lee lo necesario para calcular uno o varios informes: entrenamientos y series de toda la ventana que
+   * cubren las semanas pedidas (con paginación y orden estable), rutina activa, ajustes de carga y perfil.
+   */
+  private async context(weekStarts: Date[], owner: string): Promise<ReportContext> {
     await Promise.all([this.catalog.ensureLoaded(), this.profiles.load()]);
-    const from = new Date(weekStart);
-    const to = new Date(weekStart);
-    from.setDate(from.getDate() - 42);
-    to.setDate(to.getDate() + 7);
-    const w = await this.sb
-      .from('workout_logs')
-      .select(WORKOUT_COLUMNS)
-      .eq('user_id', owner)
-      .gte('started_at', from.toISOString())
-      .lt('started_at', to.toISOString())
-      .order('started_at', { ascending: true })
-      .limit(300);
-    if (w.error) throw w.error;
-    const workouts = (w.data ?? []) as ReportWorkout[];
+    const windows = weekStarts.map(windowOf);
+    const from = new Date(Math.min(...windows.map((w) => w.from.getTime())));
+    const to = new Date(Math.max(...windows.map((w) => w.to.getTime())));
+    const workouts = await fetchAllRows<ReportWorkout>((a, b) =>
+      this.sb
+        .from('workout_logs')
+        .select(WORKOUT_COLUMNS)
+        .eq('user_id', owner)
+        .gte('started_at', from.toISOString())
+        .lt('started_at', to.toISOString())
+        .order('started_at', { ascending: true })
+        .order('id')
+        .range(a, b),
+    );
     let sets: ReportSet[] = [];
     if (workouts.length > 0) {
       type Row = Omit<ReportSet, 'load_unit'> & { load_unit: LoadUnit | null };
-      const ids = workouts.map((x) => x.id);
-      const rows = await fetchAllRows<Row>((from, to) =>
+      // Las series se filtran por la fecha del entrenamiento (unión en el servidor): sin lista de ids en la URL.
+      const rows = await fetchAllRows<Row & { workout_logs?: unknown }>((a, b) =>
         this.sb
           .from('set_logs')
-          .select('workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,set_kind,shortfall_reason')
-          .in('workout_id', ids)
+          .select(
+            'workout_id,exercise_id,set_number,reps,load_value,load_unit,rir,set_kind,shortfall_reason,workout_logs!inner(started_at)',
+          )
+          .eq('workout_logs.user_id', owner)
+          .gte('workout_logs.started_at', from.toISOString())
+          .lt('workout_logs.started_at', to.toISOString())
           .order('id')
-          .range(from, to),
+          .range(a, b),
       );
-      sets = rows.map((r) => ({
+      sets = rows.map(({ workout_logs: _join, ...r }) => ({
         ...r,
         load_value: r.load_value === null ? null : Number(r.load_value),
         load_unit: r.load_unit ?? 'kg',
@@ -213,17 +277,28 @@ export class ReportService {
         });
       }
     }
+    return { workouts, sets, routine, settings, athlete, defaultRir, plan };
+  }
 
+  /** Calcula el informe de una semana con los datos ya leídos (solo los de su ventana). */
+  private buildFrom(weekStart: Date, ctx: ReportContext): WeeklyReport {
+    const { from, to } = windowOf(weekStart);
+    const workouts = ctx.workouts.filter((w) => {
+      const t = new Date(w.started_at).getTime();
+      return t >= from.getTime() && t < to.getTime();
+    });
+    const ids = new Set(workouts.map((w) => w.id));
+    const { routine, athlete } = ctx;
     return buildWeeklyReport({
       weekStart,
       workouts,
-      sets,
+      sets: ctx.sets.filter((s) => ids.has(s.workout_id)),
       exercises: this.catalog.byId(),
       plannedSessions: routine ? (routine.days_per_week ?? routine.routine_days.length) : null,
-      plan,
-      settings,
+      plan: ctx.plan,
+      settings: ctx.settings,
       weeklyRange: (key) => (athlete ? weeklyRange(key, athlete.programme) : null),
-      defaultRir,
+      defaultRir: ctx.defaultRir,
       engine: {
         level: engineLevel(athlete?.rank ?? 0),
         cautious: athlete?.cautious ?? false,

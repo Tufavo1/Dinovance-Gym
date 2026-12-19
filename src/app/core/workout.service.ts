@@ -129,6 +129,17 @@ export interface RpcFailure {
   hint?: string | null;
 }
 
+/**
+ * El entrenamiento no llegó al servidor y tampoco cupo en la cola del teléfono (almacenamiento lleno o
+ * bloqueado). La pantalla conserva el borrador: hay que liberar espacio y volver a guardar.
+ */
+export class WorkoutNotStoredError extends Error {
+  constructor() {
+    super('No hay espacio en el teléfono para guardar el entrenamiento pendiente.');
+    this.name = 'WorkoutNotStoredError';
+  }
+}
+
 /** El servidor rechazó el entrenamiento de forma definitiva (no se encola). */
 export class WorkoutRejectedError extends Error {
   constructor(readonly failure: RpcFailure) {
@@ -275,7 +286,7 @@ export class WorkoutService {
     const outcome = await this.send(payload);
     if (outcome.kind === 'saved') return 'saved';
     if (outcome.kind === 'permanent') throw new WorkoutRejectedError(outcome.error);
-    this.enqueue(owner, payload);
+    if (!this.enqueue(owner, payload)) throw new WorkoutNotStoredError();
     this.lastQueuedReason.set(queuedReason(outcome.error));
     return 'pending';
   }
@@ -363,11 +374,16 @@ export class WorkoutService {
     return result;
   }
 
-  private enqueue(owner: string, payload: SessionPayload): void {
+  /** Deja el entrenamiento en la cola del teléfono. Devuelve false si no cupo (almacenamiento lleno). */
+  private enqueue(owner: string, payload: SessionPayload): boolean {
     const list = localStore.get<SessionPayload[]>(pendingKey(owner)) ?? [];
     const id = queueId(payload);
-    localStore.set(pendingKey(owner), [...list.filter((p) => queueId(p) !== id), { ...payload, v: QUEUE_VERSION }]);
-    this.queueVersion.update((v) => v + 1);
+    const stored = localStore.set(pendingKey(owner), [
+      ...list.filter((p) => queueId(p) !== id),
+      { ...payload, v: QUEUE_VERSION },
+    ]);
+    if (stored) this.queueVersion.update((v) => v + 1);
+    return stored;
   }
 
   /** Un intento de guardar, clasificado: guardado, fallo transitorio o rechazo definitivo. */

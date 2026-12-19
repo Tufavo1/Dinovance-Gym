@@ -202,6 +202,9 @@ const FIELD_LABEL: Record<string, string> = {
                 <span>Elegir archivo</span>
                 <input type="file" accept=".json,.csv,application/json,text/csv" (change)="importFile($event)" />
               </label>
+              @if (importProgress()) {
+                <p role="status">{{ importProgress() }}</p>
+              }
               @if (importResult(); as r) {
                 <p role="status" class="result pz-fill-mint">
                   <strong>{{ r.imported }}</strong> importados · {{ r.skipped_existing }} ya existían ·
@@ -421,6 +424,7 @@ export class DataPage implements ViewDidEnter {
   readonly settings = signal<Map<string, LoadSettings>>(new Map());
   readonly editing = signal<string | null>(null);
   readonly importResult = signal<ImportResult | null>(null);
+  readonly importProgress = signal('');
   readonly audit = signal<AuditEntry[]>([]);
   readonly deleting = signal(false);
   readonly deletingBusy = signal(false);
@@ -610,8 +614,9 @@ export class DataPage implements ViewDidEnter {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    if (file.size > 5_000_000) {
-      await this.toast('El archivo es demasiado grande (máximo 5 MB).', 'warning');
+    // La importación se envía en lotes: el tope de 5 MB es por lote, no por archivo.
+    if (file.size > 100_000_000) {
+      await this.toast('El archivo es demasiado grande (máximo 100 MB).', 'warning');
       return;
     }
     if (
@@ -625,10 +630,15 @@ export class DataPage implements ViewDidEnter {
     this.busy.set(true);
     this.importResult.set(null);
     try {
-      this.importResult.set(await this.data.importFile(file.name, await file.text()));
+      this.importResult.set(
+        await this.data.importFile(file.name, await file.text(), (done, total) =>
+          this.importProgress.set(`Importando… ${done} de ${total}`),
+        ),
+      );
     } catch {
       await this.toast('No se pudo importar el archivo.', 'warning');
     } finally {
+      this.importProgress.set('');
       this.busy.set(false);
     }
   }

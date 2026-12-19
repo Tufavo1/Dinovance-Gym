@@ -5,6 +5,7 @@ import { PLACE_PRESETS } from './equipment';
 import { ExerciseService } from './exercise.service';
 import { localStore } from './local-store';
 import type { Exercise } from './models';
+import { fetchAllRows } from './paginate';
 import { ProfileService } from './profile.service';
 import { adviceFromEngine, engineLevel } from './engine/advice';
 import { parseStoredPrescription, withPrescription } from './engine/prescription-io';
@@ -284,15 +285,18 @@ export class RoutineService {
   async trainingHistory(): Promise<TrainingHistory | undefined> {
     await this.catalog.ensureLoaded();
     const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
-    const { data, error } = await this.sb
-      .from('set_history')
-      .select('exercise_id,reps,started_at')
-      .gte('started_at', since)
-      .not('reps', 'is', null)
-      .order('started_at', { ascending: false })
-      .limit(1000);
-    if (error) throw error;
-    const rows = (data ?? []) as { exercise_id: string; reps: number; started_at: string }[];
+    // Por páginas: la API corta en 1000 filas y, en orden descendente, se perdían las series más antiguas de
+    // los 60 días (semanas con más de 1000 series daban un historial incompleto).
+    const rows = await fetchAllRows<{ exercise_id: string; reps: number; started_at: string }>((from, to) =>
+      this.sb
+        .from('set_history')
+        .select('exercise_id,reps,started_at')
+        .gte('started_at', since)
+        .not('reps', 'is', null)
+        .order('started_at', { ascending: false })
+        .order('id')
+        .range(from, to),
+    );
     if (rows.length === 0) return undefined;
 
     const byId = this.catalog.byId();

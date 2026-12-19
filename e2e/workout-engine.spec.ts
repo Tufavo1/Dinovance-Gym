@@ -357,6 +357,17 @@ class Backend {
       if (cid) this.stored.add(cid);
       return this.json(route, 'wl-1');
     }
+    if (path === '/rest/v1/rpc/exercise_recent_sessions') {
+      const ids = (req.postDataJSON() as { p_exercise_ids: string[] }).p_exercise_ids;
+      return this.json(
+        route,
+        (this.history ? this.history_().sets : []).filter((r) => ids.includes(r.exercise_id)),
+      );
+    }
+    if (path === '/rest/v1/rpc/performed_exercise_ids') {
+      return this.json(route, this.history ? [EX_BENCH] : []);
+    }
+    if (path === '/rest/v1/rpc/catalog_fingerprint') return this.json(route, 'e2e-fingerprint');
     if (path === '/rest/v1/rpc/my_partner' && this.partnerOffers)
       return this.json(route, [
         {
@@ -402,6 +413,9 @@ class Backend {
       if (method !== 'GET' && method !== 'HEAD')
         return route.fulfill({ status: 201, headers: this.cors(route), body: '' });
       let data = this.tableRows(table);
+      if (table === 'exercises' && url.searchParams.get('owner_id') === 'not.is.null') {
+        data = data.filter((r) => (r as { owner_id?: string | null }).owner_id);
+      }
       const byId = url.searchParams.get('id');
       if (table === 'exercises' && byId?.startsWith('eq.')) {
         data = data.filter((r) => (r as { id: string }).id === byId.slice(3));

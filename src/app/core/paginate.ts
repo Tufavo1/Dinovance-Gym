@@ -1,9 +1,14 @@
+import type { PostgrestError } from '@supabase/supabase-js';
+
+import { postgrestFailure } from './postgrest-failure';
+
 /** Filas por consulta: la API de Supabase devuelve como máximo 1000 aunque se pida más. */
 export const PAGE_SIZE = 1000;
 
 interface PageResult {
   data: unknown[] | null;
   error: { message: string } | null;
+  status?: number;
 }
 
 /**
@@ -17,8 +22,8 @@ export async function fetchAllRows<T>(
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; from < max; from += PAGE_SIZE) {
-    const { data, error } = await query(from, from + PAGE_SIZE - 1);
-    if (error) throw error;
+    const { data, error, status } = await query(from, from + PAGE_SIZE - 1);
+    if (error) throw typeof status === 'number' ? postgrestFailure(error as PostgrestError, status) : error;
     rows.push(...((data ?? []) as T[]));
     if ((data ?? []).length < PAGE_SIZE) break;
   }
