@@ -99,6 +99,7 @@
               "serviceWorker": false
             },
             "local": {
+              "index": "src/index.local.html",
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true,
@@ -129,7 +130,7 @@
               "buildTarget": "app:build:local"
             }
           },
-          "defaultConfiguration": "development"
+          "defaultConfiguration": "local"
         },
         "extract-i18n": {
           "builder": "@angular/build:extract-i18n",

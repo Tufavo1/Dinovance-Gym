@@ -40,6 +40,7 @@ export const routes: Routes = [
   {
     path: 'home',
     canActivate: [authGuard, onboardedGuard],
+    data: { preload: true },
     loadComponent: () => import('./home/home.page').then((m) => m.HomePage),
   },
   {
@@ -57,6 +58,7 @@ export const routes: Routes = [
   {
     path: 'rutina',
     canActivate: [authGuard, onboardedGuard],
+    data: { preload: true },
     loadComponent: () => import('./pages/routine/routine.page').then((m) => m.RoutinePage),
   },
   {
@@ -68,6 +70,7 @@ export const routes: Routes = [
     // Entrenamiento guiado de un día: ejercicio por ejercicio, con peso, series, RIR y descanso.
     path: 'entrenar/:dayId',
     canActivate: [authGuard, onboardedGuard],
+    data: { preload: true },
     loadComponent: () => import('./pages/workout/workout.page').then((m) => m.WorkoutPage),
   },
   {

@@ -1,5 +1,6 @@
 import { Component, input, output } from '@angular/core';
-import { IonButton, IonIcon } from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonIcon } from '@ionic/angular/ion-icon';
 
 /** Ejercicio por tiempo (estiramientos, plancha, cardio): objetivo, cronómetro y botón de inicio. */
 @Component({
@@ -8,7 +9,7 @@ import { IonButton, IonIcon } from '@ionic/angular';
   template: `
     <div class="head">
       @if (frame(); as src) {
-        <img class="thumb" [src]="src" [alt]="name()" />
+        <img class="thumb" [src]="src" [alt]="name()" width="84" height="63" />
       }
       <div>
         @if (totalSets() > 1) {

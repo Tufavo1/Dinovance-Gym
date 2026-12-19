@@ -1,5 +1,6 @@
 import { Component, inject, input } from '@angular/core';
-import { IonIcon, NavController } from '@ionic/angular';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { NavController } from '@ionic/angular/nav-controller';
 import { addIcons } from 'ionicons';
 import { barbellOutline, calendarOutline, personCircleOutline, statsChartOutline } from 'ionicons/icons';
 

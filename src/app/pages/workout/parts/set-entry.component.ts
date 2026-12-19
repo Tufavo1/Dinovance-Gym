@@ -1,5 +1,6 @@
 import { Component, computed, input, output, signal, viewChild, type ElementRef } from '@angular/core';
-import { IonButton, IonIcon } from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonIcon } from '@ionic/angular/ion-icon';
 
 import type { LoadSettings } from '../../../core/progression/load-units';
 import { DROP_LABEL_BASIC } from '../../../core/training/training-mode';
@@ -22,7 +23,7 @@ const KIND_HELP: Record<string, string> = {
   template: `
     <div class="head">
       @if (frame(); as src) {
-        <img class="thumb" [src]="src" [alt]="name()" />
+        <img class="thumb" [src]="src" [alt]="name()" width="84" height="63" />
       }
       <div>
         <p class="set-name">{{ name() }}</p>

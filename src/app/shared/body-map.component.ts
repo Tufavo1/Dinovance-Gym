@@ -12,22 +12,22 @@ import {
   type AfterViewInit,
   type OnDestroy,
 } from '@angular/core';
-import {
-  CapsuleGeometry,
+import type * as ThreeSubset from './three-subset';
+import type {
+  BufferGeometry,
   Color,
-  DirectionalLight,
   Group,
-  HemisphereLight,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
   Raycaster,
   Scene,
-  SphereGeometry,
   Vector2,
   WebGLRenderer,
-  type BufferGeometry,
 } from 'three';
+
+/** three.js (~590 KB) se descarga bajo demanda, solo al abrir el mapa 3D, y no pesa en el arranque. */
+type Three = typeof ThreeSubset;
 
 export type BodyView = 'front' | 'back';
 
@@ -163,6 +163,9 @@ const CANVAS_RATIO = 1.3;
     }
     <div class="stage" #stage [hidden]="unsupported()">
       <canvas #canvas role="img" aria-label="Mapa muscular 3D. También puedes usar la lista de zonas."></canvas>
+      @if (loading()) {
+        <span class="loading" role="status">Cargando el mapa 3D…</span>
+      }
       <span class="tip" aria-hidden="true">{{ tip() }}</span>
     </div>
   `,
@@ -234,6 +237,18 @@ const CANVAS_RATIO = 1.3;
       color: var(--pz-text-2);
       pointer-events: none;
     }
+    .loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--pz-space-2);
+      text-align: center;
+      font-weight: 600;
+      color: var(--pz-text-2);
+      pointer-events: none;
+    }
     .fallback {
       margin: var(--pz-space-2);
       color: var(--pz-text-2);
@@ -251,6 +266,8 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   readonly pick = output<string>();
 
   readonly unsupported = signal(false);
+  /** Mientras se descarga three.js. El recuadro conserva su tamaño, así que no hay saltos de diseño. */
+  readonly loading = signal(true);
   private readonly tipDefault = 'Desliza a los lados para girar. Toca una zona.';
   readonly tip = signal(this.tipDefault);
 
@@ -259,16 +276,18 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   private readonly stageRef = viewChild.required<ElementRef<HTMLDivElement>>('stage');
 
   private renderer: WebGLRenderer | null = null;
-  private scene = new Scene();
-  private camera = new PerspectiveCamera(28, 1 / CANVAS_RATIO, 0.1, 20);
-  private model3d = new Group();
+  private three!: Three;
+  private destroyed = false;
+  private scene!: Scene;
+  private camera!: PerspectiveCamera;
+  private model3d!: Group;
   private readonly mats = new Map<string, MeshStandardMaterial>();
   private readonly geometries: BufferGeometry[] = [];
   private readonly baseMats: MeshStandardMaterial[] = [];
   private pickables: Mesh[] = [];
   /** Todo el cuerpo (músculos y base): el cuerpo tapa lo que queda detrás al tocar. */
   private solids: Mesh[] = [];
-  private raycaster = new Raycaster();
+  private raycaster!: Raycaster;
   private resizeObs: ResizeObserver | null = null;
   private raf = 0;
   private targetRot = 0;
@@ -293,14 +312,30 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  ngAfterViewInit() {
+  async ngAfterViewInit() {
     const canvas = this.canvasRef().nativeElement;
     try {
-      this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+      this.three = await import('./three-subset');
     } catch {
+      // Sin conexión y sin el fragmento en caché: queda la lista de zonas.
+      this.loading.set(false);
       this.unsupported.set(true);
       return;
     }
+    if (this.destroyed) return;
+    const { Scene, PerspectiveCamera, Group, Raycaster, WebGLRenderer } = this.three;
+    this.scene = new Scene();
+    this.camera = new PerspectiveCamera(28, 1 / CANVAS_RATIO, 0.1, 20);
+    this.model3d = new Group();
+    this.raycaster = new Raycaster();
+    try {
+      this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+    } catch {
+      this.loading.set(false);
+      this.unsupported.set(true);
+      return;
+    }
+    this.loading.set(false);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.buildScene();
     this.camera.position.set(0, 1.0, 4.1);
@@ -325,6 +360,7 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
     cancelAnimationFrame(this.raf);
     this.resizeObs?.disconnect();
     const canvas = this.canvasRef().nativeElement;
@@ -343,6 +379,8 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   // ---------- Escena ----------
 
   private buildScene() {
+    const { Color, MeshStandardMaterial, SphereGeometry, CapsuleGeometry, Mesh, HemisphereLight, DirectionalLight } =
+      this.three;
     const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     // Base muy oscura: las zonas marcadas (rosa, menta, rojo claro) quedan a 3:1 o más sobre ella.
     const baseColor = new Color('#2e2840');
@@ -412,14 +450,14 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
 
   private cssColor(name: string, fallback: string): Color {
     const v = getComputedStyle(this.stageRef().nativeElement).getPropertyValue(name).trim();
-    return new Color(v || fallback);
+    return new this.three.Color(v || fallback);
   }
 
   /** Pinta cada zona según su estado: elegida, con ejercicios, lesionada, con el cursor encima. */
   private paint() {
     if (this.mats.size === 0) return;
     // Zona sin marcar: tono medio-oscuro para que lo marcado (L >= 0,41) contraste >= 3:1 en ambos temas.
-    const idle = new Color('#5b5175');
+    const idle = new this.three.Color('#5b5175');
     const primary = this.cssColor('--ion-color-primary', '#ffb5c5');
     const success = this.cssColor('--ion-color-success', '#98fb98');
     const danger = this.cssColor('--ion-color-danger', '#ff8a8a');
@@ -481,7 +519,10 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
 
   private ndc(ev: PointerEvent): Vector2 {
     const r = this.canvasRef().nativeElement.getBoundingClientRect();
-    return new Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -(((ev.clientY - r.top) / r.height) * 2 - 1));
+    return new this.three.Vector2(
+      ((ev.clientX - r.left) / r.width) * 2 - 1,
+      -(((ev.clientY - r.top) / r.height) * 2 - 1),
+    );
   }
 
   private partAt(ev: PointerEvent): string | null {

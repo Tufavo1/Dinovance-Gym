@@ -6,7 +6,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve --configuration local",
-    "start:cloud": "ng serve",
+    "start:cloud": "ng serve --configuration development",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "build": "ng build",
