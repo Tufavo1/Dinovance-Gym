@@ -6,12 +6,12 @@
 begin;
 
 -- ---------- Dos personas sintéticas ----------
-insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data)
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, email_confirmed_at)
 values
   ('00000000-0000-4000-a000-00000000000a', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-   'ana.prueba@example.test', '{"full_name": "Ana Prueba"}'),
+   'ana.prueba@example.test', '{"full_name": "Ana Prueba"}', now()),
   ('00000000-0000-4000-a000-00000000000b', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-   'beto.prueba@example.test', '{"full_name": "Beto Prueba"}');
+   'beto.prueba@example.test', '{"full_name": "Beto Prueba"}', now());
 insert into public.profiles (id, full_name) values
   ('00000000-0000-4000-a000-00000000000a', 'Ana Prueba'),
   ('00000000-0000-4000-a000-00000000000b', 'Beto Prueba')

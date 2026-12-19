@@ -47,19 +47,21 @@ migrations() {
 }
 
 # Huella (md5 de pg_get_functiondef) de las funciones que una reversa NO debe regresar a versiones viejas.
-SNAP_FNS="'log_workout','audit_row','purge_audit_log','invite_partner','my_partner','save_onboarding'"
+SNAP_FNS="'log_workout','audit_row','purge_audit_log','invite_partner','my_partner','save_onboarding','import_my_workouts','respond_partner'"
 snapshot_fns() {
   psqlc -d "$DB" -At -c "select p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ($SNAP_FNS) order by 1"
 }
 PRE026=""
+PRE028=""
 
 apply_migrations() {
   local tag="$1" f
   for f in $(migrations); do
     # Antes de la 026 (primera pasada) se toma la huella para comprobar que su reversa no regresa funciones.
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 026_* ]] && PRE026="$(snapshot_fns)"
+    [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 028_* ]] && PRE028="$(snapshot_fns)"
     run_step "$tag $(basename "$f")" --single-transaction -o /dev/null < "$f"
   done
 }
@@ -123,6 +125,18 @@ for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
     o="$(psqlc -d "$DB" -At -c "select count(*) from public.exercises")"
     if [[ "$n" == 0 && "$o" -gt 0 ]]; then echo "   ok  la reversa 027 quitó DV_Safety_Bar_Squat y dejó $o ejercicios"
     else echo "   FALLA  reversa 027: safety bar=$n, otros ejercicios=$o" >&2; FAILED+=("reversa 027 quita solo su fila"); fi
+  fi
+  # La reversa de la 028 debe dejar esas mismas funciones (audit_row, import_my_workouts, invite_partner,
+  # respond_partner, my_partner...) idénticas a como estaban antes de aplicarla.
+  if [[ "$(basename "$down")" == 028_* ]]; then
+    post="$(snapshot_fns)"
+    if [[ -n "$PRE028" && "$PRE028" == "$post" ]]; then
+      echo "   ok  la reversa 028 restauró las funciones (md5 de $(wc -l <<< "$post") definiciones iguales)"
+    else
+      echo "   FALLA  la reversa 028 cambió funciones respecto a antes de la 028" >&2
+      diff <(echo "$PRE028") <(echo "$post") >&2
+      FAILED+=("reversa 028 conserva funciones")
+    fi
   fi
   if [[ "$(basename "$down")" == 026_* ]]; then
     post="$(snapshot_fns)"
