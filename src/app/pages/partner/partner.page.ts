@@ -1,23 +1,21 @@
-import { Component, inject, signal, viewChild, type ElementRef } from '@angular/core';
+import { Component, computed, inject, signal, viewChild, type ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import {
-  AlertController,
-  IonBackButton,
-  IonButton,
-  IonButtons,
-  IonCard,
-  IonCardContent,
-  IonCardHeader,
-  IonCardTitle,
-  IonContent,
-  IonHeader,
-  IonTitle,
-  IonToggle,
-  IonToolbar,
-  ToastController,
-  type ViewDidEnter,
-} from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonBackButton } from '@ionic/angular/ion-back-button';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonCard } from '@ionic/angular/ion-card';
+import { IonCardContent } from '@ionic/angular/ion-card-content';
+import { IonCardHeader } from '@ionic/angular/ion-card-header';
+import { IonCardTitle } from '@ionic/angular/ion-card-title';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToggle } from '@ionic/angular/ion-toggle';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ViewDidEnter } from '@ionic/angular';
 
 import { ExerciseService } from '../../core/exercise.service';
 import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
@@ -33,6 +31,7 @@ import {
 } from '../../core/partner.service';
 import { RoutineService, type RoutineSummary } from '../../core/routine.service';
 import { StatsService, type Stats } from '../../core/stats.service';
+import { truncateText } from '../../core/truncate-text';
 import { isoDate } from '../../core/analysis/weekly-report';
 import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { formatDay } from '../../shared/format';
@@ -40,6 +39,9 @@ import { ExplainComponent } from '../workout/parts/explain.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
+
+/** Largo máximo del nombre que se muestra de quien invita. */
+const INVITER_NAME_MAX = 40;
 
 interface CompareRow {
   week: string;
@@ -101,11 +103,39 @@ interface CompareRow {
             usan para recomendarle algo a la otra.
           </app-explain>
 
+          @if (received().length > 0) {
+            <ion-card class="pz-fill-yellow">
+              <ion-card-header><ion-card-title>Invitaciones recibidas</ion-card-title></ion-card-header>
+              <ion-card-content>
+                <ul class="invites">
+                  @for (r of received(); track r.link_id) {
+                    <li>
+                      <p>{{ inviterName(r) }} quiere vincular su cuenta con la tuya.</p>
+                      <p class="hint">
+                        Es el nombre que esa cuenta eligió: no está verificado. Acepta solo si esperabas esta
+                        invitación.
+                      </p>
+                      <ion-button expand="block" [disabled]="busy()" (click)="respond(true, r)"
+                        >Aceptar a {{ inviterName(r) }}</ion-button
+                      >
+                      <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="respond(false, r)"
+                        >Rechazar a {{ inviterName(r) }}</ion-button
+                      >
+                    </li>
+                  }
+                </ul>
+              </ion-card-content>
+            </ion-card>
+          }
+
           @if (!link()) {
             <ion-card class="pz-fill-section">
               <ion-card-header><ion-card-title>Vincular cuentas</ion-card-title></ion-card-header>
               <ion-card-content>
                 <p class="hint">Escribe el correo con el que se registró tu pareja.</p>
+                <p class="hint" id="partner-invite-rules">
+                  La otra persona debe tener una cuenta con el correo confirmado. La invitación caduca a los 7 días.
+                </p>
                 <app-explain label="Más detalles">
                   Si ya tiene cuenta y no está vinculada, verá la invitación dentro de la app.
                 </app-explain>
@@ -145,12 +175,6 @@ interface CompareRow {
                   <p>Invitación enviada. Verás su nombre cuando la acepte.</p>
                   <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="unlink()"
                     >Cancelar invitación</ion-button
-                  >
-                } @else if (l.status === 'pendiente') {
-                  <p>{{ l.partner_name }} quiere vincular su cuenta con la tuya.</p>
-                  <ion-button expand="block" [disabled]="busy()" (click)="respond(true)">Aceptar</ion-button>
-                  <ion-button expand="block" fill="outline" [disabled]="busy()" (click)="respond(false)"
-                    >Rechazar</ion-button
                   >
                 } @else {
                   <p>Cuentas vinculadas.</p>
@@ -352,6 +376,14 @@ interface CompareRow {
     <app-tab-bar active="tu"></app-tab-bar>
   `,
   styles: `
+    .invites {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .invites li + li {
+      margin-top: var(--pz-space-4);
+    }
     ion-card {
       margin: var(--pz-space-3) 0 var(--pz-space-4);
     }
@@ -460,7 +492,15 @@ export class PartnerPage implements ViewDidEnter {
   readonly loading = signal(true);
   readonly error = signal('');
   readonly busy = signal(false);
-  readonly link = signal<PartnerLink | null>(null);
+  readonly links = signal<PartnerLink[]>([]);
+  /** Vínculo principal: el aceptado o, si no hay, mi invitación enviada pendiente. */
+  readonly link = computed<PartnerLink | null>(
+    () => this.links().find((l) => l.status === 'aceptada') ?? this.links().find((l) => l.i_invited) ?? null,
+  );
+  /** Invitaciones recibidas pendientes (solo mientras no haya un vínculo aceptado). */
+  readonly received = computed<PartnerLink[]>(() =>
+    this.link()?.status === 'aceptada' ? [] : this.links().filter((l) => l.status === 'pendiente' && !l.i_invited),
+  );
   readonly email = signal('');
   /** Tras invitar: el servidor no revela si el correo tiene cuenta, así que el texto tampoco. */
   readonly inviteNote = signal('');
@@ -487,11 +527,11 @@ export class PartnerPage implements ViewDidEnter {
     this.error.set('');
     this.loading.set(true);
     try {
-      const [link, routines] = await Promise.all([this.partner.link(), this.routineService.list().catch(() => [])]);
-      this.link.set(link);
+      const [links, routines] = await Promise.all([this.partner.links(), this.routineService.list().catch(() => [])]);
+      this.links.set(links);
       this.routines.set(routines);
       this.routineId.set(routines.find((r) => r.is_active)?.id ?? routines[0]?.id ?? null);
-      if (link?.status === 'aceptada') await this.reloadOffers();
+      if (this.link()?.status === 'aceptada') await this.reloadOffers();
     } catch {
       this.error.set('No se pudo cargar el vínculo. Revisa tu internet.');
     } finally {
@@ -579,9 +619,12 @@ export class PartnerPage implements ViewDidEnter {
     return l.partner_name?.trim() || 'Tu pareja';
   }
 
-  respond(accept: boolean) {
-    const l = this.link();
-    if (!l) return;
+  /** Nombre que eligió quien invita: lo escribe esa cuenta, así que se recorta y no es un dato verificado. */
+  inviterName(l: PartnerLink): string {
+    return truncateText(l.partner_name?.trim() || 'Una cuenta', INVITER_NAME_MAX);
+  }
+
+  respond(accept: boolean, l: PartnerLink) {
     void this.run(
       () => this.partner.respond(l.link_id, accept),
       accept ? 'Cuentas vinculadas.' : 'Invitación rechazada.',
@@ -631,7 +674,7 @@ export class PartnerPage implements ViewDidEnter {
       const res = await this.ownUi.shareWithOwnCheck(() => this.partner.shareRoutine(id));
       if (res === 'cancelled') return;
       await this.reloadOffers();
-      this.link.set(await this.partner.link());
+      this.links.set(await this.partner.links());
       await this.toast('Oferta enviada. Tu pareja debe aceptarla para recibirla.');
     } catch {
       await this.toast('No se pudo completar. Inténtalo de nuevo.', 'warning');
@@ -681,7 +724,7 @@ export class PartnerPage implements ViewDidEnter {
     this.busy.set(true);
     try {
       await action();
-      this.link.set(await this.partner.link());
+      this.links.set(await this.partner.links());
       await this.toast(ok);
       return true;
     } catch {

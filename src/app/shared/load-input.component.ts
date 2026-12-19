@@ -1,5 +1,6 @@
-import { Component, computed, input, output } from '@angular/core';
-import { IonButton, IonIcon } from '@ionic/angular';
+import { Component, computed, input, output, signal } from '@angular/core';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonIcon } from '@ionic/angular/ion-icon';
 import { addIcons } from 'ionicons';
 import { add, remove, settingsOutline } from 'ionicons/icons';
 
@@ -34,8 +35,10 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
           autocomplete="off"
           [attr.aria-label]="label()"
           [value]="text()"
+          [attr.aria-invalid]="invalid() ? 'true' : null"
           placeholder="–"
           (input)="typed($any($event.target).value)"
+          (blur)="settle()"
         />
         @if (suffix(); as s) {
           <span class="unit">{{ s }}</span>
@@ -45,6 +48,11 @@ import { fitsScale, parseLoad, unitSuffix, type LoadSettings } from '../core/pro
         <ion-icon slot="icon-only" name="add"></ion-icon>
       </ion-button>
     </div>
+    @if (invalid()) {
+      <p class="warn" role="status">
+        Valor no válido: usa un número de 0 a 2000 con hasta 2 decimales. Se mantiene el último valor válido.
+      </p>
+    }
     @if (warning(); as w) {
       <p class="warn">{{ w }}</p>
     }
@@ -200,7 +208,14 @@ export class LoadInputComponent {
     return s.unit === 'nivel' || s.unit === 'placas' ? null : unitSuffix(s.unit, s.unitLabel);
   });
 
+  /** Texto crudo mientras la persona teclea (null = no se está editando). */
+  private readonly raw = signal<string | null>(null);
+  /** El texto tecleado no es una carga válida (ni un estado intermedio como "12,"). */
+  readonly invalid = signal(false);
+
   readonly text = computed(() => {
+    const r = this.raw();
+    if (r !== null) return r;
     const v = this.value();
     return v === null ? '' : String(v).replace('.', ',');
   });
@@ -213,13 +228,41 @@ export class LoadInputComponent {
   });
 
   typed(raw: string) {
-    // Vacío o texto no numérico = sin carga. Nunca se ajusta a una lista de valores.
-    this.valueChange.emit(parseLoad(raw));
+    // El texto crudo se conserva mientras se teclea: no se reescribe desde el valor.
+    this.raw.set(raw);
+    const clean = raw.trim();
+    if (clean === '') {
+      // Vaciar el campo es borrar la carga a propósito.
+      this.invalid.set(false);
+      this.valueChange.emit(null);
+      return;
+    }
+    // Estados intermedios ("12,", "12.", ","): no se emite nada ni se avisa.
+    if (/^\d{0,4}[.,]$/.test(clean)) {
+      this.invalid.set(false);
+      return;
+    }
+    const parsed = parseLoad(clean);
+    if (parsed === null) {
+      // Inválido: se avisa y se conserva el último valor válido (no se vacía la serie).
+      this.invalid.set(true);
+      return;
+    }
+    this.invalid.set(false);
+    this.valueChange.emit(parsed);
+  }
+
+  /** Al salir del campo el texto vuelve a la forma normalizada del último valor válido. */
+  settle() {
+    this.raw.set(null);
+    this.invalid.set(false);
   }
 
   bump(dir: 1 | -1) {
     const step = this.step();
     if (step === null) return;
+    this.raw.set(null);
+    this.invalid.set(false);
     const s = this.settings();
     const current = this.value() ?? (dir === 1 ? (s.scaleMin ?? 0) - step : 0);
     const next = Math.max(s.scaleMin ?? 0, Math.round((current + dir * step) * 100) / 100);

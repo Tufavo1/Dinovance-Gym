@@ -8,19 +8,18 @@ import {
   viewChild,
   type WritableSignal,
 } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { ActivatedRoute, Router } from '@angular/router';
-import {
-  IonBackButton,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-} from '@ionic/angular';
+import { IonBackButton } from '@ionic/angular/ion-back-button';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
 import { addIcons } from 'ionicons';
 import { alertCircleOutline, shieldCheckmarkOutline } from 'ionicons/icons';
 
@@ -1238,7 +1237,7 @@ export class OnboardingPage {
       // Datos de salud: solo el nombre/código del error, nunca el objeto completo.
       const err = e as { name?: string; code?: string };
       console.error('Error al guardar el cuestionario:', err?.name ?? 'Error', err?.code ?? '');
-      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
+      await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
     } finally {
       this.busy.set(false);
     }

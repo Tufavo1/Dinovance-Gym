@@ -252,7 +252,7 @@ begin
   assert (select count(*) from public.set_history) = 0 and (select count(*) from public.exercise_times) = 0
      and (select count(*) from public.end_reason_stats) = 0, 'las vistas exponen datos de Ana';
   assert jsonb_array_length(public.export_my_data() -> 'injuries') = 0
-     and public.export_my_data() -> 'health_profile' = 'null'::jsonb
+     and coalesce(public.export_my_data() -> 'health_profile', 'null'::jsonb) = 'null'::jsonb -- 029: sin claves nulas
      and public.export_my_data()::text !~ 'DE-ANA|de Ana', 'la exportación de Beto trae datos de Ana';
 end;
 $$;

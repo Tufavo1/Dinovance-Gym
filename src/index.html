@@ -2,6 +2,16 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
+    <!--
+      Política de contenido para la PWA y para la APK (en la APK no llegan las cabeceras de src/_headers).
+      Es la de src/_headers sin lo que una etiqueta meta no admite (frame-ancestors) ni lo que rompería el
+      WebView (upgrade-insecure-requests). Si cambia una, cambia la otra. src/index.local.html (solo para
+      `npm start`) añade el Supabase local; este archivo no abre orígenes de desarrollo.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' data: https://eutils.ncbi.nlm.nih.gov https://qwpwjyboeauoohwbtytk.supabase.co wss://qwpwjyboeauoohwbtytk.supabase.co https://raw.githubusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    />
     <title>Dinovance Gym</title>
 
     <base href="/" />

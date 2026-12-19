@@ -13,12 +13,12 @@
 begin;
 
 -- ---------- Personas sintéticas ----------
-insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data)
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, email_confirmed_at)
 values
   ('00000000-0000-4000-a000-0000000000a2', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-   'ana.seguridad@example.test', '{"full_name": "Ana Seguridad"}'),
+   'ana.seguridad@example.test', '{"full_name": "Ana Seguridad"}', now()),
   ('00000000-0000-4000-a000-0000000000b2', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
-   'beto.seguridad@example.test', '{"full_name": "Beto Seguridad"}');
+   'beto.seguridad@example.test', '{"full_name": "Beto Seguridad"}', now());
 insert into public.profiles (id, full_name, phone) values
   ('00000000-0000-4000-a000-0000000000a2', 'NOMBRE-SECRETO-ANA', 'FONO-SECRETO-ANA'),
   ('00000000-0000-4000-a000-0000000000b2', 'Beto Seguridad', null)

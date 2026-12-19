@@ -207,4 +207,30 @@ describe('tope de drop sets por día', () => {
       true,
     );
   });
+
+  describe('drop sets que ya no se pueden aplicar', () => {
+    const fixed = (name: string) => item(ex(name, ['chest']), { reps_min: 1, reps_max: 1, drop: true });
+
+    it('dropCount solo cuenta los ítems que soportan drop', () => {
+      const d: PlanDay = [item(fly, { drop: true }), fixed('Isométrico')];
+      expect(dropCount(d)).toBe(1);
+    });
+
+    it('un ítem 1-1 con drop:true no gasta el cupo de la sesión', () => {
+      const d: PlanDay = [fixed('A'), fixed('B'), item(fly, { drop: false })];
+      expect(canActivateDrop(d, d[2])).toBe(true);
+    });
+
+    it('withDropRoom: un ítem que no soporta drop no consume cupo y llega con drop:false', () => {
+      const out = withDropRoom([], [fixed('A'), item(fly, { drop: true })]);
+      expect(out.map((i) => i.drop)).toEqual([false, true]);
+    });
+  });
+
+  it('las notas con emoji en el borde no dejan un surrogate suelto', () => {
+    const notes = 'a'.repeat(MAX_NOTES_LENGTH - 1) + '💪💪';
+    const out = toManualExercise(item(fly, { notes }), profile()).notes ?? '';
+    expect(out.length).toBeLessThanOrEqual(MAX_NOTES_LENGTH);
+    expect(/[\ud800-\udbff](?![\udc00-\udfff])/.test(out)).toBe(false);
+  });
 });

@@ -7,6 +7,7 @@ import { localStore, toRejectedHeader, type RejectedHeader } from './local-store
 import type { StoredRoutine } from './routine.service';
 import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
+import { quotaMessage } from './quota-error';
 import type { IncompleteReason } from './adaptation/analyze';
 import type { SetKind } from './prescription/set-plan';
 import type { LoadKind, LoadUnit } from './progression/load-units';
@@ -129,10 +130,25 @@ export interface RpcFailure {
   hint?: string | null;
 }
 
+/**
+ * El entrenamiento no llegó al servidor y tampoco cupo en la cola del teléfono (almacenamiento lleno o
+ * bloqueado). La pantalla conserva el borrador: hay que liberar espacio y volver a guardar.
+ */
+export class WorkoutNotStoredError extends Error {
+  constructor() {
+    super('No hay espacio en el teléfono para guardar el entrenamiento pendiente.');
+    this.name = 'WorkoutNotStoredError';
+  }
+}
+
 /** El servidor rechazó el entrenamiento de forma definitiva (no se encola). */
 export class WorkoutRejectedError extends Error {
+  /** Mensaje en español si el rechazo es el tope de datos por persona (DG010); si no, `null`. */
+  readonly quotaMessage: string | null;
   constructor(readonly failure: RpcFailure) {
-    super(failure.message);
+    const quota = quotaMessage(failure);
+    super(quota ?? failure.message);
+    this.quotaMessage = quota;
     this.name = 'WorkoutRejectedError';
   }
 }
@@ -251,17 +267,26 @@ export class WorkoutService {
   /** Vaciados de la cola en curso: se encadenan para que nunca corran dos a la vez. */
   private flushing: Promise<unknown> = Promise.resolve();
 
+  /** client_id de los «marcar día hecho» en curso: un reintento tras un corte de red reutiliza el mismo. */
+  private readonly completeDayIds = new Map<string, string>();
+
   /**
-   * Marca un día como completado sin registrar series (atajo).
-   * Pendiente: no lleva client_id, así que un reintento manual tras un corte de red podría
-   * registrarlo dos veces (ver informe de la Etapa 0).
+   * Marca un día como completado sin registrar series (atajo). Idempotente: el client_id se genera una vez
+   * por intento y se reutiliza en los reintentos; el índice único (user_id, client_id) de la base rechaza el
+   * duplicado con 23505, que aquí cuenta como ya guardado.
    */
   async completeDay(routineDayId: string): Promise<void> {
     const now = new Date().toISOString();
+    let clientId = this.completeDayIds.get(routineDayId);
+    if (!clientId) {
+      clientId = crypto.randomUUID();
+      this.completeDayIds.set(routineDayId, clientId);
+    }
     const { error } = await this.sb
       .from('workout_logs')
-      .insert({ routine_day_id: routineDayId, started_at: now, finished_at: now });
-    if (error) throw error;
+      .insert({ routine_day_id: routineDayId, started_at: now, finished_at: now, client_id: clientId });
+    if (error && (error as { code?: string }).code !== '23505') throw error;
+    this.completeDayIds.delete(routineDayId);
   }
 
   /**
@@ -275,7 +300,7 @@ export class WorkoutService {
     const outcome = await this.send(payload);
     if (outcome.kind === 'saved') return 'saved';
     if (outcome.kind === 'permanent') throw new WorkoutRejectedError(outcome.error);
-    this.enqueue(owner, payload);
+    if (!this.enqueue(owner, payload)) throw new WorkoutNotStoredError();
     this.lastQueuedReason.set(queuedReason(outcome.error));
     return 'pending';
   }
@@ -363,11 +388,16 @@ export class WorkoutService {
     return result;
   }
 
-  private enqueue(owner: string, payload: SessionPayload): void {
+  /** Deja el entrenamiento en la cola del teléfono. Devuelve false si no cupo (almacenamiento lleno). */
+  private enqueue(owner: string, payload: SessionPayload): boolean {
     const list = localStore.get<SessionPayload[]>(pendingKey(owner)) ?? [];
     const id = queueId(payload);
-    localStore.set(pendingKey(owner), [...list.filter((p) => queueId(p) !== id), { ...payload, v: QUEUE_VERSION }]);
-    this.queueVersion.update((v) => v + 1);
+    const stored = localStore.set(pendingKey(owner), [
+      ...list.filter((p) => queueId(p) !== id),
+      { ...payload, v: QUEUE_VERSION },
+    ]);
+    if (stored) this.queueVersion.update((v) => v + 1);
+    return stored;
   }
 
   /** Un intento de guardar, clasificado: guardado, fallo transitorio o rechazo definitivo. */

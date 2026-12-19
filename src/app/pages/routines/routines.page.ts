@@ -3,21 +3,18 @@ import { Router, RouterLink } from '@angular/router';
 import { addIcons } from 'ionicons';
 import { createOutline } from 'ionicons/icons';
 import { HeaderActionsComponent } from '../../shared/header-actions.component';
-import {
-  AlertController,
-  IonButton,
-  IonContent,
-  IonButtons,
-  IonHeader,
-  IonIcon,
-  IonRefresher,
-  IonRefresherContent,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-  type RefresherCustomEvent,
-  type ViewDidEnter,
-} from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonRefresher } from '@ionic/angular/ion-refresher';
+import { IonRefresherContent } from '@ionic/angular/ion-refresher-content';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { RefresherCustomEvent, ViewDidEnter } from '@ionic/angular';
 
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
 import { isAccessDenied } from '../../core/postgrest-failure';

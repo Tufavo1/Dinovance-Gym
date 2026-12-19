@@ -1,26 +1,25 @@
 import { Component, computed, effect, inject, input, signal, untracked, type OnInit } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import {
-  AlertController,
-  IonBackButton,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonLabel,
-  IonSegment,
-  IonSegmentButton,
-  IonSelect,
-  IonSelectOption,
-  IonTitle,
-  IonToolbar,
-  ModalController,
-  ToastController,
-  type ViewWillEnter,
-} from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonBackButton } from '@ionic/angular/ion-back-button';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonLabel } from '@ionic/angular/ion-label';
+import { IonSegment } from '@ionic/angular/ion-segment';
+import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
+import { IonSelect } from '@ionic/angular/ion-select';
+import { IonSelectOption } from '@ionic/angular/ion-select-option';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ModalController } from '@ionic/angular/modal-controller';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ViewWillEnter } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
   addCircleOutline,
@@ -1066,8 +1065,8 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       await this.refreshProgress();
       const next = r.routine_days[this.progress()?.nextDay ?? 0];
       await this.toast(`¡Bien hecho! La próxima vez te toca el día ${next?.day_index ?? 1}.`);
-    } catch {
-      await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
+    } catch (e) {
+      await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1130,7 +1129,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
           ? 'La base de ejercicios está vacía. Falta ejecutar la importación en Supabase.'
           : e instanceof MissingRoutineDataError
             ? `${e.message} Complétalos en tu perfil y vuelve a intentarlo.`
-            : 'No se pudo generar la rutina. Inténtalo de nuevo.';
+            : (quotaMessage(e) ?? 'No se pudo generar la rutina. Inténtalo de nuevo.');
       await this.toast(msg, 'warning');
     } finally {
       this.generating.set(false);

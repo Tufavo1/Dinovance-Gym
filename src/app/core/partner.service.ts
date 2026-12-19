@@ -57,10 +57,14 @@ export interface AcceptedShare {
 export class PartnerService {
   private readonly sb = inject(SupabaseService).client;
 
-  async link(): Promise<PartnerLink | null> {
+  /**
+   * Vínculos de la persona: primero el aceptado y luego las invitaciones (recibidas y enviadas) vigentes,
+   * la más nueva primero. Las invitaciones caducan a los 7 días.
+   */
+  async links(): Promise<PartnerLink[]> {
     const { data, error } = await this.sb.rpc('my_partner');
     if (error) throw error;
-    return ((data ?? []) as PartnerLink[])[0] ?? null;
+    return (data ?? []) as PartnerLink[];
   }
 
   async invite(email: string): Promise<void> {

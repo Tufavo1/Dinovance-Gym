@@ -1,32 +1,31 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { quotaMessage } from '../../core/quota-error';
 import { Component, computed, effect, ElementRef, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import {
-  ActionSheetController,
-  ModalController,
-  AlertController,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonModal,
-  IonReorder,
-  IonReorderGroup,
-  IonSelect,
-  IonSelectOption,
-  IonTextarea,
-  IonThumbnail,
-  IonToggle,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-  type ItemReorderEventDetail,
-} from '@ionic/angular';
+import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
+import { ModalController } from '@ionic/angular/modal-controller';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonItem } from '@ionic/angular/ion-item';
+import { IonLabel } from '@ionic/angular/ion-label';
+import { IonList } from '@ionic/angular/ion-list';
+import { IonModal } from '@ionic/angular/ion-modal';
+import { IonReorder } from '@ionic/angular/ion-reorder';
+import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
+import { IonSelect } from '@ionic/angular/ion-select';
+import { IonSelectOption } from '@ionic/angular/ion-select-option';
+import { IonTextarea } from '@ionic/angular/ion-textarea';
+import { IonThumbnail } from '@ionic/angular/ion-thumbnail';
+import { IonToggle } from '@ionic/angular/ion-toggle';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ItemReorderEventDetail } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
   add,
@@ -78,6 +77,7 @@ import {
 } from '../../core/manual/manual-prescription';
 import { PART_GUIDE } from '../../core/manual/part-guide';
 import { MAX_DROPS_PER_SESSION } from '../../core/prescription/set-plan';
+import { truncateText } from '../../core/truncate-text';
 import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
 import { TrainingModeService } from '../../core/training-mode.service';
@@ -586,7 +586,7 @@ function searchText(value: string): string {
     <ng-template #optRow let-o>
       <div class="opt pz-box" [class.rec]="o.recommended" [class.pz-fill-mint]="o.recommended">
         @if (img(o.exercise); as src) {
-          <img [src]="src" alt="" />
+          <img [src]="src" alt="" width="64" height="48" loading="lazy" decoding="async" />
         }
         <span>
           <strong>{{ name(o.exercise) }}</strong>
@@ -1400,6 +1400,8 @@ export class ManualPage implements OnInit {
         next.reps_max = Math.max(next.reps_max, next.reps_min);
       }
       if (key === 'reps_max') next.reps_max = clamp(it.reps_max + delta, Math.max(1, it.reps_min), 50);
+      // Si con el nuevo rango ya no cabe un drop set (p. ej. 1-1), se apaga para no gastar el cupo del día.
+      if (next.drop === true && !supportsDrop(next)) next.drop = false;
       return next;
     });
   }
@@ -1459,7 +1461,7 @@ export class ManualPage implements OnInit {
   }
 
   setNotes(value: string | null | undefined) {
-    const text = (value ?? '').slice(0, MAX_NOTES_LENGTH);
+    const text = truncateText(value ?? '', MAX_NOTES_LENGTH);
     this.updateEditing((it) => (this.canNotes(it) ? { ...it, notes: text.length > 0 ? text : null } : it));
   }
 
@@ -1614,7 +1616,7 @@ export class ManualPage implements OnInit {
         this.saveBlock.set(msg);
         await this.toast(msg, 'warning');
       } else {
-        await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
+        await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet.', 'warning');
       }
     } finally {
       this.saving.set(false);

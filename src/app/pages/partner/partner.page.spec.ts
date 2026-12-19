@@ -13,7 +13,8 @@ const offer = { id: 'o1', routine_name: 'Empuje', status: 'pendiente' } as Share
 describe('PartnerPage: ofertas de rutina', () => {
   let role: string;
   const partner = {
-    link: vi.fn(async () => ({ link_id: 'l', status: 'aceptada', partner_name: 'Ana' })),
+    links: vi.fn(async () => [{ link_id: 'l', status: 'aceptada', partner_name: 'Ana' }]),
+    respond: vi.fn(async () => undefined),
     offers: vi.fn(async () => ({ received: [offer], sent: [] })),
     acceptOffer: vi.fn(async () => ({ routine_id: 'r9', skipped: [{ exercise_id: 'e1', code: 'x' }] })),
     declineOffer: vi.fn(async () => undefined),
@@ -24,6 +25,7 @@ describe('PartnerPage: ofertas de rutina', () => {
 
   function setup() {
     role = 'confirm';
+    partner.links.mockResolvedValue([{ link_id: 'l', status: 'aceptada', partner_name: 'Ana' }] as never);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -75,7 +77,7 @@ describe('PartnerPage: ofertas de rutina', () => {
 
   it('cancelar una invitación enviada usa su propio texto y aviso', async () => {
     const page = setup();
-    partner.link.mockResolvedValueOnce({ link_id: 'l', status: 'pendiente', i_invited: true } as never);
+    partner.links.mockResolvedValue([{ link_id: 'l', status: 'pendiente', i_invited: true }] as never);
     await page.load();
     await page.unlink();
     const opts = alertCreate.mock.calls.at(-1)![0] as { header: string; message: string; buttons: { text: string }[] };
@@ -95,6 +97,55 @@ describe('PartnerPage: ofertas de rutina', () => {
     expect(page.toastSpy).toHaveBeenCalledWith('Vínculo eliminado.');
   });
 
+  it('lista todas las invitaciones recibidas y responde a la elegida', async () => {
+    const page = setup();
+    partner.links.mockResolvedValue([
+      { link_id: 'a', status: 'pendiente', i_invited: false, partner_name: 'Ana' },
+      { link_id: 'b', status: 'pendiente', i_invited: false, partner_name: 'Beto' },
+    ] as never);
+    await page.load();
+    expect(page.received().map((r) => r.link_id)).toEqual(['a', 'b']);
+    expect(page.link()).toBeNull();
+    page.respond(false, page.received()[1]);
+    await vi.waitFor(() => expect(partner.respond).toHaveBeenCalledWith('b', false));
+  });
+
+  it('recorta el nombre de quien invita a 40 caracteres y avisa que no está verificado', async () => {
+    setup();
+    partner.links.mockResolvedValue([
+      { link_id: 'a', status: 'pendiente', i_invited: false, partner_name: 'X'.repeat(200) },
+    ] as never);
+    const fixture = TestBed.createComponent(PartnerPage);
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.inviterName(fixture.componentInstance.received()[0])).toBe('X'.repeat(40));
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).not.toContain('X'.repeat(41));
+    expect(text).toContain('no está verificado');
+  });
+
+  it('con un vínculo aceptado no muestra invitaciones recibidas y el aceptado es el principal', async () => {
+    const page = setup();
+    partner.links.mockResolvedValue([
+      { link_id: 'l', status: 'aceptada', i_invited: true, partner_name: 'Ana' },
+      { link_id: 'x', status: 'pendiente', i_invited: false, partner_name: 'Beto' },
+    ] as never);
+    await page.load();
+    expect(page.link()?.link_id).toBe('l');
+    expect(page.received()).toEqual([]);
+  });
+
+  it('el formulario de invitar explica cuenta con correo confirmado y caducidad de 7 días', async () => {
+    setup();
+    partner.links.mockResolvedValue([] as never);
+    const fixture = TestBed.createComponent(PartnerPage);
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('correo confirmado');
+    expect(text).toContain('caduca a los 7 días');
+  });
+
   it('un correo inválido muestra el error junto al campo y no invita', async () => {
     const page = setup();
     page.email.set('no-es-correo');
@@ -106,7 +157,7 @@ describe('PartnerPage: ofertas de rutina', () => {
 
   it('el formulario de invitación envía con Enter y enlaza el error al campo', async () => {
     setup();
-    partner.link.mockResolvedValueOnce(null as never);
+    partner.links.mockResolvedValue([] as never);
     const fixture = TestBed.createComponent(PartnerPage);
     fixture.componentInstance.email.set('mal');
     await fixture.componentInstance.load();

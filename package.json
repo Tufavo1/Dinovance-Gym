@@ -1,12 +1,12 @@
 {
   "name": "gym-app",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "author": "Ionic Framework",
   "homepage": "https://ionicframework.com/",
   "scripts": {
     "ng": "ng",
     "start": "ng serve --configuration local",
-    "start:cloud": "ng serve",
+    "start:cloud": "ng serve --configuration development",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "build": "ng build",

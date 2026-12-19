@@ -115,3 +115,40 @@ describe('ReportPage: según el modo de entrenamiento', () => {
     expect(el.textContent).toContain('Tu espalda recibe menos series que tu pecho.');
   });
 });
+
+describe('ReportPage: la lista trae solo el resumen y el informe completo se pide al abrirlo (P9)', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('con la semana en curso vacía abre el último informe cerrado pidiendo UNA vez su detalle', async () => {
+    const get = vi.fn(async () => REPORT);
+    const summary = { weekStart: REPORT.weekStart, weekEnd: REPORT.weekEnd } as WeeklyReport;
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        trainingModeProvider('avanzado'),
+        { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined, byId: () => new Map() } },
+        {
+          provide: ReportService,
+          useValue: {
+            ensureReports: async () => undefined,
+            current: async () => ({ ...REPORT, hasData: false }),
+            list: async () => [{ week_start: '2026-01-05', generated_at: 'g', report: summary }],
+            get,
+          },
+        },
+        { provide: ProgressionService, useValue: { recommendations: async () => [], decide: async () => undefined } },
+        { provide: ToastController, useValue: { create: async () => ({ present: async () => undefined }) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(ReportPage);
+    fixture.detectChanges();
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('2026-01-05');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Buena semana.');
+  });
+});

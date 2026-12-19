@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from './auth.service';
 import { SupabaseService } from './supabase.service';
-import { QUEUE_VERSION, WorkoutService, type SessionPayload } from './workout.service';
+import { QUEUE_VERSION, WorkoutNotStoredError, WorkoutService, type SessionPayload } from './workout.service';
 
 const UID = '00000000-0000-4000-a000-0000000000a9';
 const KEY = `avanza.pending-workouts.${UID}`;
@@ -75,6 +75,22 @@ describe('Cola de entrenamientos: versión, contadores, descarte y vaciado autom
     expect(svc.lastQueuedReason()).toBe(reason);
     await svc.flushPending();
     expect(svc.lastQueuedReason()).toBeNull();
+  });
+
+  it('si no cabe en el teléfono (cuota llena), el error llega a quien guarda: no se pierde en silencio', async () => {
+    const svc = TestBed.inject(WorkoutService);
+    replies = [reply(0)];
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('cuota', 'QuotaExceededError');
+    });
+    await expect(svc.saveSession(payload(1))).rejects.toBeInstanceOf(WorkoutNotStoredError);
+    expect(svc.pendingCount()).toBe(0);
+    expect(svc.lastQueuedReason()).toBeNull();
+    setItem.mockRestore();
+    // Con espacio de nuevo, el mismo entrenamiento se encola normalmente.
+    replies = [reply(0)];
+    expect(await svc.saveSession(payload(1))).toBe('pending');
+    expect(svc.pendingCount()).toBe(1);
   });
 
   it('una entrada de versión desconocida no se envía ni se descarta: se conserva y se reporta', async () => {

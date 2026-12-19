@@ -1,23 +1,22 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { addIcons } from 'ionicons';
 import { shieldCheckmarkOutline } from 'ionicons/icons';
-import {
-  IonBackButton,
-  IonButton,
-  IonButtons,
-  IonCard,
-  IonCardContent,
-  IonCardHeader,
-  IonCardTitle,
-  IonContent,
-  IonHeader,
-  IonIcon,
-  IonTitle,
-  IonToolbar,
-  AlertController,
-  ToastController,
-  type ViewDidEnter,
-} from '@ionic/angular';
+import { IonBackButton } from '@ionic/angular/ion-back-button';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonCard } from '@ionic/angular/ion-card';
+import { IonCardContent } from '@ionic/angular/ion-card-content';
+import { IonCardHeader } from '@ionic/angular/ion-card-header';
+import { IonCardTitle } from '@ionic/angular/ion-card-title';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ViewDidEnter } from '@ionic/angular';
 import { Router } from '@angular/router';
 
 import { AccountService } from '../../core/account.service';
@@ -202,6 +201,9 @@ const FIELD_LABEL: Record<string, string> = {
                 <span>Elegir archivo</span>
                 <input type="file" accept=".json,.csv,application/json,text/csv" (change)="importFile($event)" />
               </label>
+              @if (importProgress()) {
+                <p role="status">{{ importProgress() }}</p>
+              }
               @if (importResult(); as r) {
                 <p role="status" class="result pz-fill-mint">
                   <strong>{{ r.imported }}</strong> importados · {{ r.skipped_existing }} ya existían ·
@@ -421,6 +423,7 @@ export class DataPage implements ViewDidEnter {
   readonly settings = signal<Map<string, LoadSettings>>(new Map());
   readonly editing = signal<string | null>(null);
   readonly importResult = signal<ImportResult | null>(null);
+  readonly importProgress = signal('');
   readonly audit = signal<AuditEntry[]>([]);
   readonly deleting = signal(false);
   readonly deletingBusy = signal(false);
@@ -610,8 +613,9 @@ export class DataPage implements ViewDidEnter {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    if (file.size > 5_000_000) {
-      await this.toast('El archivo es demasiado grande (máximo 5 MB).', 'warning');
+    // La importación se envía en lotes: el tope de 5 MB es por lote, no por archivo.
+    if (file.size > 100_000_000) {
+      await this.toast('El archivo es demasiado grande (máximo 100 MB).', 'warning');
       return;
     }
     if (
@@ -625,10 +629,15 @@ export class DataPage implements ViewDidEnter {
     this.busy.set(true);
     this.importResult.set(null);
     try {
-      this.importResult.set(await this.data.importFile(file.name, await file.text()));
-    } catch {
-      await this.toast('No se pudo importar el archivo.', 'warning');
+      this.importResult.set(
+        await this.data.importFile(file.name, await file.text(), (done, total) =>
+          this.importProgress.set(`Importando… ${done} de ${total}`),
+        ),
+      );
+    } catch (e) {
+      await this.toast(quotaMessage(e) ?? 'No se pudo importar el archivo.', 'warning');
     } finally {
+      this.importProgress.set('');
       this.busy.set(false);
     }
   }

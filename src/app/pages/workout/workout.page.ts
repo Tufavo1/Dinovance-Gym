@@ -12,21 +12,19 @@ import {
   type OnInit,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import {
-  AlertController,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonSpinner,
-  IonModal,
-  IonTextarea,
-  ToastController,
-  IonTitle,
-  IonToolbar,
-} from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonSpinner } from '@ionic/angular/ion-spinner';
+import { IonModal } from '@ionic/angular/ion-modal';
+import { IonTextarea } from '@ionic/angular/ion-textarea';
+import { ToastController } from '@ionic/angular/toast-controller';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { addIcons } from 'ionicons';
 import {
   add,
@@ -96,6 +94,7 @@ import { sessionMetrics } from '../../core/training/strength-math';
 import { clock, exerciseTimes, secondsBetween } from '../../core/training/session-time';
 import { setupCues, techniqueCues } from '../../core/training/technique';
 import {
+  WorkoutNotStoredError,
   WorkoutRejectedError,
   WorkoutService,
   type EndReason,
@@ -307,7 +306,7 @@ const GUIDE_OPTIONS = [
                   [attr.aria-label]="'Toca para ampliar la imagen de ' + c.name"
                   (click)="zoom.set(true)"
                 >
-                  <img [src]="src" alt="" />
+                  <img [src]="src" alt="" width="640" height="480" decoding="async" />
                   <span class="zoom-hint" aria-hidden="true">Toca para ampliar</span>
                 </button>
               } @else {
@@ -782,7 +781,7 @@ const GUIDE_OPTIONS = [
     @if (countdown() !== null) {
       <div class="countdown" role="status" aria-live="assertive">
         @if (frame(); as src) {
-          <figure class="cd-media"><img [src]="src" [alt]="current()?.name ?? ''" /></figure>
+          <figure class="cd-media"><img [src]="src" [alt]="current()?.name ?? ''" width="360" height="270" /></figure>
           <p class="cd-name">{{ current()?.name }}</p>
         }
         @if (countdown() === 0) {
@@ -804,7 +803,7 @@ const GUIDE_OPTIONS = [
         aria-label="Imagen ampliada"
         (keydown.escape)="zoom.set(false)"
       >
-        <img [src]="src" [alt]="current()?.name ?? ''" />
+        <img [src]="src" [alt]="current()?.name ?? ''" width="640" height="480" />
         <button type="button" class="zoom-close" #zoomClose (click)="zoom.set(false)">Cerrar</button>
       </div>
     }
@@ -866,7 +865,7 @@ const GUIDE_OPTIONS = [
             @for (a of alternatives(); track a.exercise.id) {
               <button class="alt" [disabled]="swapping()" (click)="chooseAlternative(a)">
                 @if (catalogImage(a); as img) {
-                  <img [src]="img" alt="" />
+                  <img [src]="img" alt="" width="72" height="54" loading="lazy" decoding="async" />
                 }
                 <span>
                   <strong>{{ altName(a) }}</strong>
@@ -975,6 +974,7 @@ const GUIDE_OPTIONS = [
     }
     .media img {
       width: 100%;
+      aspect-ratio: 4 / 3;
       max-height: 35vh;
       object-fit: contain;
     }
@@ -1182,6 +1182,7 @@ const GUIDE_OPTIONS = [
     .zoomed img {
       width: 100%;
       max-width: 640px;
+      aspect-ratio: 4 / 3;
       max-height: 70vh;
       object-fit: contain;
       background: var(--pz-surface);
@@ -2512,15 +2513,25 @@ export class WorkoutPage implements OnInit, OnDestroy {
       // Los fallos de conexión no llegan aquí (se guardan en el teléfono y se envían solos).
       // El borrador NO se borra: sigue en este teléfono y se puede volver a intentar.
       this.saveError.set(
-        error instanceof WorkoutRejectedError
+        error instanceof WorkoutNotStoredError
           ? {
-              title: 'No se pudo guardar en tu cuenta.',
-              body: 'Sigue en este teléfono, no perdiste nada. Revisa tus respuestas y toca Guardar otra vez.',
+              title: 'No hay espacio para guardar tu entrenamiento.',
+              body: 'Tu entrenamiento sigue en pantalla, no lo cierres. Libera espacio en el teléfono (borra fotos, videos o apps que no uses) y toca Guardar otra vez.',
             }
-          : {
-              title: 'No se pudo guardar.',
-              body: 'Sigue en este teléfono, no perdiste nada. Revisa que tu sesión esté iniciada y toca Guardar otra vez.',
-            },
+          : error instanceof WorkoutRejectedError && error.quotaMessage
+            ? {
+                title: 'No se pudo guardar en tu cuenta.',
+                body: `${error.quotaMessage} Tu entrenamiento sigue en este teléfono.`,
+              }
+            : error instanceof WorkoutRejectedError
+              ? {
+                  title: 'No se pudo guardar en tu cuenta.',
+                  body: 'Sigue en este teléfono, no perdiste nada. Revisa tus respuestas y toca Guardar otra vez.',
+                }
+              : {
+                  title: 'No se pudo guardar.',
+                  body: 'Sigue en este teléfono, no perdiste nada. Revisa que tu sesión esté iniciada y toca Guardar otra vez.',
+                },
       );
     } finally {
       this.saving.set(false);

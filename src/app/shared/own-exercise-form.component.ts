@@ -1,24 +1,23 @@
 import { Component, DestroyRef, ElementRef, Input, computed, effect, inject, signal, type OnInit } from '@angular/core';
-import {
-  AlertController,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonRadio,
-  IonRadioGroup,
-  IonTitle,
-  IonToolbar,
-  ModalController,
-} from '@ionic/angular';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonRadio } from '@ionic/angular/ion-radio';
+import { IonRadioGroup } from '@ionic/angular/ion-radio-group';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ModalController } from '@ionic/angular/modal-controller';
 import { addIcons } from 'ionicons';
 import { cameraOutline, closeCircle, imagesOutline } from 'ionicons/icons';
 
 import { DraftService } from '../core/drafts.service';
 import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
+import { truncateText } from '../core/truncate-text';
 import { OwnExerciseService } from '../core/own-exercise.service';
 import { TrainingModeService } from '../core/training-mode.service';
 import { MOVEMENT_PATTERNS } from '../core/anatomy/muscles';
@@ -662,7 +661,7 @@ export class OwnExerciseFormComponent implements OnInit {
         this.visibility.set(d.visibility === 'pareja' ? 'pareja' : 'personal');
         this.moreOpen.set(this.secondary().length > 0 || this.steps().length > 0);
       } else {
-        this.name.set(this.initialName.trim().slice(0, OWN_EXERCISE_LIMITS.nameMax));
+        this.name.set(truncateText(this.initialName.trim(), OWN_EXERCISE_LIMITS.nameMax));
       }
     }
     this.ready = true;

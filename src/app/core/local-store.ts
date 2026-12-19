@@ -80,11 +80,16 @@ export const localStore = {
     }
   },
 
-  set(key: string, value: unknown): void {
+  /**
+   * Guarda un valor. Devuelve false si no se pudo (sin espacio, cuota excedida o modo privado): quien
+   * guarda algo que no se puede perder (la cola de entrenamientos) debe avisar a la persona.
+   */
+  set(key: string, value: unknown): boolean {
     try {
       localStorage.setItem(PREFIX + key, JSON.stringify(value));
+      return true;
     } catch {
-      // Sin espacio o en modo privado: se ignora.
+      return false;
     }
   },
 

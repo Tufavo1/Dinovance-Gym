@@ -1,4 +1,5 @@
 import type { Exercise } from '../models';
+import { truncateText } from '../truncate-text';
 import { MAX_DROPS_PER_SESSION, rirTarget, type ExerciseRole, type SetSpec } from '../prescription/set-plan';
 import type { AthleteProfile } from '../routine/athlete-profile';
 import type { GeneratedExercise } from '../routine/generator';
@@ -52,8 +53,8 @@ export function effectiveRir(item: RxFields & Pick<PlanItem, 'rir'>, p: AthleteP
   return Math.min(MAX_RIR, Math.max(MIN_RIR, Math.round(item.rir)));
 }
 
-/** Drop sets activos en un día. */
-export const dropCount = (day: PlanDay): number => day.filter((it) => it.drop === true).length;
+/** Drop sets activos en un día: solo cuentan los ejercicios que todavía pueden llevarlo. */
+export const dropCount = (day: PlanDay): number => day.filter((it) => it.drop === true && supportsDrop(it)).length;
 
 /** ¿Se puede activar un drop set en este ejercicio sin pasar el tope de la sesión? */
 export function canActivateDrop(day: PlanDay, item: PlanItem): boolean {
@@ -70,6 +71,8 @@ export function withDropRoom(destination: PlanDay, incoming: PlanItem[]): PlanIt
   let room = MAX_DROPS_PER_SESSION - dropCount(destination);
   return incoming.map((it) => {
     if (it.drop !== true) return it;
+    // Un ejercicio que ya no admite drop set no gasta cupo y llega apagado.
+    if (!supportsDrop(it)) return { ...it, drop: false };
     if (room > 0) {
       room--;
       return it;
@@ -86,7 +89,7 @@ export function toManualExercise(item: PlanItem, p: AthleteProfile): GeneratedEx
     reps_min: item.reps_min,
     reps_max: item.reps_max,
     rest_seconds: item.rest_seconds,
-    notes: item.notes?.trim() ? item.notes.trim().slice(0, MAX_NOTES_LENGTH) : null,
+    notes: item.notes?.trim() ? truncateText(item.notes.trim(), MAX_NOTES_LENGTH) : null,
   };
   const role = roleOf(item.exercise);
   const rir = effectiveRir(item, p);

@@ -1,21 +1,19 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { quotaMessage } from '../../core/quota-error';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import {
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonHeader,
-  IonIcon,
-  IonInput,
-  IonRefresher,
-  IonRefresherContent,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-  type RefresherCustomEvent,
-  type ViewWillEnter,
-} from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonInput } from '@ionic/angular/ion-input';
+import { IonRefresher } from '@ionic/angular/ion-refresher';
+import { IonRefresherContent } from '@ionic/angular/ion-refresher-content';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { RefresherCustomEvent, ViewWillEnter } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import { trendingDownOutline, trendingUpOutline } from 'ionicons/icons';
 
@@ -739,7 +737,11 @@ export class ProgressPage implements ViewWillEnter {
       await this.load();
       await presentFeedbackToast(this.toasts, 'Peso guardado.');
     } catch (error) {
-      await presentFeedbackToast(this.toasts, `No se pudo guardar. ${requestErrorText(error)}`, 'warning');
+      await presentFeedbackToast(
+        this.toasts,
+        quotaMessage(error) ?? `No se pudo guardar. ${requestErrorText(error)}`,
+        'warning',
+      );
     } finally {
       this.savingWeight.set(false);
     }

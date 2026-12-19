@@ -2,6 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { environment } from '../../environments/environment';
 import type { AreaMuscle, Exercise, ExerciseContraindication, ExerciseMuscle } from './models';
+import { CATALOG_CACHE, CATALOG_CACHE_FORMAT, type CatalogCache } from './catalog-cache';
 import { fetchAllRows } from './paginate';
 import { postgrestFailure } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
@@ -14,12 +15,20 @@ const CATALOG_COLUMNS =
 /** Columnas de ejercicios propios (migración 024). Si la base aún no las tiene, se pide sin ellas. */
 const OWN_COLUMNS = 'owner_id,visibility';
 
+/** 42703 (Postgres) o PGRST204 (PostgREST): la columna pedida no existe en el esquema. */
+function isMissingColumn(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return code === '42703' || code === 'PGRST204';
+}
+
+type CatalogData = Omit<CatalogCache, 'fingerprint' | 'format'>;
 type MuscleRow = Omit<ExerciseMuscle, 'code'> & { exercise_id: string; muscle_code: string };
 
 /** Catálogo de ejercicios (≈880 filas). Se descarga una vez por sesión y se guarda en memoria. */
 @Injectable({ providedIn: 'root' })
 export class ExerciseService {
   private readonly sb = inject(SupabaseService).client;
+  private readonly cache = inject(CATALOG_CACHE);
 
   readonly exercises = signal<Exercise[]>([]);
   readonly areaMuscles = signal<AreaMuscle[]>([]);
@@ -133,53 +142,117 @@ export class ExerciseService {
     return ex;
   }
 
-  /** Músculos detallados de todos los ejercicios (por páginas). Sin la tabla, lista vacía. */
-  private fetchMuscles(): Promise<MuscleRow[]> {
-    return fetchAllRows<MuscleRow>((from, to) =>
-      this.sb
-        .from('exercise_muscles')
-        .select('exercise_id,muscle_code,role,position,source')
-        .order('exercise_id')
-        .order('muscle_code')
-        .range(from, to),
-    ).catch(() => []);
+  /**
+   * Catálogo global desde el servidor, por páginas con orden estable por id (la API corta en 1000 filas) y con los
+   * músculos incluidos en la misma consulta. Sin las migraciones 024/013 se pide con menos columnas.
+   * Devuelve también los ejercicios propios que RLS deje ver (dueño distinto de null).
+   */
+  private async downloadExercises(): Promise<{ list: Exercise[]; withOwner: boolean }> {
+    const embed = ',exercise_muscles(muscle_code,role,position,source)';
+    const full = BASE_COLUMNS + ',' + CATALOG_COLUMNS;
+    const attempts = [full + ',' + OWN_COLUMNS + embed, full + ',' + OWN_COLUMNS, full, BASE_COLUMNS];
+    let failure: unknown;
+    for (const columns of attempts) {
+      try {
+        const rows = await fetchAllRows<Exercise & { exercise_muscles?: Omit<MuscleRow, 'exercise_id'>[] }>(
+          (from, to) => this.sb.from('exercises').select(columns).order('id').range(from, to),
+        );
+        const list = rows.map(({ exercise_muscles, ...e }) => ({
+          ...e,
+          muscles: (exercise_muscles ?? [])
+            .map((m) => ({ code: m.muscle_code, role: m.role, position: m.position, source: m.source }))
+            .sort((a, b) => a.position - b.position),
+        }));
+        return { list, withOwner: columns.includes(OWN_COLUMNS) };
+      } catch (e) {
+        // Solo una columna inexistente (migración sin aplicar) justifica pedir menos columnas. Cualquier otro
+        // fallo (red, 5xx, permisos) se propaga: pedir menos columnas dejaría ejercicios propios o de la pareja
+        // sin owner_id, tratados como globales.
+        if (!isMissingColumn(e)) throw e;
+        failure = e;
+      }
+    }
+    throw failure;
+  }
+
+  /** Solo los ejercicios propios y de la pareja (pocas filas): se piden siempre, nunca se guardan en la copia local. */
+  private async downloadOwn(): Promise<Exercise[]> {
+    try {
+      const rows = await fetchAllRows<Exercise & { exercise_muscles?: Omit<MuscleRow, 'exercise_id'>[] }>((from, to) =>
+        this.sb
+          .from('exercises')
+          .select(BASE_COLUMNS + ',' + CATALOG_COLUMNS + ',' + OWN_COLUMNS)
+          .not('owner_id', 'is', null)
+          .order('id')
+          .range(from, to),
+      );
+      return rows.map((e) => ({ ...e, muscles: [] }));
+    } catch {
+      return []; // sin conexión o sin la migración 024
+    }
+  }
+
+  private async downloadCatalog(): Promise<CatalogData & { own: Exercise[]; cacheable: boolean }> {
+    const [{ list, withOwner }, am, ci] = await Promise.all([
+      this.downloadExercises(),
+      this.sb.from('area_muscles').select('area,muscle,risk'),
+      fetchAllRows<ExerciseContraindication>((from, to) =>
+        this.sb
+          .from('exercise_contraindications')
+          .select('exercise_id,body_area,severity')
+          .order('exercise_id')
+          .order('body_area')
+          .order('severity')
+          .range(from, to),
+      ),
+    ]);
+    if (am.error) throw postgrestFailure(am.error, am.status);
+    return {
+      exercises: list.filter((e) => !e.owner_id),
+      areaMuscles: (am.data ?? []) as AreaMuscle[],
+      contraindications: ci,
+      // Los propios vienen en la misma descarga: se devuelven aparte para publicarlos sin guardarlos.
+      own: list.filter((e) => !!e.owner_id),
+      cacheable: withOwner,
+    };
   }
 
   private async fetchAll(): Promise<void> {
     const epoch = this.epoch;
-    const [exOwn, am, ci, em] = await Promise.all([
-      this.sb
-        .from('exercises')
-        .select(BASE_COLUMNS + ',' + CATALOG_COLUMNS + ',' + OWN_COLUMNS)
-        .range(0, 1999),
-      this.sb.from('area_muscles').select('area,muscle,risk'),
-      this.sb.from('exercise_contraindications').select('exercise_id,body_area,severity'),
-      this.fetchMuscles(),
-    ]);
-    // Sin la migración 024 (ejercicios propios) se pide sin esas columnas; sin la 013, el catálogo básico.
-    const exFull = exOwn.error
-      ? await this.sb
-          .from('exercises')
-          .select(BASE_COLUMNS + ',' + CATALOG_COLUMNS)
-          .range(0, 1999)
-      : exOwn;
-    const ex = exFull.error ? await this.sb.from('exercises').select(BASE_COLUMNS).range(0, 1999) : exFull;
-    if (ex.error) throw postgrestFailure(ex.error, ex.status);
-    if (am.error) throw postgrestFailure(am.error, am.status);
-    if (ci.error) throw postgrestFailure(ci.error, ci.status);
-    const muscles = new Map<string, ExerciseMuscle[]>();
-    for (const row of em) {
-      const list = muscles.get(row.exercise_id) ?? [];
-      list.push({ code: row.muscle_code, role: row.role, position: row.position, source: row.source });
-      muscles.set(row.exercise_id, list);
+    const [fp, cached] = await Promise.all([this.sb.rpc('catalog_fingerprint'), this.cache.load()]);
+    const fingerprint = fp.error || typeof fp.data !== 'string' ? null : fp.data;
+
+    let catalog: CatalogData;
+    let own: Exercise[];
+    if (cached && fingerprint && cached.fingerprint === fingerprint) {
+      // La copia local está al día: solo se piden los ejercicios propios (unas pocas filas).
+      catalog = cached;
+      own = await this.downloadOwn();
+    } else {
+      try {
+        const fresh = await this.downloadCatalog();
+        own = fresh.own;
+        catalog = fresh;
+        // Sin owner_id en la descarga (esquema antiguo) no se distingue lo global de lo ajeno: no se guarda.
+        if (fingerprint && fresh.cacheable) {
+          void this.cache.save({
+            format: CATALOG_CACHE_FORMAT,
+            fingerprint,
+            exercises: fresh.exercises,
+            areaMuscles: fresh.areaMuscles,
+            contraindications: fresh.contraindications,
+          });
+        }
+      } catch (e) {
+        if (!cached) throw e;
+        // Sin conexión: se usa la última copia (el catálogo global no contiene datos de la persona).
+        catalog = cached;
+        own = [];
+      }
     }
-    const list = ((ex.data ?? []) as unknown as Exercise[]).map((e) => ({
-      ...e,
-      muscles: (muscles.get(e.id) ?? []).sort((a, b) => a.position - b.position),
-    }));
     if (epoch !== this.epoch) return; // se cerró sesión mientras se descargaba: no se publica
-    this.exercises.set(list);
-    this.areaMuscles.set((am.data ?? []) as AreaMuscle[]);
-    this.contraindications.set((ci.data ?? []) as ExerciseContraindication[]);
+    this.exercises.set([...catalog.exercises, ...own]);
+    this.areaMuscles.set(catalog.areaMuscles);
+    this.contraindications.set(catalog.contraindications);
   }
 }

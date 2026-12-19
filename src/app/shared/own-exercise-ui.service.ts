@@ -1,5 +1,8 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { ActionSheetController, AlertController, ModalController, ToastController } from '@ionic/angular';
+import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { ModalController } from '@ionic/angular/modal-controller';
+import { ToastController } from '@ionic/angular/toast-controller';
 
 import { AuthService } from '../core/auth.service';
 import { ExerciseService } from '../core/exercise.service';

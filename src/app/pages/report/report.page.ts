@@ -1,23 +1,21 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { addIcons } from 'ionicons';
 import { warningOutline } from 'ionicons/icons';
-import {
-  IonButton,
-  IonIcon,
-  IonCard,
-  IonCardContent,
-  IonCardHeader,
-  IonCardTitle,
-  IonContent,
-  IonHeader,
-  IonSelect,
-  IonSelectOption,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-  type ViewDidEnter,
-} from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonCard } from '@ionic/angular/ion-card';
+import { IonCardContent } from '@ionic/angular/ion-card-content';
+import { IonCardHeader } from '@ionic/angular/ion-card-header';
+import { IonCardTitle } from '@ionic/angular/ion-card-title';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonSelect } from '@ionic/angular/ion-select';
+import { IonSelectOption } from '@ionic/angular/ion-select-option';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ViewDidEnter } from '@ionic/angular';
 
 import type { WeeklyReport } from '../../core/analysis/weekly-report';
 import { ExerciseService } from '../../core/exercise.service';
@@ -25,7 +23,7 @@ import { BODY_AREA_OPTIONS, labelOf } from '../../core/models';
 import { ProgressionService, type StoredRecommendation } from '../../core/progression.service';
 import { formatLoad } from '../../core/progression/load-units';
 import type { ProgressionAction } from '../../core/progression/progression';
-import { ReportService } from '../../core/report.service';
+import { ReportService, type ReportSummary } from '../../core/report.service';
 import { TrainingModeService } from '../../core/training-mode.service';
 import { LOAD_CUE_LABELS, loadCue } from '../../core/training/training-mode';
 import { exerciseName } from '../../core/routine/exercise-names';
@@ -598,6 +596,11 @@ const TREND_LABEL: Record<string, string> = {
 export class ReportPage implements ViewDidEnter {
   constructor() {
     addIcons({ warningOutline });
+    // El informe completo de una semana cerrada se pide al elegirla (la lista solo trae el resumen).
+    effect(() => {
+      const week = this.selected();
+      if (week !== 'actual' && !this.fullReports()[week]) void this.openStored(week);
+    });
   }
 
   readonly tm = inject(TrainingModeService);
@@ -614,7 +617,9 @@ export class ReportPage implements ViewDidEnter {
   readonly selected = signal('actual');
   readonly recs = signal<StoredRecommendation[]>([]);
   private readonly currentWeek = signal<WeeklyReport | null>(null);
-  private readonly stored = signal<{ week_start: string; report: WeeklyReport }[]>([]);
+  private readonly stored = signal<{ week_start: string; report: ReportSummary }[]>([]);
+  /** Informes completos de semanas cerradas, pedidos al abrirlos (la lista solo trae el resumen). */
+  private readonly fullReports = signal<Record<string, WeeklyReport>>({});
 
   readonly options = computed(() => [
     { value: 'actual', label: 'Semana en curso' },
@@ -625,16 +630,30 @@ export class ReportPage implements ViewDidEnter {
   ]);
 
   readonly report = computed(() =>
-    this.selected() === 'actual'
-      ? this.currentWeek()
-      : (this.stored().find((s) => s.week_start === this.selected())?.report ?? null),
+    this.selected() === 'actual' ? this.currentWeek() : (this.fullReports()[this.selected()] ?? null),
   );
 
   ionViewDidEnter() {
     void this.load();
   }
 
+  private readonly requested = new Set<string>();
+
+  private async openStored(week: string): Promise<void> {
+    if (this.requested.has(week)) return;
+    this.requested.add(week);
+    try {
+      const full = await this.reports.get(week);
+      if (full) this.fullReports.update((m) => ({ ...m, [week]: full }));
+    } catch {
+      this.requested.delete(week);
+      this.error.set('Revisa tu internet e inténtalo de nuevo.');
+    }
+  }
+
   async load() {
+    this.requested.clear();
+    this.fullReports.set({});
     this.error.set('');
     this.loading.set(true);
     try {
@@ -652,6 +671,7 @@ export class ReportPage implements ViewDidEnter {
       // Si esta semana aún no hay registros, se muestra el último informe cerrado.
       if (!current.hasData && stored.length > 0 && this.selected() === 'actual')
         this.selected.set(stored[0].week_start);
+      if (this.selected() !== 'actual') await this.openStored(this.selected());
     } catch {
       this.error.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
