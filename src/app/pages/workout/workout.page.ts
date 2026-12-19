@@ -94,6 +94,7 @@ import { sessionMetrics } from '../../core/training/strength-math';
 import { clock, exerciseTimes, secondsBetween } from '../../core/training/session-time';
 import { setupCues, techniqueCues } from '../../core/training/technique';
 import {
+  WorkoutNotStoredError,
   WorkoutRejectedError,
   WorkoutService,
   type EndReason,
@@ -2512,15 +2513,25 @@ export class WorkoutPage implements OnInit, OnDestroy {
       // Los fallos de conexión no llegan aquí (se guardan en el teléfono y se envían solos).
       // El borrador NO se borra: sigue en este teléfono y se puede volver a intentar.
       this.saveError.set(
-        error instanceof WorkoutRejectedError
+        error instanceof WorkoutNotStoredError
           ? {
-              title: 'No se pudo guardar en tu cuenta.',
-              body: 'Sigue en este teléfono, no perdiste nada. Revisa tus respuestas y toca Guardar otra vez.',
+              title: 'No hay espacio para guardar tu entrenamiento.',
+              body: 'Tu entrenamiento sigue en pantalla, no lo cierres. Libera espacio en el teléfono (borra fotos, videos o apps que no uses) y toca Guardar otra vez.',
             }
-          : {
-              title: 'No se pudo guardar.',
-              body: 'Sigue en este teléfono, no perdiste nada. Revisa que tu sesión esté iniciada y toca Guardar otra vez.',
-            },
+          : error instanceof WorkoutRejectedError && error.quotaMessage
+            ? {
+                title: 'No se pudo guardar en tu cuenta.',
+                body: `${error.quotaMessage} Tu entrenamiento sigue en este teléfono.`,
+              }
+            : error instanceof WorkoutRejectedError
+              ? {
+                  title: 'No se pudo guardar en tu cuenta.',
+                  body: 'Sigue en este teléfono, no perdiste nada. Revisa tus respuestas y toca Guardar otra vez.',
+                }
+              : {
+                  title: 'No se pudo guardar.',
+                  body: 'Sigue en este teléfono, no perdiste nada. Revisa que tu sesión esté iniciada y toca Guardar otra vez.',
+                },
       );
     } finally {
       this.saving.set(false);

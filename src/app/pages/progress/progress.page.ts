@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { quotaMessage } from '../../core/quota-error';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -736,7 +737,11 @@ export class ProgressPage implements ViewWillEnter {
       await this.load();
       await presentFeedbackToast(this.toasts, 'Peso guardado.');
     } catch (error) {
-      await presentFeedbackToast(this.toasts, `No se pudo guardar. ${requestErrorText(error)}`, 'warning');
+      await presentFeedbackToast(
+        this.toasts,
+        quotaMessage(error) ?? `No se pudo guardar. ${requestErrorText(error)}`,
+        'warning',
+      );
     } finally {
       this.savingWeight.set(false);
     }

@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked, type OnInit } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
@@ -1064,8 +1065,8 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       await this.refreshProgress();
       const next = r.routine_days[this.progress()?.nextDay ?? 0];
       await this.toast(`¡Bien hecho! La próxima vez te toca el día ${next?.day_index ?? 1}.`);
-    } catch {
-      await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
+    } catch (e) {
+      await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet.', 'warning');
     } finally {
       this.saving.set(false);
     }
@@ -1128,7 +1129,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
           ? 'La base de ejercicios está vacía. Falta ejecutar la importación en Supabase.'
           : e instanceof MissingRoutineDataError
             ? `${e.message} Complétalos en tu perfil y vuelve a intentarlo.`
-            : 'No se pudo generar la rutina. Inténtalo de nuevo.';
+            : (quotaMessage(e) ?? 'No se pudo generar la rutina. Inténtalo de nuevo.');
       await this.toast(msg, 'warning');
     } finally {
       this.generating.set(false);

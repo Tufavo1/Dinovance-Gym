@@ -122,6 +122,53 @@ describe('ExerciseService: catálogo paginado y en caché (P3)', () => {
     expect(cache.store.saved).toBe(0);
   });
 
+  it('un fallo transitorio (5xx) en la descarga no baja a menos columnas ni se guarda en caché', async () => {
+    const client = fakePostgrest({
+      exercises: (call: FakeCall) =>
+        call.select?.includes('exercise_muscles')
+          ? { data: null, error: { message: 'boom', code: '' }, status: 503 }
+          : [exRow(0)],
+      area_muscles: [],
+      exercise_contraindications: [],
+      catalog_fingerprint: () => ({ data: 'fp1', error: null, status: 200 }),
+    });
+    const cache = memoryCache();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SupabaseService, useValue: { client } },
+        { provide: CATALOG_CACHE, useValue: cache.api },
+      ],
+    });
+    const service = TestBed.inject(ExerciseService);
+    await expect(service.ensureLoaded()).rejects.toBeTruthy();
+    expect(exerciseCalls(client)).toHaveLength(1);
+    expect(cache.store.saved).toBe(0);
+  });
+
+  it('con un esquema sin owner_id (42703) baja de columnas pero NO guarda en la copia local', async () => {
+    const client = fakePostgrest({
+      exercises: (call: FakeCall) =>
+        call.select?.includes('owner_id')
+          ? { data: null, error: { message: 'column does not exist', code: '42703' }, status: 400 }
+          : [exRow(0, { owner_id: undefined })],
+      area_muscles: [],
+      exercise_contraindications: [],
+      catalog_fingerprint: () => ({ data: 'fp1', error: null, status: 200 }),
+    });
+    const cache = memoryCache();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SupabaseService, useValue: { client } },
+        { provide: CATALOG_CACHE, useValue: cache.api },
+      ],
+    });
+    const service = TestBed.inject(ExerciseService);
+    await service.ensureLoaded();
+    await Promise.resolve();
+    expect(service.exercises().map((e) => e.id)).toEqual(['ex-00000']);
+    expect(cache.store.saved).toBe(0);
+  });
+
   it('si la huella cambió, vuelve a descargar y reemplaza la copia', async () => {
     const cached: CatalogCache = {
       format: CATALOG_CACHE_FORMAT,

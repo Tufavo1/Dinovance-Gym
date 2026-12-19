@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 
+import { quotaMessage } from './quota-error';
 import { csvToWorkouts, jsonToWorkouts, workoutsToCsv, type ExportedWorkout, type ImportParse } from './data/export';
 import { SupabaseService } from './supabase.service';
 
@@ -25,6 +26,8 @@ export const IMPORT_BATCH = 200;
 
 /** Mensaje claro cuando la importación se corta a la mitad (tope diario, sesión, red). */
 export function importStopMessage(error: { message?: string; code?: string }, done: number, total: number): string {
+  const full = quotaMessage(error);
+  if (full) return `${full} Se procesaron ${done} de ${total} entrenamientos; los ya importados se conservan.`;
   const quota = /l[ií]mite|cuota|demasiad|too many|limit/i.test(error.message ?? '') || error.code === '53400';
   const why = quota
     ? 'Se alcanzó el límite de importación permitido por ahora.'

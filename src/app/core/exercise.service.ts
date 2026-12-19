@@ -15,6 +15,12 @@ const CATALOG_COLUMNS =
 /** Columnas de ejercicios propios (migración 024). Si la base aún no las tiene, se pide sin ellas. */
 const OWN_COLUMNS = 'owner_id,visibility';
 
+/** 42703 (Postgres) o PGRST204 (PostgREST): la columna pedida no existe en el esquema. */
+function isMissingColumn(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return code === '42703' || code === 'PGRST204';
+}
+
 type CatalogData = Omit<CatalogCache, 'fingerprint' | 'format'>;
 type MuscleRow = Omit<ExerciseMuscle, 'code'> & { exercise_id: string; muscle_code: string };
 
@@ -141,7 +147,7 @@ export class ExerciseService {
    * músculos incluidos en la misma consulta. Sin las migraciones 024/013 se pide con menos columnas.
    * Devuelve también los ejercicios propios que RLS deje ver (dueño distinto de null).
    */
-  private async downloadExercises(): Promise<Exercise[]> {
+  private async downloadExercises(): Promise<{ list: Exercise[]; withOwner: boolean }> {
     const embed = ',exercise_muscles(muscle_code,role,position,source)';
     const full = BASE_COLUMNS + ',' + CATALOG_COLUMNS;
     const attempts = [full + ',' + OWN_COLUMNS + embed, full + ',' + OWN_COLUMNS, full, BASE_COLUMNS];
@@ -151,13 +157,18 @@ export class ExerciseService {
         const rows = await fetchAllRows<Exercise & { exercise_muscles?: Omit<MuscleRow, 'exercise_id'>[] }>(
           (from, to) => this.sb.from('exercises').select(columns).order('id').range(from, to),
         );
-        return rows.map(({ exercise_muscles, ...e }) => ({
+        const list = rows.map(({ exercise_muscles, ...e }) => ({
           ...e,
           muscles: (exercise_muscles ?? [])
             .map((m) => ({ code: m.muscle_code, role: m.role, position: m.position, source: m.source }))
             .sort((a, b) => a.position - b.position),
         }));
+        return { list, withOwner: columns.includes(OWN_COLUMNS) };
       } catch (e) {
+        // Solo una columna inexistente (migración sin aplicar) justifica pedir menos columnas. Cualquier otro
+        // fallo (red, 5xx, permisos) se propaga: pedir menos columnas dejaría ejercicios propios o de la pareja
+        // sin owner_id, tratados como globales.
+        if (!isMissingColumn(e)) throw e;
         failure = e;
       }
     }
@@ -181,8 +192,8 @@ export class ExerciseService {
     }
   }
 
-  private async downloadCatalog(): Promise<CatalogData & { own: Exercise[] }> {
-    const [list, am, ci] = await Promise.all([
+  private async downloadCatalog(): Promise<CatalogData & { own: Exercise[]; cacheable: boolean }> {
+    const [{ list, withOwner }, am, ci] = await Promise.all([
       this.downloadExercises(),
       this.sb.from('area_muscles').select('area,muscle,risk'),
       fetchAllRows<ExerciseContraindication>((from, to) =>
@@ -202,6 +213,7 @@ export class ExerciseService {
       contraindications: ci,
       // Los propios vienen en la misma descarga: se devuelven aparte para publicarlos sin guardarlos.
       own: list.filter((e) => !!e.owner_id),
+      cacheable: withOwner,
     };
   }
 
@@ -221,7 +233,8 @@ export class ExerciseService {
         const fresh = await this.downloadCatalog();
         own = fresh.own;
         catalog = fresh;
-        if (fingerprint) {
+        // Sin owner_id en la descarga (esquema antiguo) no se distingue lo global de lo ajeno: no se guarda.
+        if (fingerprint && fresh.cacheable) {
           void this.cache.save({
             format: CATALOG_CACHE_FORMAT,
             fingerprint,

@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { quotaMessage } from '../../core/quota-error';
 import { Component, computed, effect, ElementRef, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
@@ -1615,7 +1616,7 @@ export class ManualPage implements OnInit {
         this.saveBlock.set(msg);
         await this.toast(msg, 'warning');
       } else {
-        await this.toast('No se pudo guardar. Revisa tu internet.', 'warning');
+        await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet.', 'warning');
       }
     } finally {
       this.saving.set(false);

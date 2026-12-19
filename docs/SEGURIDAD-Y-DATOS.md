@@ -55,6 +55,7 @@ Fuera de alcance: un atacante con acceso root al teléfono desbloqueado, o con c
   - IV aleatorio por escritura; el AAD de cada entrada es `<alias>:<clave>` (una entrada copiada a otra clave no descifra).
   - `SharedPreferences` privadas; solo claves con prefijo `sb-`, valores de hasta 16 KB.
   - Sin autenticación biométrica ni de pantalla: el refresco de token debe poder correr en segundo plano.
+- `getItem` solo borra la entrada ante un fallo de descifrado DEFINITIVO (`AEADBadTagException`/`BadPaddingException`, datos con formato inesperado, entrada sin clave, clave invalidada; ver `definitiveDecryptFailure`). Ante un fallo transitorio del Keystore (`KeyStoreException`, `ProviderException`, etc.) rechaza la llamada sin borrar nada, para que se reintente y no cierre la sesión (H-9). Prueba JUnit: `android/app/src/test/java/cl/dinovance/gym/SecureStoreDecryptFailureTest.java` (`cd android && ./gradlew :app:testDebugUnitTest`). El comportamiento real del Keystore no está probado en dispositivo.
 - No hay respaldo en `localStorage` para la sesión: si el plugin falla, `getItem` devuelve `null` y la app pide iniciar sesión. Nunca se registra un valor.
 - En la APK `detectSessionInUrl` es `false`: el enlace de recuperación de contraseña no se procesa dentro de la app, se abre en el navegador.
 - PKCE es solo web, por diseño: el verificador PKCE se guarda en el almacenamiento de la app que pidió el enlace. En la APK ese almacenamiento es el cifrado por Keystore, que el navegador no puede leer, así que un enlace abierto fuera de la app no podría canjearse allí. Por eso la recuperación de la APK termina en la PWA (`publicAppUrl`) y no dentro de la APK.
@@ -318,6 +319,7 @@ La configuración de Auth de producción **no se ve desde el repositorio**: todo
 | R-09 | El campo `profiles.phone` sigue en el esquema y en el tipo `SignUpMetadata` | Compatibilidad con cuentas y la migración; no se envía desde la app |
 | R-10 | **Resuelto.** La edad (14-100) se valida en el servidor con el disparador `profiles_birth_date_check` (migración 025) | Filas antiguas fuera de rango no se tocan |
 | R-11 | El volcado de `scripts/backup.sh` no está cifrado por el script [No verificado] | Cifrar y guardar fuera del repositorio |
+| H-13 | Las fotos del catálogo se piden a `raw.githubusercontent.com/yuhonas/free-exercise-db/main/` (rama mutable): si el repositorio de origen cambia o se compromete, cambian las imágenes mostradas (`img-src` solo permite imágenes, no scripts) | **Pendiente.** La URL se arma en el cliente con `exerciseImagesBaseUrl` (`src/environments/environment*.ts`) y no hay ningún SHA del repositorio de origen guardado localmente. Para fijarla, el dueño elige un commit de `yuhonas/free-exercise-db` y cambia `/main/` por `/<sha>/` en los tres archivos de entorno: el patrón de `ngsw-config.json` (`.../free-exercise-db/**`) y la CSP (solo el host) no necesitan cambios |
 | R-12 | Autenticación biométrica o de pantalla para abrir la APK | No se exige (el token debe refrescarse en segundo plano). Si el dueño la quiere, requiere un diseño aparte |
 
 ## Cómo reverificar este documento

@@ -1,3 +1,5 @@
+import { quotaMessage } from '../quota-error';
+
 /** Errores de las RPC de ejercicios propios (migración 024) y del envío de rutinas a la pareja. */
 export type OwnExerciseErrorCode =
   | 'sin_sesion'
@@ -67,6 +69,8 @@ export function toOwnExerciseError(error: unknown): OwnExerciseError {
   if (error instanceof OwnExerciseError) return error;
   const e = (error ?? {}) as { code?: unknown; message?: unknown; details?: unknown };
   const sqlstate = typeof e.code === 'string' ? e.code : '';
+  const quota = quotaMessage(error);
+  if (quota) return new OwnExerciseError('tope', quota, [], { cause: error });
   const mapped = BY_SQLSTATE[sqlstate];
   if (mapped) return new OwnExerciseError(mapped, MESSAGES[mapped], parseIds(e.details), { cause: error });
   const message = typeof e.message === 'string' ? e.message : 'No se pudo completar la operación.';

@@ -8,6 +8,7 @@ import {
   viewChild,
   type WritableSignal,
 } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { ActivatedRoute, Router } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -1236,7 +1237,7 @@ export class OnboardingPage {
       // Datos de salud: solo el nombre/código del error, nunca el objeto completo.
       const err = e as { name?: string; code?: string };
       console.error('Error al guardar el cuestionario:', err?.name ?? 'Error', err?.code ?? '');
-      await this.toast('No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
+      await this.toast(quotaMessage(e) ?? 'No se pudo guardar. Revisa tu internet e inténtalo de nuevo.', 'warning');
     } finally {
       this.busy.set(false);
     }

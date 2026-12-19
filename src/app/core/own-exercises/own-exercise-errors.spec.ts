@@ -17,6 +17,12 @@ describe('toOwnExerciseError', () => {
     expect(e.message.length).toBeGreaterThan(10);
   });
 
+  it('DG010 (cuota por persona) es un tope con el mensaje del servidor', () => {
+    const e = toOwnExerciseError({ code: 'DG010', message: 'Llegaste al máximo de 200 ejercicios propios' });
+    expect(e.errorCode).toBe('tope');
+    expect(e.message).toBe('Llegaste al máximo de 200 ejercicios propios');
+  });
+
   it('22023 conserva el mensaje del servidor (ya está en español)', () => {
     const e = toOwnExerciseError({ code: '22023', message: 'El nombre debe tener entre 2 y 60 caracteres' });
     expect(e.errorCode).toBe('invalido');

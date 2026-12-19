@@ -66,6 +66,12 @@ describe('DataService: importación en lotes (P10)', () => {
     await expect(service.importFile('r.json', JSON.stringify(workouts(5)))).rejects.toMatchObject({ message: 'no' });
   });
 
+  it('un tope de cuota (DG010) usa el mensaje del servidor', () => {
+    expect(
+      importStopMessage({ code: 'DG010', message: 'Llegaste al máximo de 20000 entrenamientos' }, 200, 450),
+    ).toContain('Llegaste al máximo de 20000 entrenamientos');
+  });
+
   it('un error de red no se presenta como cuota', () => {
     expect(importStopMessage({ message: 'Failed to fetch' }, 200, 450)).toContain('conexión');
   });

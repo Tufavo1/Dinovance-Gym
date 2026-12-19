@@ -267,17 +267,26 @@ export class WorkoutService {
   /** Vaciados de la cola en curso: se encadenan para que nunca corran dos a la vez. */
   private flushing: Promise<unknown> = Promise.resolve();
 
+  /** client_id de los «marcar día hecho» en curso: un reintento tras un corte de red reutiliza el mismo. */
+  private readonly completeDayIds = new Map<string, string>();
+
   /**
-   * Marca un día como completado sin registrar series (atajo).
-   * Pendiente: no lleva client_id, así que un reintento manual tras un corte de red podría
-   * registrarlo dos veces (ver informe de la Etapa 0).
+   * Marca un día como completado sin registrar series (atajo). Idempotente: el client_id se genera una vez
+   * por intento y se reutiliza en los reintentos; el índice único (user_id, client_id) de la base rechaza el
+   * duplicado con 23505, que aquí cuenta como ya guardado.
    */
   async completeDay(routineDayId: string): Promise<void> {
     const now = new Date().toISOString();
+    let clientId = this.completeDayIds.get(routineDayId);
+    if (!clientId) {
+      clientId = crypto.randomUUID();
+      this.completeDayIds.set(routineDayId, clientId);
+    }
     const { error } = await this.sb
       .from('workout_logs')
-      .insert({ routine_day_id: routineDayId, started_at: now, finished_at: now });
-    if (error) throw error;
+      .insert({ routine_day_id: routineDayId, started_at: now, finished_at: now, client_id: clientId });
+    if (error && (error as { code?: string }).code !== '23505') throw error;
+    this.completeDayIds.delete(routineDayId);
   }
 
   /**

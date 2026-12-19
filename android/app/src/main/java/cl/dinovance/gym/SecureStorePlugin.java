@@ -12,10 +12,13 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.KeyStore;
 import java.security.UnrecoverableKeyException;
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
+import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -32,8 +35,11 @@ import javax.crypto.spec.GCMParameterSpec;
  *   inicia sesión una vez más.)
  * - SharedPreferences privadas, excluidas de copias de seguridad (ver res/xml/*rules.xml).
  * - Solo claves con prefijo "sb-" y valores de hasta 16 KB.
- * - Si el descifrado falla (clave perdida o invalidada, datos corruptos) se borra la entrada y se
- *   devuelve null: la app pide iniciar sesión de nuevo. Nunca se registran valores ni mensajes de excepción.
+ * - Si el descifrado falla de forma DEFINITIVA (etiqueta GCM inválida, datos corruptos o con formato
+ *   inesperado, clave perdida o invalidada) se borra la entrada y se devuelve null: la app pide iniciar
+ *   sesión de nuevo. Si el fallo es TRANSITORIO (KeyStoreException, ProviderException, etc.) se rechaza la
+ *   llamada SIN borrar nada: la entrada sigue intacta y la lectura se reintenta más tarde.
+ *   Nunca se registran valores ni mensajes de excepción.
  */
 @CapacitorPlugin(name = "SecureStore")
 public class SecureStorePlugin extends Plugin {
@@ -97,6 +103,22 @@ public class SecureStorePlugin extends Plugin {
             || e instanceof InvalidKeyException;
     }
 
+    /**
+     * ¿El fallo de descifrado es definitivo (la entrada ya no se podrá leer nunca) y por tanto se borra?
+     * Definitivos: etiqueta GCM inválida o datos alterados (AEADBadTagException es BadPaddingException),
+     * longitud inválida, IV o Base64 con formato inesperado, entrada sin clave (clave perdida) y clave
+     * invalidada. Todo lo demás (KeyStoreException, ProviderException, IOException del Keystore...) se
+     * considera transitorio y no borra la sesión.
+     */
+    static boolean definitiveDecryptFailure(Exception e) {
+        return e instanceof BadPaddingException
+            || e instanceof IllegalBlockSizeException
+            || e instanceof InvalidAlgorithmParameterException
+            || e instanceof IllegalArgumentException
+            || e instanceof IllegalStateException
+            || keyLost(e);
+    }
+
     private static String encrypt(String key, String plain) throws Exception {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         cipher.init(Cipher.ENCRYPT_MODE, loadKey(true));
@@ -133,6 +155,11 @@ public class SecureStorePlugin extends Plugin {
                 try {
                     value = decrypt(key, stored);
                 } catch (Exception e) {
+                    if (!definitiveDecryptFailure(e)) {
+                        // Fallo transitorio del Keystore: no se borra nada, la lectura se reintentará.
+                        call.reject("No se pudo leer el almacén seguro");
+                        return;
+                    }
                     // Clave perdida/invalidada o datos corruptos: se borra la entrada (sin bucle ni crash).
                     prefs().edit().remove(key).apply();
                     if (keyLost(e)) deleteKey();

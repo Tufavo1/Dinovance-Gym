@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { quotaMessage } from '../../core/quota-error';
 import { addIcons } from 'ionicons';
 import { shieldCheckmarkOutline } from 'ionicons/icons';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
@@ -633,8 +634,8 @@ export class DataPage implements ViewDidEnter {
           this.importProgress.set(`Importando… ${done} de ${total}`),
         ),
       );
-    } catch {
-      await this.toast('No se pudo importar el archivo.', 'warning');
+    } catch (e) {
+      await this.toast(quotaMessage(e) ?? 'No se pudo importar el archivo.', 'warning');
     } finally {
       this.importProgress.set('');
       this.busy.set(false);

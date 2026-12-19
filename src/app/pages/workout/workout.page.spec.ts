@@ -14,7 +14,12 @@ import type { ExerciseSession } from '../../core/progression/progression';
 import { RoutineService, type StoredDay, type StoredRoutine } from '../../core/routine.service';
 import type { SetSpec } from '../../core/prescription/set-plan';
 import type { Alternative } from '../../core/routine/generator';
-import { WorkoutRejectedError, WorkoutService, type SessionPayload } from '../../core/workout.service';
+import {
+  WorkoutNotStoredError,
+  WorkoutRejectedError,
+  WorkoutService,
+  type SessionPayload,
+} from '../../core/workout.service';
 import { WorkoutPage } from './workout.page';
 
 /**
@@ -541,6 +546,34 @@ describe('WorkoutPage: caracterización', () => {
       expect(saveSession).toHaveBeenCalledTimes(2);
       expect(page.saveError()).toBeNull();
       expect(page.phase()).toBe('done');
+    });
+
+    it('un rechazo por cuota (DG010) muestra el mensaje del servidor y conserva el borrador', async () => {
+      const { page } = await setup();
+      saveSession.mockRejectedValue(
+        new WorkoutRejectedError({ status: 400, code: 'DG010', message: 'Llegaste al máximo de 20000 entrenamientos' }),
+      );
+      page.nextExercise();
+      page.nextExercise();
+      answerAll();
+      await page.save();
+      expect(page.phase()).toBe('finish');
+      expect(page.saveError()?.body).toContain('Llegaste al máximo de 20000 entrenamientos');
+      expect(store.has('session.day-1')).toBe(true);
+    });
+
+    it('si no cabe en el teléfono (WorkoutNotStoredError) pide liberar espacio y conserva el borrador', async () => {
+      const { page } = await setup();
+      saveSession.mockRejectedValue(new WorkoutNotStoredError());
+      page.nextExercise();
+      page.nextExercise();
+      answerAll();
+      await page.save();
+      expect(page.phase()).toBe('finish');
+      expect(page.saveError()?.title).toContain('No hay espacio');
+      expect(page.saveError()?.body).toContain('sigue en pantalla');
+      expect(page.saveError()?.body).toContain('Libera espacio');
+      expect(store.has('session.day-1')).toBe(true);
     });
 
     it('un error no permanente (p. ej. sin sesión) muestra el aviso genérico y conserva el borrador', async () => {
