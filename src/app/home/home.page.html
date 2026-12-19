@@ -176,6 +176,9 @@
         </div>
       }
       <ion-button expand="block" fill="outline" routerLink="/perfil">Editar mis respuestas</ion-button>
+    } @else if (loading() && !accessDenied()) {
+      <!-- Reserva la altura de las métricas y del botón para que no empujen el resto al llegar el perfil -->
+      <div class="metrics-reserve" aria-hidden="true"></div>
     }
   </div>
 </ion-content>

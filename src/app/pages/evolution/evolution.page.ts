@@ -1,15 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import {
-  IonButton,
-  IonContent,
-  IonHeader,
-  IonTitle,
-  IonToolbar,
-  AlertController,
-  ToastController,
-  type ViewDidEnter,
-} from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ViewDidEnter } from '@ionic/angular';
 
 import { exerciseSeries, sparkPoints, unitsOf } from '../../core/analysis/exercise-series';
 import type { WeeklyReport } from '../../core/analysis/weekly-report';

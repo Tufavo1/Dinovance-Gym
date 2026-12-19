@@ -250,6 +250,11 @@ ion-card {
   column-gap: var(--pz-space-3);
 }
 
+/* Altura aproximada de una tarjeta de métrica más el botón (escala con el tamaño de texto). */
+.metrics-reserve {
+  min-height: 10rem;
+}
+
 .metric {
   margin-right: var(--pz-space-1);
 }

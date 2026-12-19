@@ -1,5 +1,5 @@
 import { Component, input, output } from '@angular/core';
-import { IonButton } from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
 
 /** Avisos y explicaciones reales del motor para el ejercicio (nunca texto propio sobre la decisión). */
 @Component({

@@ -1,5 +1,8 @@
 import { Component, inject, input } from '@angular/core';
-import { IonSegment, IonSegmentButton, NavController, type SegmentCustomEvent } from '@ionic/angular';
+import { IonSegment } from '@ionic/angular/ion-segment';
+import { IonSegmentButton } from '@ionic/angular/ion-segment-button';
+import { NavController } from '@ionic/angular/nav-controller';
+import type { SegmentCustomEvent } from '@ionic/angular';
 
 export interface SegmentLink {
   value: string;

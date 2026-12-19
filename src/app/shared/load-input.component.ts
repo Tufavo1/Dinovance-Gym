@@ -1,5 +1,6 @@
 import { Component, computed, input, output } from '@angular/core';
-import { IonButton, IonIcon } from '@ionic/angular';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonIcon } from '@ionic/angular/ion-icon';
 import { addIcons } from 'ionicons';
 import { add, remove, settingsOutline } from 'ionicons/icons';
 

@@ -1,32 +1,30 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, ElementRef, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import {
-  ActionSheetController,
-  ModalController,
-  AlertController,
-  IonButton,
-  IonButtons,
-  IonContent,
-  IonFooter,
-  IonHeader,
-  IonIcon,
-  IonItem,
-  IonLabel,
-  IonList,
-  IonModal,
-  IonReorder,
-  IonReorderGroup,
-  IonSelect,
-  IonSelectOption,
-  IonTextarea,
-  IonThumbnail,
-  IonToggle,
-  IonTitle,
-  IonToolbar,
-  ToastController,
-  type ItemReorderEventDetail,
-} from '@ionic/angular';
+import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
+import { ModalController } from '@ionic/angular/modal-controller';
+import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonIcon } from '@ionic/angular/ion-icon';
+import { IonItem } from '@ionic/angular/ion-item';
+import { IonLabel } from '@ionic/angular/ion-label';
+import { IonList } from '@ionic/angular/ion-list';
+import { IonModal } from '@ionic/angular/ion-modal';
+import { IonReorder } from '@ionic/angular/ion-reorder';
+import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
+import { IonSelect } from '@ionic/angular/ion-select';
+import { IonSelectOption } from '@ionic/angular/ion-select-option';
+import { IonTextarea } from '@ionic/angular/ion-textarea';
+import { IonThumbnail } from '@ionic/angular/ion-thumbnail';
+import { IonToggle } from '@ionic/angular/ion-toggle';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ToastController } from '@ionic/angular/toast-controller';
+import type { ItemReorderEventDetail } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
   add,
@@ -586,7 +584,7 @@ function searchText(value: string): string {
     <ng-template #optRow let-o>
       <div class="opt pz-box" [class.rec]="o.recommended" [class.pz-fill-mint]="o.recommended">
         @if (img(o.exercise); as src) {
-          <img [src]="src" alt="" />
+          <img [src]="src" alt="" width="64" height="48" loading="lazy" decoding="async" />
         }
         <span>
           <strong>{{ name(o.exercise) }}</strong>

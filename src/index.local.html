@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      Política de contenido para la PWA y para la APK (en la APK no llegan las cabeceras de src/_headers).
+      Es la de src/_headers sin lo que una etiqueta meta no admite (frame-ancestors) ni lo que rompería el
+      WebView (upgrade-insecure-requests). Si cambia una, cambia la otra. ESTE archivo (solo para
+      `npm start`, copia de src/index.html) añade el Supabase local; src/index.html no abre orígenes de desarrollo.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' data: http://127.0.0.1:54421 ws://127.0.0.1:54421 https://eutils.ncbi.nlm.nih.gov https://qwpwjyboeauoohwbtytk.supabase.co wss://qwpwjyboeauoohwbtytk.supabase.co https://raw.githubusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    />
+    <title>Dinovance Gym</title>
+
+    <base href="/" />
+
+    <meta
+      name="description"
+      content="Dinovance Gym: rutinas de entrenamiento personalizadas y basadas en evidencia científica, con seguimiento de tu progreso."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-tap-highlight" content="no" />
+
+    <link rel="icon" type="image/png" href="assets/icon/favicon.png" />
+    <!-- Fuentes críticas: se piden de inmediato, sin esperar al CSS -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="assets/fonts/atkinson-hyperlegible-latin-400-normal.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="assets/fonts/barlow-condensed-latin-700-normal.woff2"
+    />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#FFFDF0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15121C" media="(prefers-color-scheme: dark)" />
+
+    <!-- add to homescreen for ios -->
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/icon/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Dinovance" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- Pantalla de arranque de iOS (iPhone SE, 12 a 14, 15 y 15 Plus o Pro Max), en claro y oscuro -->
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/se-claro.png"
+      media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/se-oscuro.png"
+      media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-12-14-claro.png"
+      media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-12-14-oscuro.png"
+      media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-15-claro.png"
+      media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-15-oscuro.png"
+      media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-15-max-claro.png"
+      media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      href="assets/splash/iphone-15-max-oscuro.png"
+      media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+    />
+    <style>
+      /* Pantalla de arranque: se ve antes de que cargue Angular y la reemplaza la app. Mismos colores que la
+         paleta (src/theme/palette.ts) y estilo sticker simple: borde y sombra sólida del color del texto. */
+      html {
+        background: #fffdf0;
+      }
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+        background: #fffdf0;
+        color: #1a1423;
+        font-family: system-ui, sans-serif;
+      }
+      .boot img {
+        width: 112px;
+        height: 112px;
+        animation: boot-pulse 1.8s ease-in-out infinite;
+      }
+      .boot p {
+        margin: 0;
+        padding: 6px 20px;
+        border: 2px solid currentColor;
+        border-radius: 999px;
+        box-shadow: 3px 3px 0 currentColor;
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      @keyframes boot-pulse {
+        50% {
+          opacity: 0.55;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        .boot {
+          background: #15121c;
+          color: #f4f0ff;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot img {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <app-root>
+      <div class="boot" role="status">
+        <img src="assets/icon/icon-mark.png" alt="" width="112" height="112" />
+        <p>Cargando…</p>
+      </div>
+    </app-root>
+  </body>
+</html>

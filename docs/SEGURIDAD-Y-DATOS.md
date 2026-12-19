@@ -56,7 +56,8 @@ Fuera de alcance: un atacante con acceso root al teléfono desbloqueado, o con c
   - `SharedPreferences` privadas; solo claves con prefijo `sb-`, valores de hasta 16 KB.
   - Sin autenticación biométrica ni de pantalla: el refresco de token debe poder correr en segundo plano.
 - No hay respaldo en `localStorage` para la sesión: si el plugin falla, `getItem` devuelve `null` y la app pide iniciar sesión. Nunca se registra un valor.
-- En la APK `detectSessionInUrl` es `false`: el enlace de recuperación de contraseña no se procesa dentro de la app.
+- En la APK `detectSessionInUrl` es `false`: el enlace de recuperación de contraseña no se procesa dentro de la app, se abre en el navegador.
+- PKCE es solo web, por diseño: el verificador PKCE se guarda en el almacenamiento de la app que pidió el enlace. En la APK ese almacenamiento es el cifrado por Keystore, que el navegador no puede leer, así que un enlace abierto fuera de la app no podría canjearse allí. Por eso la recuperación de la APK termina en la PWA (`publicAppUrl`) y no dentro de la APK.
 - Sin copias de seguridad: `android:allowBackup="false"` y reglas que excluyen `sharedpref`, `database` y `file`
   tanto de la copia en la nube como de la transferencia entre dispositivos (`res/xml/data_extraction_rules.xml`, `backup_rules.xml`).
 
@@ -133,7 +134,7 @@ El cliente reduce y recomprime la foto a WebP/JPEG (lado máx. 1280 px, 1 MiB; `
 
 ### 4.4 Android
 
-- Único permiso: `INTERNET`. Sin `CAMERA`, sin almacenamiento, sin ubicación.
+- Permisos: `INTERNET` (declarado en `AndroidManifest.xml`) y `VIBRATE` (lo añade el plugin de vibración, `@capacitor/haptics`, al compilar). Las librerías de androidx añaden el permiso interno `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` y el receptor `ProfileInstallReceiver`, ambos estándar de androidx. Sin `CAMERA`, sin almacenamiento, sin ubicación. [Lista fusionada según el manifiesto generado por Gradle; reverifícala con `aapt dump permissions` sobre la APK compilada.]
 - `FileProvider` con `exported="false"` y una sola ruta (`external-files-path` `Pictures/`, privada de la app) para la foto de cámara del WebView (`res/xml/file_paths.xml`).
 - Única actividad exportada: `MainActivity` (launcher). `launchMode="singleTask"`. Sin esquemas de enlace propios (`intent-filter` solo MAIN/LAUNCHER).
 - `res/xml/config.xml` ya no tiene `<access origin="*" />`. El archivo está en `.gitignore` y lo regenera `cap sync`, por eso se controla con `cordova: { accessOrigins: [] }` en `capacitor.config.ts`. Capacitor solo lo lee (ConfigXmlParser de Cordova) para preferencias y plugins Cordova, y no hay ninguno; su lista de navegación es `server.allowNavigation` en `capacitor.config.ts`. Compila (R-08 resuelto).
@@ -149,6 +150,8 @@ El cliente reduce y recomprime la foto a WebP/JPEG (lado máx. 1280 px, 1 MiB; `
 ### 4.5 Cabeceras y CSP (`src/_headers`)
 
 `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, HSTS 1 año con `includeSubDomains`, `Cross-Origin-Opener-Policy: same-origin`, `Permissions-Policy` con cámara, micrófono, geolocalización, pagos y USB denegados, y CSP: `default-src 'self'`, `script-src 'self'`, `img-src 'self' data: blob: https://raw.githubusercontent.com`, `worker-src 'self'`, `form-action 'self'`, `upgrade-insecure-requests`. `deploy.yml` verifica algunas cabeceras tras publicar [no se revisó su cobertura completa].
+
+**CSP en la APK.** Las cabeceras de `src/_headers` solo existen en Cloudflare; el WebView de Capacitor sirve los archivos sin cabeceras. Por eso `src/index.html` lleva una etiqueta `<meta http-equiv="Content-Security-Policy">` con la misma política, sin `frame-ancestors` ni `upgrade-insecure-requests` (una meta no los admite o rompería el WebView) y sin orígenes de desarrollo. `npm start` usa `src/index.local.html`, idéntico salvo por el Supabase local. `src/index-csp.spec.ts` comprueba que las dos metas coinciden con `src/_headers` y que no se desvían. Si cambias el Supabase de producción, actualiza ambos sitios.
 
 Nota: `Permissions-Policy: camera=()` aplica a la PWA; la captura (`<input capture>`) no usa `getUserMedia`, por lo que sigue funcionando. [No verificado en navegador móvil].
 
