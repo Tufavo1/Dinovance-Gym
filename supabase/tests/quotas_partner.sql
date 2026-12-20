@@ -58,9 +58,9 @@ reset role;
 -- =====================================================================================
 do $$
 begin
-  -- Los 12 disparadores existen con los topes documentados.
-  assert (select count(*) from pg_trigger where tgname like 'quota\_%' and not tgisinternal) = 12,
-    '1a: debían existir 12 disparadores de cuota';
+  -- Los 12 disparadores de la 028 y el de own_gear (030) existen con los topes documentados.
+  assert (select count(*) from pg_trigger where tgname like 'quota\_%' and not tgisinternal) = 13,
+    '1a: debían existir 13 disparadores de cuota';
   assert (select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
           where t.tgname = 'quota_workout_logs' and p.proname = 'enforce_row_quota') = 1, '1a: quota_workout_logs';
 end;

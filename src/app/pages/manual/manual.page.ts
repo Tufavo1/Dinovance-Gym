@@ -1,49 +1,49 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { quotaMessage } from '../../core/quota-error';
-import { Component, computed, effect, ElementRef, inject, signal, type OnInit } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import {
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+  type OnInit,
+} from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ActionSheetController } from '@ionic/angular/action-sheet-controller';
-import { ModalController } from '@ionic/angular/modal-controller';
 import { AlertController } from '@ionic/angular/alert-controller';
+import { ModalController } from '@ionic/angular/modal-controller';
+import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonFooter } from '@ionic/angular/ion-footer';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonIcon } from '@ionic/angular/ion-icon';
-import { IonItem } from '@ionic/angular/ion-item';
-import { IonLabel } from '@ionic/angular/ion-label';
-import { IonList } from '@ionic/angular/ion-list';
-import { IonModal } from '@ionic/angular/ion-modal';
-import { IonReorder } from '@ionic/angular/ion-reorder';
-import { IonReorderGroup } from '@ionic/angular/ion-reorder-group';
 import { IonSelect } from '@ionic/angular/ion-select';
 import { IonSelectOption } from '@ionic/angular/ion-select-option';
 import { IonTextarea } from '@ionic/angular/ion-textarea';
-import { IonThumbnail } from '@ionic/angular/ion-thumbnail';
 import { IonToggle } from '@ionic/angular/ion-toggle';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ToastController } from '@ionic/angular/toast-controller';
-import type { ItemReorderEventDetail } from '@ionic/angular';
 import { addIcons } from 'ionicons';
 import {
   add,
   alertCircle,
   arrowDown,
   arrowUp,
-  addCircleOutline,
-  bulbOutline,
-  chevronDown,
-  chevronUp,
-  ellipsisHorizontal,
-  listOutline,
-  locationOutline,
-  peopleOutline,
-  refresh,
-  star,
   barbellOutline,
+  bulbOutline,
+  chevronBack,
+  chevronForward,
+  ellipsisHorizontal,
+  locationOutline,
+  refresh,
   remove,
+  star,
   trash,
   trashOutline,
   warningOutline,
@@ -76,7 +76,9 @@ import {
   supportsRir,
 } from '../../core/manual/manual-prescription';
 import { PART_GUIDE } from '../../core/manual/part-guide';
+import { storedToPlanDays } from '../../core/manual/stored-routine';
 import { MAX_DROPS_PER_SESSION } from '../../core/prescription/set-plan';
+import { quotaMessage } from '../../core/quota-error';
 import { truncateText } from '../../core/truncate-text';
 import { BODY_AREA_OPTIONS, EXPERIENCE_OPTIONS, PLACE_OPTIONS, labelOf, type Exercise } from '../../core/models';
 import { ProfileService } from '../../core/profile.service';
@@ -84,7 +86,12 @@ import { TrainingModeService } from '../../core/training-mode.service';
 import { toManualExerciseForMode } from '../../core/training/training-mode';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { exerciseName } from '../../core/routine/exercise-names';
-import { exercisesForMuscle, type GeneratedRoutine, type MuscleOption } from '../../core/routine/generator';
+import {
+  exercisesForMuscle,
+  type GeneratedExercise,
+  type GeneratedRoutine,
+  type MuscleOption,
+} from '../../core/routine/generator';
 import { MUSCLE_ES } from '../../core/routine/rules';
 import { RoutineService, SafetyBlockError, ageFrom } from '../../core/routine.service';
 import { isTimedExercise } from '../../shared/prescription-label';
@@ -94,16 +101,29 @@ import { BODY_PARTS, BodyMapComponent, type BodyPart, type BodyView } from '../.
 import { HelpButtonComponent } from '../../shared/help-button.component';
 import { goalLabel as goalText } from '../../shared/goal-label';
 import { count, plural } from '../../shared/plural';
-import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
 import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { PlanSwitcherComponent } from '../../shared/plan-switcher.component';
 import { SkeletonComponent } from '../../shared/skeleton.component';
+import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
+import { DayChipsComponent, type DayChip } from './parts/day-chips.component';
+import { WizardProgressComponent, type WizardStep } from './parts/wizard-progress.component';
 
 /** Ejercicio de una zona, con el músculo por el que aparece. */
 type PartOption = MuscleOption & { muscle: string };
-type Mode = 'agregar' | 'dia';
 type Field = 'sets' | 'reps_min' | 'reps_max' | 'rest_seconds';
+type Step = 1 | 2 | 3 | 4;
+
+/** Algo que corregir en la revisión: `bloqueo` impide guardar; lo demás es una recomendación. */
+interface Issue {
+  id: string;
+  kind: 'bloqueo' | 'recomendacion';
+  level: 'alto' | 'medio' | 'info';
+  /** Día (0-based) al que se refiere, si es de uno en particular. */
+  day: number | null;
+  text: string;
+  action?: PlanAction;
+}
 
 interface DraftItem {
   exercise_id: string;
@@ -121,16 +141,41 @@ interface DraftItem {
 interface Draft {
   place: string;
   days: DraftItem[][];
+  /** Ausentes en borradores anteriores al asistente por pasos. */
+  step?: number;
+  planName?: string;
+  dayNames?: string[];
 }
 
-/** Zonas agrupadas por región (Ley de Proximidad) como alternativa con botones grandes al mapa. */
-const REGIONS: { label: string; parts: string[] }[] = [
-  { label: 'Tren superior', parts: ['pecho', 'espalda', 'hombros', 'biceps', 'triceps', 'trapecio', 'antebrazos'] },
-  { label: 'Core', parts: ['abdomen', 'lumbar'] },
-  { label: 'Tren inferior', parts: ['gluteos', 'cuadriceps', 'isquiotibiales', 'cadera', 'pantorrillas'] },
+/** Zonas agrupadas por región (Ley de Proximidad), en el orden de los chips. */
+const ZONE_IDS = [
+  'pecho',
+  'espalda',
+  'hombros',
+  'biceps',
+  'triceps',
+  'trapecio',
+  'antebrazos',
+  'abdomen',
+  'lumbar',
+  'gluteos',
+  'cuadriceps',
+  'isquiotibiales',
+  'cadera',
+  'pantorrillas',
 ];
 
 const SEARCH_LIMIT = 12;
+const MAX_DAYS = 7;
+export const MAX_PLAN_NAME = 60;
+export const MAX_DAY_NAME = 40;
+
+const STEPS: WizardStep[] = [
+  { title: 'Tu plan' },
+  { title: 'Ejercicios' },
+  { title: 'Series y esfuerzo' },
+  { title: 'Revisar y guardar' },
+];
 
 function searchText(value: string): string {
   return value
@@ -140,11 +185,17 @@ function searchText(value: string): string {
     .trim();
 }
 
+/** "Día 2 · Pecho" -> "Pecho" (para precargar el nombre propio de un día guardado). */
+function stripDayPrefix(name: string): string {
+  return name.replace(/^Día\s+\d+\s*[·\-–:]\s*/i, '').trim();
+}
+
 @Component({
   selector: 'app-manual',
   imports: [
     NgTemplateOutlet,
     RouterLink,
+    IonBackButton,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -153,27 +204,28 @@ function searchText(value: string): string {
     IonContent,
     IonFooter,
     IonIcon,
-    IonItem,
-    IonLabel,
-    IonList,
-    IonModal,
-    IonReorder,
-    IonReorderGroup,
     IonSelect,
     IonSelectOption,
     IonTextarea,
-    IonThumbnail,
     IonToggle,
     BodyMapComponent,
+    DayChipsComponent,
     HelpButtonComponent,
     TabBarComponent,
     PlanSwitcherComponent,
     SkeletonComponent,
+    StateMessageComponent,
+    WizardProgressComponent,
   ],
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-title>Crear mi rutina</ion-title>
+        @if (editMode) {
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/rutinas" text="Mis rutinas"></ion-back-button>
+          </ion-buttons>
+        }
+        <ion-title>{{ editMode ? 'Editar rutina' : 'Crear mi rutina' }}</ion-title>
         <ion-buttons slot="end">
           <ion-button [disabled]="totalItems() === 0" (click)="clearAll()" aria-label="Limpiar todos los ejercicios">
             <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
@@ -181,169 +233,246 @@ function searchText(value: string): string {
           <app-help-button></app-help-button>
         </ion-buttons>
       </ion-toolbar>
-      <!-- Contexto fijo: una sola franja compacta con los días (Jakob: chips como en un calendario) -->
-      @if (!loading()) {
-        <ion-toolbar class="days-bar">
-          <div class="days" role="group" aria-label="Elige el día que quieres editar">
-            @for (d of days(); track $index; let i = $index) {
-              <button
-                class="day-card"
-                type="button"
-                [attr.aria-pressed]="dayIdx() === i"
-                [attr.aria-label]="dayLabel(i)"
-                [class.on]="dayIdx() === i"
-                [class.pz-fill-yellow]="dayIdx() === i"
-                (click)="selectDay(i)"
-              >
-                <span class="d-num">Día {{ i + 1 }} · {{ d.length }}</span>
-                @if (dayAlerts(i) > 0) {
-                  <i class="d-alert" aria-hidden="true">●</i>
-                }
-              </button>
-            }
-          </div>
+      @if (!loading() && !loadError()) {
+        <ion-toolbar class="progress-bar">
+          <app-wizard-progress [steps]="steps" [step]="step()"></app-wizard-progress>
         </ion-toolbar>
       }
     </ion-header>
 
     <ion-content>
       <div class="page">
-        <app-plan-switcher active="crear"></app-plan-switcher>
         @if (loading()) {
           <app-skeleton [rows]="3" label="Cargando tu perfil y el catálogo"></app-skeleton>
+        } @else if (loadError()) {
+          <app-state-message
+            kind="error"
+            title="No pudimos abrir esta rutina"
+            [text]="loadError()"
+            actionLabel="Volver a Mis rutinas"
+            (action)="leaveToRoutines()"
+          ></app-state-message>
         } @else {
-          <div class="mode-switch" role="group" aria-label="Vista del día">
-            <button type="button" [attr.aria-pressed]="mode() === 'agregar'" (click)="mode.set('agregar')">
-              <ion-icon name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar ejercicios
-            </button>
-            <button type="button" [attr.aria-pressed]="mode() === 'dia'" (click)="mode.set('dia')">
-              <ion-icon name="list-outline" aria-hidden="true"></ion-icon> Mi día ({{ day().length }})
-            </button>
-          </div>
-          <!-- Tus respuestas en una línea; el detalle solo si lo pide (Hick) -->
-          <button class="me pz-box" (click)="showMe.set(!showMe())" [attr.aria-expanded]="showMe()">
-            <span
-              ><ion-icon name="location-outline" aria-hidden="true"></ion-icon> Lugar y equipo ·
-              {{ placeLabel(place()) }}</span
-            >
-            <ion-icon [name]="showMe() ? 'chevron-up' : 'chevron-down'"></ion-icon>
-          </button>
-          @if (showMe()) {
-            <div class="me-detail">
-              <p>{{ goalLabel() }} · {{ levelLabel() }} · {{ minutes() }} min por día</p>
-              @if (injuryText()) {
-                <p class="hurt-text">
-                  <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> Lesión activa:
-                  {{ injuryText() }} (zonas en rojo)
+          <p class="pz-sr-only" role="status">{{ announce() }}</p>
+          @switch (step()) {
+            @case (1) {
+              <!-- ========== PASO 1: Tu plan ========== -->
+              @if (!editMode) {
+                <app-plan-switcher active="crear"></app-plan-switcher>
+              }
+              <section aria-labelledby="step-title">
+                <h2 id="step-title" class="step-title" tabindex="-1">Tu plan</h2>
+                <p class="lead">
+                  @if (editMode) {
+                    Cambia lo que quieras. Tus entrenamientos ya hechos no se tocan.
+                  } @else {
+                    Armarás tu rutina en 4 pasos. Puedes volver atrás cuando quieras: no se pierde nada.
+                  }
                 </p>
-              }
-              @if (places().length > 1) {
-                <ion-select
-                  label="Lugar"
-                  labelPlacement="floating"
-                  fill="outline"
-                  interface="popover"
-                  [value]="place()"
-                  (ionChange)="changePlace($event.detail.value)"
-                >
-                  @for (p of places(); track p.value) {
-                    <ion-select-option [value]="p.value">{{ p.label }}</ion-select-option>
-                  }
-                </ion-select>
-              }
-              <ion-button fill="outline" size="small" (click)="editGear()">
-                <ion-icon slot="start" name="barbell-outline" aria-hidden="true"></ion-icon>Mi equipo disponible
-              </ion-button>
-              <a routerLink="/perfil">Editar mis respuestas</a>
-            </div>
-          }
 
-          @if (mode() === 'agregar') {
-            <!-- ========== MODO AGREGAR: elegir zona ========== -->
-            <h2 class="ask">Agregar al día {{ dayIdx() + 1 }}</h2>
-            <label class="search-label" for="manual-exercise-search">Buscar ejercicio por nombre</label>
-            <div class="search-row">
-              <input
-                #exerciseSearch
-                id="manual-exercise-search"
-                class="pz-input exercise-search"
-                type="search"
-                placeholder="Ej. sentadilla"
-                [value]="query()"
-                (input)="updateSearch(exerciseSearch.value)"
-              />
-              @if (query()) {
-                <ion-button
-                  fill="outline"
-                  aria-label="Borrar búsqueda"
-                  (click)="updateSearch(''); exerciseSearch.focus()"
-                  >Borrar</ion-button
-                >
-              }
-            </div>
-            @if (query().trim()) {
-              <section aria-label="Resultados de búsqueda">
-                @if (searchLoading()) {
-                  <app-skeleton [rows]="2" label="Buscando ejercicios"></app-skeleton>
-                } @else if (searchError()) {
-                  <p role="alert">No pudimos cargar los ejercicios.</p>
-                  <ion-button fill="outline" (click)="loadSearchCatalog()">Reintentar</ion-button>
-                } @else {
-                  <p class="hint" role="status">
-                    @if (searchResults().length === 0) {
-                      No encontramos ejercicios disponibles para tu perfil. Prueba con otro nombre o revisa tu equipo.
-                    } @else if (searchResults().length > searchLimit) {
-                      Mostrando {{ searchLimit }} de {{ searchResults().length }}. Escribe un nombre más específico.
-                    } @else {
-                      {{ countExercises(searchResults().length) }}
-                    }
-                  </p>
-                  @for (o of searchResults().slice(0, searchLimit); track o.exercise.id) {
-                    <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
-                  }
-                  <div class="create-own">
-                    <span>¿No está?</span>
-                    <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+                <div class="pz-field">
+                  <label class="pz-label" for="plan-name">Nombre de la rutina (opcional)</label>
+                  <input
+                    id="plan-name"
+                    class="pz-input"
+                    type="text"
+                    autocomplete="off"
+                    placeholder="Ej. Mi rutina de invierno"
+                    [maxLength]="maxPlanName"
+                    [value]="planName()"
+                    (input)="planName.set($any($event.target).value)"
+                  />
+                </div>
+
+                <div class="pz-field" role="group" aria-labelledby="days-label">
+                  <p class="pz-label" id="days-label">¿Cuántos días a la semana entrenas?</p>
+                  <div class="stepper">
+                    <ion-button
+                      fill="outline"
+                      [disabled]="days().length <= 1"
+                      aria-label="Un día menos"
+                      (click)="setDayCount(days().length - 1)"
+                    >
+                      <ion-icon slot="icon-only" name="remove"></ion-icon>
+                    </ion-button>
+                    <strong role="status">{{ count(days().length, 'día', 'días') }}</strong>
+                    <ion-button
+                      fill="outline"
+                      [disabled]="days().length >= maxDays"
+                      aria-label="Un día más"
+                      (click)="setDayCount(days().length + 1)"
+                    >
+                      <ion-icon slot="icon-only" name="add"></ion-icon>
+                    </ion-button>
                   </div>
-                }
-              </section>
-            } @else {
-              <div class="create-own">
-                <span>¿No está en la lista?</span>
-                <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
-              </div>
-              <div class="browse-heading">
-                <h3>Explorar por zona</h3>
-                <ion-button fill="outline" [attr.aria-expanded]="showMap()" (click)="showMap.set(!showMap())">{{
-                  showMap() ? 'Ocultar mapa 3D' : 'Abrir mapa 3D'
-                }}</ion-button>
-              </div>
-              @if (showMap()) {
-                <section class="map-box pz-box" aria-label="Mapa muscular">
-                  <app-body-map
-                    [(view)]="view"
-                    [selected]="part()?.id ?? null"
-                    [active]="activeParts()"
-                    [injured]="injuredParts()"
-                    (pick)="openPart($event)"
-                  ></app-body-map>
-                  <p class="legend">
-                    <span class="dot has" aria-hidden="true"></span>Zona con ejercicios
-                    <span class="dot hurt" aria-hidden="true"></span>Zona con lesión
-                  </p>
+                </div>
+
+                <div class="pz-field" role="group" aria-labelledby="names-label">
+                  <p class="pz-label" id="names-label">Nombre de cada día (opcional)</p>
+                  <p class="hint">Si lo dejas vacío, le ponemos el nombre según los músculos que trabajes.</p>
+                  @for (d of days(); track $index; let i = $index) {
+                    <div class="day-name">
+                      <label [for]="'day-name-' + i">Día {{ i + 1 }}</label>
+                      <input
+                        [id]="'day-name-' + i"
+                        class="pz-input"
+                        type="text"
+                        autocomplete="off"
+                        [placeholder]="d.length ? autoDayName(i) : 'Ej. Pecho y tríceps'"
+                        [maxLength]="maxDayName"
+                        [value]="dayNames()[i] ?? ''"
+                        (input)="setDayName(i, $any($event.target).value)"
+                      />
+                    </div>
+                  }
+                </div>
+
+                <section class="place pz-box" aria-labelledby="place-title">
+                  <h3 id="place-title" class="sub">
+                    <ion-icon name="location-outline" aria-hidden="true"></ion-icon> Lugar y equipo
+                  </h3>
+                  <p class="hint">{{ goalLabel() }} · {{ levelLabel() }} · {{ minutes() }} min por día</p>
+                  @if (injuryText()) {
+                    <p class="hurt-text">
+                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> Lesión activa: {{ injuryText() }}.
+                      Esas zonas salen marcadas en rojo.
+                    </p>
+                  }
+                  @if (places().length > 1) {
+                    <ion-select
+                      label="Lugar"
+                      labelPlacement="floating"
+                      fill="outline"
+                      interface="popover"
+                      [value]="place()"
+                      (ionChange)="changePlace($event.detail.value)"
+                    >
+                      @for (p of places(); track p.value) {
+                        <ion-select-option [value]="p.value">{{ p.label }}</ion-select-option>
+                      }
+                    </ion-select>
+                  } @else {
+                    <p>Lugar: {{ placeLabel(place()) }}</p>
+                  }
+                  <ion-button fill="outline" (click)="editGear()">
+                    <ion-icon slot="start" name="barbell-outline" aria-hidden="true"></ion-icon>Mi equipo disponible
+                  </ion-button>
+                  <a routerLink="/perfil">Editar mis respuestas</a>
                 </section>
-              }
-              @for (r of regions; track r.label) {
-                <h4 class="region">{{ r.label }}</h4>
-                <div class="parts">
-                  @for (id of r.parts; track id) {
+              </section>
+            }
+            @case (2) {
+              <!-- ========== PASO 2: Ejercicios, día por día ========== -->
+              <section aria-labelledby="step-title">
+                <h2 id="step-title" class="step-title" tabindex="-1">Ejercicios</h2>
+                <p class="lead">Elige un día y agrégale ejercicios. Las series y el descanso van en el paso 3.</p>
+                <app-day-chips
+                  [chips]="dayChips()"
+                  [active]="dayIdx()"
+                  groupLabel="Elige el día al que agregas ejercicios"
+                  (pick)="selectDay($event)"
+                ></app-day-chips>
+
+                <div class="day-head">
+                  <div class="day-title-row">
+                    <h3>Día {{ dayIdx() + 1 }} · {{ day().length ? dayName(dayIdx()) : 'Vacío' }}</h3>
+                    @if (day().length) {
+                      <ion-button fill="clear" (click)="dayMenu()" aria-label="Opciones del día">
+                        <ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon>
+                      </ion-button>
+                    }
+                  </div>
+                  <ng-container *ngTemplateOutlet="timeMeter"></ng-container>
+                </div>
+
+                @for (w of currentDayWarnings(); track w.id) {
+                  <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w }"></ng-container>
+                }
+
+                @if (day().length === 0) {
+                  <p class="empty-note">Este día no tiene ejercicios todavía. Búscalos aquí abajo y toca Agregar.</p>
+                } @else {
+                  <ol class="added" aria-label="Ejercicios de este día">
+                    @for (it of day(); track it.exercise.id; let k = $index; let first = $first; let last = $last) {
+                      <li class="added-row pz-box">
+                        <div class="added-main">
+                          @if (img(it.exercise); as src) {
+                            <img [src]="src" alt="" width="48" height="36" loading="lazy" decoding="async" />
+                          }
+                          <span class="added-name">
+                            <strong>{{ name(it.exercise) }}</strong>
+                            <small>{{ muscleLabel(it.exercise.primary_muscles[0]) }}</small>
+                          </span>
+                        </div>
+                        @if (blockText(it); as b) {
+                          <p class="row-block"><ion-icon name="alert-circle" aria-hidden="true"></ion-icon> {{ b }}</p>
+                        }
+                        <div class="added-actions">
+                          <ion-button
+                            fill="outline"
+                            [disabled]="first"
+                            (click)="moveItem(k, -1)"
+                            [attr.aria-label]="'Subir ' + name(it.exercise)"
+                          >
+                            <ion-icon slot="icon-only" name="arrow-up"></ion-icon>
+                          </ion-button>
+                          <ion-button
+                            fill="outline"
+                            [disabled]="last"
+                            (click)="moveItem(k, 1)"
+                            [attr.aria-label]="'Bajar ' + name(it.exercise)"
+                          >
+                            <ion-icon slot="icon-only" name="arrow-down"></ion-icon>
+                          </ion-button>
+                          <ion-button
+                            fill="clear"
+                            color="danger"
+                            (click)="removeAt(k)"
+                            [attr.aria-label]="'Quitar ' + name(it.exercise) + ' del día'"
+                          >
+                            <ion-icon slot="start" name="trash" aria-hidden="true"></ion-icon>Quitar
+                          </ion-button>
+                        </div>
+                      </li>
+                    }
+                  </ol>
+                }
+
+                <h3 class="sec">Agregar ejercicio</h3>
+                <label class="search-label" for="manual-exercise-search">Buscar ejercicio por nombre</label>
+                <div class="search-row">
+                  <input
+                    #exerciseSearch
+                    id="manual-exercise-search"
+                    class="pz-input exercise-search"
+                    type="search"
+                    placeholder="Ej. sentadilla"
+                    [value]="query()"
+                    (input)="updateSearch(exerciseSearch.value)"
+                  />
+                  @if (query()) {
+                    <ion-button
+                      fill="outline"
+                      aria-label="Borrar búsqueda"
+                      (click)="updateSearch(''); exerciseSearch.focus()"
+                      >Borrar</ion-button
+                    >
+                  }
+                </div>
+
+                <div class="zones" role="group" aria-label="Filtrar por zona del cuerpo">
+                  <button type="button" class="part-btn" [attr.aria-pressed]="!part()" (click)="selectZone(null)">
+                    Todas
+                  </button>
+                  @for (id of zoneIds; track id) {
                     <button
-                      class="part-btn"
                       type="button"
+                      class="part-btn"
                       [class.has]="partCount(id) > 0"
                       [class.hurt]="injuredParts().includes(id)"
+                      [attr.aria-pressed]="part()?.id === id"
                       [attr.aria-label]="zoneLabel(id)"
-                      (click)="openPart(id)"
+                      (click)="selectZone(id)"
                     >
                       {{ partLabel(id) }}
                       @if (partCount(id) > 0) {
@@ -352,101 +481,457 @@ function searchText(value: string): string {
                     </button>
                   }
                 </div>
-              }
-            }
-          } @else {
-            <!-- ========== MODO MI DÍA: lo agregado, su tiempo y sus avisos ========== -->
-            <section class="day-head">
-              <div class="day-title-row">
-                <h2>
-                  Día {{ dayIdx() + 1 }} ·
-                  {{ day().length ? dayName(dayIdx()) : 'Vacío' }}
-                </h2>
-                @if (day().length) {
-                  <ion-button fill="clear" (click)="dayMenu()" aria-label="Opciones del día">
-                    <ion-icon slot="icon-only" name="ellipsis-horizontal"></ion-icon>
-                  </ion-button>
-                }
-              </div>
-              <div class="time" [class.over]="dayMinutesNow() > minutes() + 10">
-                <div class="time-track pz-meter">
-                  @if (timePct() > 0) {
-                    <div class="time-fill pz-meter-fill" [style.width.%]="timePct()"></div>
-                  }
+
+                <div class="map-toggle">
+                  <ion-button fill="outline" [attr.aria-expanded]="showMap()" (click)="showMap.set(!showMap())">{{
+                    showMap() ? 'Ocultar el cuerpo 3D' : 'Elegir en el cuerpo (3D)'
+                  }}</ion-button>
                 </div>
-                <span
-                  >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
-                  {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}</span
-                >
-              </div>
-            </section>
+                @if (showMap()) {
+                  <section class="map-box pz-box" aria-label="Mapa muscular">
+                    <app-body-map
+                      [(view)]="view"
+                      [selected]="part()?.id ?? null"
+                      [active]="activeParts()"
+                      [injured]="injuredParts()"
+                      (pick)="selectZone($event)"
+                    ></app-body-map>
+                    <p class="legend">
+                      <span class="dot has" aria-hidden="true"></span>Zona con ejercicios
+                      <span class="dot hurt" aria-hidden="true"></span>Zona con lesión
+                    </p>
+                  </section>
+                }
 
-            @for (w of currentDayWarnings(); track w.id) {
-              <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w }"></ng-container>
-            }
-
-            @if (day().length === 0) {
-              <div class="empty">
-                <p>Este día está vacío.</p>
-                <ion-button size="large" (click)="mode.set('agregar')"
-                  ><ion-icon slot="start" name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar
-                  ejercicios</ion-button
-                >
-              </div>
-            } @else {
-              <p class="hint">
-                Toca un ejercicio para cambiar series y descanso · arrastra ≡ o usa Subir y Bajar al editar para
-                ordenar.
-              </p>
-              <ion-list lines="full" class="group">
-                <ion-reorder-group [disabled]="false" (ionItemReorder)="reorder($event.detail)">
-                  @for (it of day(); track it.exercise.id; let k = $index) {
-                    <ion-item button [detail]="false" (click)="editIdx.set(k)">
-                      @if (img(it.exercise); as src) {
-                        <ion-thumbnail slot="start"><img [src]="src" alt="" /></ion-thumbnail>
-                      }
-                      <ion-label class="ion-text-wrap">
-                        <h3>{{ name(it.exercise) }}</h3>
-                        <p>{{ rx(it) }}</p>
-                        @if (changed(it)) {
-                          <p class="custom">Personalizado</p>
+                @if (query().trim()) {
+                  <section aria-label="Resultados de búsqueda">
+                    @if (searchLoading()) {
+                      <app-skeleton [rows]="2" label="Buscando ejercicios"></app-skeleton>
+                    } @else if (searchError()) {
+                      <p role="alert">No pudimos cargar los ejercicios.</p>
+                      <ion-button fill="outline" (click)="loadSearchCatalog()">Reintentar</ion-button>
+                    } @else {
+                      <p class="hint" role="status">
+                        @if (searchResults().length === 0) {
+                          No encontramos ejercicios disponibles para tu perfil. Prueba con otro nombre, quita el filtro
+                          de zona o revisa tu equipo.
+                        } @else if (searchResults().length > searchLimit) {
+                          Mostrando {{ searchLimit }} de {{ searchResults().length }}. Escribe un nombre más específico.
+                        } @else {
+                          {{ countExercises(searchResults().length) }}
                         }
-                      </ion-label>
-                      <ion-reorder slot="end"></ion-reorder>
-                    </ion-item>
+                      </p>
+                      @for (o of searchResults().slice(0, searchLimit); track o.exercise.id) {
+                        <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
+                      }
+                    }
+                  </section>
+                } @else if (part(); as pt) {
+                  <section [attr.aria-label]="'Ejercicios de ' + pt.label.toLowerCase()">
+                    <p class="hint">
+                      <strong>{{ pt.label }}:</strong> {{ pt.hint }}
+                    </p>
+                    @if (injuredParts().includes(pt.id)) {
+                      <section class="warn pz-box alto pz-fill-danger" role="alert">
+                        <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
+                        <div class="warn-body">
+                          <p class="warn-title">Cuidado: lesión activa</p>
+                          <p>
+                            Lesión en {{ injuryText() }}: no te recomendamos entrenar esta zona. Consulta antes a tu
+                            médico o kinesiólogo.
+                          </p>
+                        </div>
+                      </section>
+                    }
+                    @if (neighborWarning(); as nw) {
+                      <section class="warn pz-box medio pz-fill-yellow">
+                        <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
+                        <div class="warn-body">
+                          <p class="warn-title">Para tener en cuenta</p>
+                          <p>{{ nw }}</p>
+                        </div>
+                      </section>
+                    }
+                    @if (loadingOptions()) {
+                      <app-skeleton [rows]="3" [heading]="false" label="Buscando ejercicios"></app-skeleton>
+                    } @else if (options().length === 0) {
+                      <p>No hay ejercicios seguros para esta zona con tu equipo y salud. Prueba otro lugar.</p>
+                    } @else {
+                      <h4 class="sec">
+                        <ion-icon name="star" aria-hidden="true"></ion-icon> Recomendados para
+                        {{ pt.label.toLowerCase() }}
+                      </h4>
+                      @for (o of recommendedOptions(); track o.exercise.id) {
+                        <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
+                      }
+                      @if (guide(); as g) {
+                        <details class="pz-fold">
+                          <summary>Consejos para esta zona</summary>
+                          <ul class="tips">
+                            @for (t of g.tips; track t) {
+                              <li>{{ t }}</li>
+                            }
+                          </ul>
+                          @if (pairParts().length > 0) {
+                            <p class="hint">Combina bien el mismo día con: {{ g.pairWhy }}</p>
+                            <div class="parts">
+                              @for (pp of pairParts(); track pp.id) {
+                                <button type="button" class="part-btn" (click)="selectZone(pp.id)">
+                                  {{ pp.label }}
+                                </button>
+                              }
+                            </div>
+                          }
+                        </details>
+                      }
+                      <h4 class="sec">Todos los ejercicios</h4>
+                      @if (pt.muscles.length > 1) {
+                        <div class="parts" role="group" aria-label="Filtrar por músculo">
+                          <button
+                            type="button"
+                            class="part-btn"
+                            [attr.aria-pressed]="muscleFilter() === 'all'"
+                            (click)="muscleFilter.set('all')"
+                          >
+                            Todos
+                          </button>
+                          @for (m of pt.muscles; track m) {
+                            <button
+                              type="button"
+                              class="part-btn"
+                              [attr.aria-pressed]="muscleFilter() === m"
+                              (click)="muscleFilter.set(m)"
+                            >
+                              {{ muscleLabel(m) }}
+                            </button>
+                          }
+                        </div>
+                      }
+                      @for (g of groupedOptions(); track g.label) {
+                        <p class="region">{{ g.label }}</p>
+                        @for (o of g.items; track o.exercise.id) {
+                          <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
+                        }
+                      }
+                    }
+                  </section>
+                } @else {
+                  <p class="hint">Escribe un nombre o toca una zona para ver ejercicios.</p>
+                }
+
+                <div class="create-own">
+                  <span>¿No está en la lista?</span>
+                  <ion-button fill="clear" (click)="createOwn()">Crear ejercicio</ion-button>
+                </div>
+              </section>
+            }
+            @case (3) {
+              <!-- ========== PASO 3: Series y esfuerzo ========== -->
+              <section aria-labelledby="step-title">
+                <h2 id="step-title" class="step-title" tabindex="-1">Series y esfuerzo</h2>
+                <p class="lead">
+                  Ya vienen ajustadas para ti. Usa − y + solo si quieres cambiar algo.
+                  @if (!tm.manualAdvancedFields()) {
+                    El esfuerzo se ajusta solo según tu perfil.
                   }
-                </ion-reorder-group>
-              </ion-list>
-              <ion-button expand="block" fill="outline" (click)="mode.set('agregar')"
-                ><ion-icon slot="start" name="add-circle-outline" aria-hidden="true"></ion-icon> Agregar más</ion-button
-              >
+                </p>
+                <app-day-chips
+                  [chips]="dayChips()"
+                  [active]="dayIdx()"
+                  groupLabel="Elige el día que quieres ajustar"
+                  (pick)="selectDay($event)"
+                ></app-day-chips>
+                <div class="day-head">
+                  <h3>Día {{ dayIdx() + 1 }} · {{ day().length ? dayName(dayIdx()) : 'Vacío' }}</h3>
+                  <ng-container *ngTemplateOutlet="timeMeter"></ng-container>
+                </div>
+                @for (w of currentDayWarnings(); track w.id) {
+                  @if (w.level !== 'info') {
+                    <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w }"></ng-container>
+                  }
+                }
+                <p class="hint drop-notice" role="status">{{ dropNotice() }}</p>
+
+                @if (day().length === 0) {
+                  <div class="empty">
+                    <p>Este día no tiene ejercicios.</p>
+                    <ion-button (click)="goTo(2)">Agregar ejercicios</ion-button>
+                  </div>
+                }
+                @for (it of day(); track it.exercise.id; let k = $index) {
+                  <article class="ex-card pz-box" [attr.aria-label]="name(it.exercise)">
+                    <header class="ex-head">
+                      <h4>{{ name(it.exercise) }}</h4>
+                      @if (!editMode && changed(it)) {
+                        <span class="custom">Personalizado</span>
+                      }
+                    </header>
+                    @for (f of fields; track f.key) {
+                      <div class="field">
+                        <span aria-hidden="true">{{ f.label }}</span>
+                        <ion-button
+                          fill="outline"
+                          (click)="bump(k, f.key, -f.step)"
+                          [attr.aria-label]="'Menos ' + f.label.toLowerCase() + ' de ' + name(it.exercise)"
+                        >
+                          <ion-icon slot="icon-only" name="remove"></ion-icon>
+                        </ion-button>
+                        <strong aria-live="polite" [attr.aria-label]="f.label + ': ' + fieldText(it, f.key)">{{
+                          fieldText(it, f.key)
+                        }}</strong>
+                        <ion-button
+                          fill="outline"
+                          (click)="bump(k, f.key, f.step)"
+                          [attr.aria-label]="'Más ' + f.label.toLowerCase() + ' de ' + name(it.exercise)"
+                        >
+                          <ion-icon slot="icon-only" name="add"></ion-icon>
+                        </ion-button>
+                      </div>
+                    }
+                    @if (restNote(it); as n) {
+                      <p class="rest-note"><ion-icon name="warning-outline" aria-hidden="true"></ion-icon> {{ n }}</p>
+                    }
+                    @if (tm.manualAdvancedFields() && (canRir(it) || canDrop(it) || canNotes(it))) {
+                      <details class="pz-fold">
+                        <summary>Esfuerzo (RIR), drop set y notas</summary>
+                        @if (canRir(it)) {
+                          <div class="field" role="group" [attr.aria-label]="'RIR objetivo de ' + name(it.exercise)">
+                            <span aria-hidden="true">RIR objetivo</span>
+                            <ion-button
+                              fill="outline"
+                              [disabled]="rirOf(it) <= 0"
+                              (click)="bumpRir(k, -1)"
+                              [attr.aria-label]="'Menos RIR objetivo de ' + name(it.exercise)"
+                            >
+                              <ion-icon slot="icon-only" name="remove"></ion-icon>
+                            </ion-button>
+                            <strong>{{ rirOf(it) }}</strong>
+                            <ion-button
+                              fill="outline"
+                              [disabled]="rirOf(it) >= maxRir"
+                              (click)="bumpRir(k, 1)"
+                              [attr.aria-label]="'Más RIR objetivo de ' + name(it.exercise)"
+                            >
+                              <ion-icon slot="icon-only" name="add"></ion-icon>
+                            </ion-button>
+                          </div>
+                          <p class="hint">
+                            RIR es cuántas repeticiones te quedan en reserva al terminar la serie (0 = al límite).
+                            @if (rirDefault(it) !== null) {
+                              Para ti la app usaría {{ rirDefault(it) }}.
+                            }
+                          </p>
+                        }
+                        @if (canDrop(it)) {
+                          <div class="drop-toggle">
+                            <ion-toggle [checked]="it.drop === true" (ionChange)="setDrop(k, $event)">
+                              Drop set en la última serie
+                            </ion-toggle>
+                          </div>
+                          <p class="hint">
+                            Tras la última serie bajas el peso (~25 %) y sigues hasta cerca del fallo. Máximo
+                            {{ maxDrops }} por día.
+                          </p>
+                        }
+                        @if (canNotes(it)) {
+                          <ion-textarea
+                            class="item-notes"
+                            label="Notas del ejercicio (opcional)"
+                            labelPlacement="floating"
+                            fill="outline"
+                            [maxlength]="maxNotes"
+                            [counter]="true"
+                            [autoGrow]="true"
+                            [value]="it.notes ?? ''"
+                            (ionInput)="setNotes(k, $event.detail.value)"
+                          ></ion-textarea>
+                        }
+                      </details>
+                    }
+                    @if (needsReset(it)) {
+                      <ion-button fill="clear" size="small" class="reset" (click)="resetItem(k)">
+                        <ion-icon slot="start" name="refresh" aria-hidden="true"></ion-icon>
+                        Volver a lo recomendado en {{ name(it.exercise) }}
+                      </ion-button>
+                    }
+                  </article>
+                }
+              </section>
+            }
+            @case (4) {
+              <!-- ========== PASO 4: Revisar y guardar ========== -->
+              <section aria-labelledby="step-title">
+                <h2 id="step-title" class="step-title" tabindex="-1">Revisar y guardar</h2>
+
+                @if (blockers().length > 0) {
+                  <section class="status bad pz-box pz-fill-danger" role="alert" aria-labelledby="block-title">
+                    <h3 id="block-title" class="status-title">
+                      <ion-icon name="alert-circle" aria-hidden="true"></ion-icon>
+                      No se puede guardar todavía
+                    </h3>
+                    <p>
+                      {{
+                        blockers().length === 1
+                          ? 'Hay 1 cosa que corregir:'
+                          : 'Hay ' + blockers().length + ' cosas que corregir:'
+                      }}
+                    </p>
+                    <ul class="issues">
+                      @for (b of blockers(); track b.id) {
+                        <li>
+                          <p>{{ b.text }}</p>
+                          <ion-button size="small" (click)="fix(b)">Ir a corregirlo</ion-button>
+                        </li>
+                      }
+                    </ul>
+                  </section>
+                } @else if (emptyDays().length > 0 || recommendations().length > 0) {
+                  <p class="status ok pz-box pz-fill-sky" role="status">
+                    <ion-icon name="bulb-outline" aria-hidden="true"></ion-icon>
+                    Puedes guardar. Revisa lo de abajo antes.
+                  </p>
+                } @else {
+                  <p class="status ok pz-box pz-fill-mint" role="status">
+                    <ion-icon name="star" aria-hidden="true"></ion-icon>
+                    Todo en orden: no hay nada que corregir.
+                  </p>
+                }
+
+                @if (emptyDays().length > 0) {
+                  <section class="status pz-box pz-fill-yellow" aria-labelledby="empty-title">
+                    <h3 id="empty-title" class="status-title">
+                      <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> Falta agregar ejercicios
+                    </h3>
+                    <ul class="issues">
+                      @for (i of emptyDays(); track i) {
+                        <li>
+                          <p>El Día {{ i + 1 }} no tiene ejercicios. Si guardas así, ese día no se incluye.</p>
+                          <ion-button size="small" (click)="fix({ day: i })">Ir a corregirlo</ion-button>
+                        </li>
+                      }
+                    </ul>
+                  </section>
+                }
+
+                @if (recommendations().length > 0) {
+                  <h3 class="sec">Recomendaciones</h3>
+                  <p class="hint">Estas no impiden guardar: tú decides si las sigues.</p>
+                  @for (w of recommendations(); track w.id) {
+                    <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w, fixable: true }"></ng-container>
+                  }
+                }
+
+                <h3 class="sec">Tu rutina</h3>
+                <p class="plan-title">{{ finalName() }}</p>
+                @for (d of days(); track $index; let i = $index) {
+                  <div class="sum-day">
+                    <div>
+                      <strong>Día {{ i + 1 }} · {{ d.length ? dayName(i) : 'Vacío' }}</strong>
+                      <small>
+                        {{ d.length }} {{ plural(d.length, 'ejercicio', 'ejercicios') }} · ≈
+                        {{ analysis().dayMinutes[i] }} min
+                        @if (analysis().dayMinutes[i] > minutes() + 10) {
+                          · <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> más que tus
+                          {{ minutes() }} min
+                        }
+                      </small>
+                    </div>
+                    <ion-button
+                      fill="outline"
+                      size="small"
+                      [attr.aria-label]="'Editar el día ' + (i + 1)"
+                      (click)="fix({ day: i })"
+                      >Editar</ion-button
+                    >
+                  </div>
+                }
+
+                <div class="gauge pz-box pz-fill-section" [attr.data-level]="analysis().intensity.level">
+                  <span>Intensidad total</span>
+                  <strong>{{ analysis().intensity.label }}</strong>
+                  <div class="bars" aria-hidden="true">
+                    @for (n of [1, 2, 3, 4]; track n) {
+                      <i [class.on]="n <= analysis().intensity.level"></i>
+                    }
+                  </div>
+                  <small>{{ analysis().intensity.text }} {{ analysis().totalSets }} series a la semana.</small>
+                </div>
+
+                <details class="pz-fold">
+                  <summary>Series por músculo a la semana</summary>
+                  <p class="hint">Para progresar: {{ range()[0] }} a {{ range()[1] }} por músculo.</p>
+                  @for (v of analysis().weekly; track v.muscle) {
+                    <div class="vol">
+                      <span>{{ muscleLabel(v.muscle) }}</span>
+                      <div class="track pz-meter">
+                        @if (v.sets > 0) {
+                          <div class="fill pz-meter-fill" [class]="v.status" [style.width.%]="volPct(v.sets)"></div>
+                        }
+                      </div>
+                      <strong>{{ v.sets }}</strong>
+                    </div>
+                  }
+                </details>
+              </section>
             }
           }
         }
       </div>
     </ion-content>
 
-    <!-- Acción principal siempre abajo (Fitts) -->
-    <ion-footer>
-      <ion-toolbar>
-        <div class="actions">
-          <ion-button
-            color="primary"
-            class="main"
-            size="large"
-            [disabled]="loading() || totalItems() === 0"
-            (click)="reviewOpen.set(true)"
-          >
-            Revisar rutina ({{ totalItems() }})
-          </ion-button>
-        </div>
-      </ion-toolbar>
-    </ion-footer>
+    <!-- Acciones del asistente siempre abajo (Fitts): Atrás a la izquierda, avanzar a la derecha -->
+    @if (!loading() && !loadError()) {
+      <ion-footer>
+        <ion-toolbar>
+          <div class="actions">
+            @if (nextHint(); as h) {
+              <p class="why" id="next-why">{{ h }}</p>
+            }
+            <div class="buttons">
+              @if (step() > 1) {
+                <ion-button fill="outline" size="large" class="back" (click)="back()">
+                  <ion-icon slot="start" name="chevron-back" aria-hidden="true"></ion-icon>Atrás
+                </ion-button>
+              }
+              <ion-button
+                color="primary"
+                class="main"
+                size="large"
+                [disabled]="nextDisabled()"
+                [attr.aria-describedby]="nextHint() ? 'next-why' : null"
+                (click)="next()"
+              >
+                @if (step() < 4) {
+                  Siguiente<ion-icon slot="end" name="chevron-forward" aria-hidden="true"></ion-icon>
+                } @else {
+                  {{ saving() ? 'Guardando…' : editMode ? 'Guardar cambios' : 'Guardar rutina' }}
+                }
+              </ion-button>
+            </div>
+          </div>
+        </ion-toolbar>
+      </ion-footer>
+    }
 
     <app-tab-bar active="plan"></app-tab-bar>
 
+    <!-- Barra de tiempo del día -->
+    <ng-template #timeMeter>
+      <div class="time" [class.over]="dayMinutesNow() > minutes() + 10">
+        <div class="time-track pz-meter">
+          @if (timePct() > 0) {
+            <div class="time-fill pz-meter-fill" [style.width.%]="timePct()"></div>
+          }
+        </div>
+        <span
+          >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
+          {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}</span
+        >
+      </div>
+    </ng-template>
+
     <!-- Aviso de la validación de seguridad compartida: icono + título llano + explicación (+ acción) -->
-    <ng-template #warnTpl let-w>
+    <ng-template #warnTpl let-w let-fixable="fixable">
       <section
         class="warn pz-box"
         [class.alto]="w.level === 'alto'"
@@ -466,122 +951,17 @@ function searchText(value: string): string {
             {{ w.level === 'alto' ? 'Cuidado' : w.level === 'medio' ? 'Para tener en cuenta' : 'Sugerencia' }}
           </p>
           <p>{{ w.text }}</p>
-          @if (w.action; as a) {
-            <ion-button size="small" (click)="applyAction(a)">{{ a.label }}</ion-button>
-          }
+          <div class="warn-actions">
+            @if (w.action; as a) {
+              <ion-button size="small" (click)="applyAction(a)">{{ a.label }}</ion-button>
+            }
+            @if (fixable && w.day !== undefined) {
+              <ion-button size="small" fill="outline" (click)="fix({ day: w.day })">Ir a corregirlo</ion-button>
+            }
+          </div>
         </div>
       </section>
     </ng-template>
-
-    <!-- ========== Hoja de una zona: solo sus ejercicios ========== -->
-    <ion-modal
-      aria-label="Ejercicios de la zona"
-      [style.--pz-section]="sec().fill"
-      [style.--pz-section-deep]="sec().deep"
-      [isOpen]="part() !== null"
-      (didDismiss)="part.set(null)"
-      [initialBreakpoint]="0.92"
-      [breakpoints]="[0, 0.92, 1]"
-    >
-      <ng-template>
-        <ion-header>
-          <ion-toolbar>
-            <ion-title>{{ part()?.label }} · Día {{ dayIdx() + 1 }}</ion-title>
-            <ion-buttons slot="end">
-              <ion-button strong (click)="part.set(null)">Listo</ion-button>
-            </ion-buttons>
-          </ion-toolbar>
-        </ion-header>
-        <ion-content class="ion-padding">
-          @if (part(); as pt) {
-            <section class="part-intro pz-box pz-fill-section">
-              <p>
-                <strong>{{ pt.label }}:</strong> {{ pt.hint }}
-              </p>
-              <p class="count" [class.full]="day().length >= maxPerDay">
-                Día {{ dayIdx() + 1 }}: {{ day().length }} de {{ maxPerDay }}
-                {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}
-              </p>
-            </section>
-
-            @if (injuredParts().includes(pt.id)) {
-              <section class="warn pz-box alto pz-fill-danger" role="alert">
-                <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
-                <div class="warn-body">
-                  <p class="warn-title">Cuidado: lesión activa</p>
-                  <p>
-                    Lesión en {{ injuryText() }}: no te recomendamos entrenar esta zona. Consulta antes a tu médico o
-                    kinesiólogo.
-                  </p>
-                </div>
-              </section>
-            }
-            @if (neighborWarning(); as nw) {
-              <section class="warn pz-box medio pz-fill-yellow">
-                <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
-                <div class="warn-body">
-                  <p class="warn-title">Para tener en cuenta</p>
-                  <p>{{ nw }}</p>
-                </div>
-              </section>
-            }
-
-            @if (loadingOptions()) {
-              <app-skeleton [rows]="3" [heading]="false" label="Buscando ejercicios"></app-skeleton>
-            } @else if (options().length === 0) {
-              <p>No hay ejercicios seguros para esta zona con tu equipo y salud. Prueba otro lugar.</p>
-            } @else {
-              <h3 class="sec">
-                <ion-icon name="star" aria-hidden="true"></ion-icon> Recomendados para {{ pt.label.toLowerCase() }}
-              </h3>
-              @for (o of recommendedOptions(); track o.exercise.id) {
-                <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
-              }
-
-              @if (guide(); as g) {
-                <h3 class="sec"><ion-icon name="bulb-outline" aria-hidden="true"></ion-icon> Consejos</h3>
-                <ul class="tips">
-                  @for (t of g.tips; track t) {
-                    <li>{{ t }}</li>
-                  }
-                </ul>
-                @if (pairParts().length > 0) {
-                  <h3 class="sec">
-                    <ion-icon name="people-outline" aria-hidden="true"></ion-icon> Combina bien el mismo día con
-                  </h3>
-                  <p class="hint">{{ g.pairWhy }}</p>
-                  <div class="parts">
-                    @for (pp of pairParts(); track pp.id) {
-                      <button class="part-btn" (click)="openPart(pp.id)">{{ pp.label }}</button>
-                    }
-                  </div>
-                }
-              }
-
-              <h3 class="sec">Todos los ejercicios</h3>
-              @if (pt.muscles.length > 1) {
-                <div class="parts">
-                  <button class="part-btn" [class.sel]="muscleFilter() === 'all'" (click)="muscleFilter.set('all')">
-                    Todos
-                  </button>
-                  @for (m of pt.muscles; track m) {
-                    <button class="part-btn" [class.sel]="muscleFilter() === m" (click)="muscleFilter.set(m)">
-                      {{ muscleLabel(m) }}
-                    </button>
-                  }
-                </div>
-              }
-              @for (g of groupedOptions(); track g.label) {
-                <p class="region">{{ g.label }}</p>
-                @for (o of g.items; track o.exercise.id) {
-                  <ng-container *ngTemplateOutlet="optRow; context: { $implicit: o }"></ng-container>
-                }
-              }
-            }
-          }
-        </ion-content>
-      </ng-template>
-    </ion-modal>
 
     <ng-template #optRow let-o>
       <div class="opt pz-box" [class.rec]="o.recommended" [class.pz-fill-mint]="o.recommended">
@@ -625,236 +1005,39 @@ function searchText(value: string): string {
         }
       </div>
     </ng-template>
-
-    <!-- ========== Hoja de edición de un ejercicio (controles grandes) ========== -->
-    <ion-modal
-      aria-label="Editar ejercicio"
-      [style.--pz-section]="sec().fill"
-      [style.--pz-section-deep]="sec().deep"
-      [isOpen]="editing() !== null"
-      (didDismiss)="editIdx.set(null); dropNotice.set('')"
-      [initialBreakpoint]="0.75"
-      [breakpoints]="[0, 0.75, 1]"
-    >
-      <ng-template>
-        <ion-header>
-          <ion-toolbar>
-            <ion-title>Editar ejercicio</ion-title>
-            <ion-buttons slot="end"><ion-button strong (click)="editIdx.set(null)">Listo</ion-button></ion-buttons>
-          </ion-toolbar>
-        </ion-header>
-        <ion-content class="ion-padding">
-          @if (editing(); as it) {
-            <h3 class="sec">{{ name(it.exercise) }}</h3>
-            @for (f of fields; track f.key) {
-              <div class="field">
-                <span>{{ f.label }}</span>
-                <ion-button fill="outline" (click)="bump(f.key, -f.step)" [attr.aria-label]="'Menos ' + f.label">
-                  <ion-icon slot="icon-only" name="remove"></ion-icon>
-                </ion-button>
-                <strong>{{ f.key === 'rest_seconds' ? clock(it.rest_seconds) : it[f.key] }}</strong>
-                <ion-button fill="outline" (click)="bump(f.key, f.step)" [attr.aria-label]="'Más ' + f.label">
-                  <ion-icon slot="icon-only" name="add"></ion-icon>
-                </ion-button>
-              </div>
-            }
-            <p class="hint">
-              Recomendado para ti: {{ it.recommended.sets }} × {{ it.recommended.reps_min }}-{{
-                it.recommended.reps_max
-              }}
-              · descanso {{ clock(it.recommended.rest_seconds) }}. Es tu rutina: puedes cambiarlo.
-            </p>
-            <!-- RIR objetivo, drop set y notas: solo con los campos avanzados; en básico el esfuerzo se asigna solo. -->
-            @if (!tm.manualAdvancedFields() && canRir(it)) {
-              <p class="hint">Esfuerzo ajustado automáticamente según tu perfil.</p>
-            }
-            @if (tm.manualAdvancedFields() && canRir(it)) {
-              <div class="field" role="group" aria-label="RIR objetivo">
-                <span>RIR objetivo</span>
-                <ion-button
-                  fill="outline"
-                  [disabled]="rirOf(it) <= 0"
-                  (click)="bumpRir(-1)"
-                  aria-label="Menos RIR objetivo"
-                >
-                  <ion-icon slot="icon-only" name="remove"></ion-icon>
-                </ion-button>
-                <strong>{{ rirOf(it) }}</strong>
-                <ion-button
-                  fill="outline"
-                  [disabled]="rirOf(it) >= maxRir"
-                  (click)="bumpRir(1)"
-                  aria-label="Más RIR objetivo"
-                >
-                  <ion-icon slot="icon-only" name="add"></ion-icon>
-                </ion-button>
-              </div>
-              <p class="hint">
-                RIR es cuántas repeticiones te quedan en reserva al terminar la serie (0 = al límite).
-                @if (rirDefault(it) !== null) {
-                  Para ti la app usaría {{ rirDefault(it) }}.
-                }
-              </p>
-            }
-            @if (tm.manualAdvancedFields() && canDrop(it)) {
-              <div class="drop-toggle">
-                <ion-toggle [checked]="it.drop === true" (ionChange)="setDrop($event)">
-                  Drop set en la última serie
-                </ion-toggle>
-              </div>
-              <p class="hint">
-                Tras la última serie bajas el peso (~25 %) y sigues hasta cerca del fallo. Máximo {{ maxDrops }} por
-                día.
-              </p>
-              <p class="hint drop-notice" role="status">{{ dropNotice() }}</p>
-            }
-            @if (tm.manualAdvancedFields() && canNotes(it)) {
-              <ion-textarea
-                class="item-notes"
-                label="Notas del ejercicio (opcional)"
-                labelPlacement="floating"
-                fill="outline"
-                [maxlength]="maxNotes"
-                [counter]="true"
-                [autoGrow]="true"
-                [value]="it.notes ?? ''"
-                (ionInput)="setNotes($event.detail.value)"
-              ></ion-textarea>
-            }
-            @if (restNote(it); as n) {
-              <section class="warn pz-box medio pz-fill-yellow">
-                <ion-icon class="warn-icon" name="warning-outline" aria-hidden="true"></ion-icon>
-                <div class="warn-body">
-                  <p class="warn-title">Para tener en cuenta</p>
-                  <p>{{ n }}</p>
-                </div>
-              </section>
-            }
-            <div class="move-actions">
-              <ion-button fill="outline" [disabled]="!canMoveUp()" (click)="moveItem(-1)">
-                <ion-icon slot="start" name="arrow-up" aria-hidden="true"></ion-icon> Subir
-              </ion-button>
-              <ion-button fill="outline" [disabled]="!canMoveDown()" (click)="moveItem(1)">
-                <ion-icon slot="start" name="arrow-down" aria-hidden="true"></ion-icon> Bajar
-              </ion-button>
-            </div>
-            <div class="edit-actions">
-              <ion-button fill="outline" (click)="resetItem()">
-                <ion-icon slot="start" name="refresh"></ion-icon> Volver a lo recomendado
-              </ion-button>
-              <ion-button fill="clear" color="danger" (click)="removeItem()">
-                <ion-icon slot="start" name="trash"></ion-icon> Quitar del día
-              </ion-button>
-            </div>
-          }
-        </ion-content>
-      </ng-template>
-    </ion-modal>
-
-    <!-- ========== Revisión final: intensidad, días, volumen y sugerencias ========== -->
-    <ion-modal
-      aria-label="Revisar mi rutina"
-      [style.--pz-section]="sec().fill"
-      [style.--pz-section-deep]="sec().deep"
-      [isOpen]="reviewOpen()"
-      (didDismiss)="reviewOpen.set(false)"
-    >
-      <ng-template>
-        <ion-header>
-          <ion-toolbar>
-            <ion-buttons slot="start"><ion-button (click)="reviewOpen.set(false)">Volver</ion-button></ion-buttons>
-            <ion-title>Revisa tu rutina</ion-title>
-          </ion-toolbar>
-        </ion-header>
-        <ion-content class="ion-padding">
-          @if (saveBlock(); as blocked) {
-            <section class="warn pz-box alto pz-fill-danger" role="alert">
-              <ion-icon class="warn-icon" name="alert-circle" aria-hidden="true"></ion-icon>
-              <div class="warn-body">
-                <p class="warn-title">No se puede guardar</p>
-                <p>{{ blocked }}</p>
-              </div>
-            </section>
-          }
-          <div class="gauge pz-box pz-fill-section" [attr.data-level]="analysis().intensity.level">
-            <span>Intensidad total</span>
-            <strong>{{ analysis().intensity.label }}</strong>
-            <div class="bars">
-              @for (n of [1, 2, 3, 4]; track n) {
-                <i [class.on]="n <= analysis().intensity.level"></i>
-              }
-            </div>
-            <small>{{ analysis().intensity.text }} {{ analysis().totalSets }} series a la semana.</small>
-          </div>
-
-          @if (analysis().warnings.length > 0) {
-            <h3 class="sec">Antes de guardar</h3>
-            @for (w of reviewWarnings(); track w.id) {
-              <ng-container *ngTemplateOutlet="warnTpl; context: { $implicit: w }"></ng-container>
-            }
-          }
-
-          <h3 class="sec">Tus días</h3>
-          @for (d of days(); track $index; let i = $index) {
-            <button class="sum-day" (click)="goToDay(i)">
-              <strong>Día {{ i + 1 }} · {{ d.length ? dayName(i) : 'Vacío' }}</strong>
-              <small>
-                {{ d.length }} {{ plural(d.length, 'ejercicio', 'ejercicios') }} · ≈ {{ analysis().dayMinutes[i] }} min
-                @if (analysis().dayMinutes[i] > minutes() + 10) {
-                  · <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> más que tus {{ minutes() }} min
-                }
-              </small>
-            </button>
-          }
-
-          <h3 class="sec">Series por músculo a la semana</h3>
-          <p class="hint">Para progresar: {{ range()[0] }} a {{ range()[1] }} por músculo.</p>
-          @for (v of analysis().weekly; track v.muscle) {
-            <div class="vol">
-              <span>{{ muscleLabel(v.muscle) }}</span>
-              <div class="track pz-meter">
-                @if (v.sets > 0) {
-                  <div class="fill pz-meter-fill" [class]="v.status" [style.width.%]="volPct(v.sets)"></div>
-                }
-              </div>
-              <strong>{{ v.sets }}</strong>
-            </div>
-          }
-        </ion-content>
-        <ion-footer>
-          <ion-toolbar>
-            <div class="actions">
-              <ion-button color="primary" class="main" size="large" [disabled]="saving()" (click)="save()">
-                {{ saving() ? 'Guardando…' : 'Guardar rutina' }}
-              </ion-button>
-            </div>
-          </ion-toolbar>
-        </ion-footer>
-      </ng-template>
-    </ion-modal>
   `,
   styleUrl: 'manual.page.scss',
 })
 export class ManualPage implements OnInit {
   protected readonly plural = plural;
+  protected readonly count = count;
   readonly tm = inject(TrainingModeService);
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
   private readonly ownUi = inject(OwnExerciseUi);
   private readonly routines = inject(RoutineService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
   private readonly alerts = inject(AlertController);
   private readonly sheets = inject(ActionSheetController);
   private readonly toasts = inject(ToastController);
   private readonly modals = inject(ModalController);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  /** Color de sección para los modales propios: un ion-modal se mueve a ion-app y pierde el de la pantalla. */
-  protected readonly sec = signal<SectionVars>(TU_SECTION);
+  private readonly content = viewChild(IonContent);
   /** Borrador de la rutina a mano, ligado a la persona con sesión al abrir la pantalla. */
   private readonly drafts = inject(DraftService).forCurrentUser();
 
-  readonly regions = REGIONS;
+  /** Id de la rutina que se edita (ruta /editar-rutina/:id); null al crear una nueva. */
+  readonly editId: string | null = this.route.snapshot.paramMap.get('id');
+  readonly editMode = this.editId !== null;
+
+  readonly steps = STEPS;
+  readonly zoneIds = ZONE_IDS;
   readonly maxPerDay = MAX_EXERCISES_PER_DAY;
+  readonly maxDays = MAX_DAYS;
+  readonly maxPlanName = MAX_PLAN_NAME;
+  readonly maxDayName = MAX_DAY_NAME;
   readonly searchLimit = SEARCH_LIMIT;
   readonly fields: { key: Field; label: string; step: number }[] = [
     { key: 'sets', label: 'Series', step: 1 },
@@ -864,11 +1047,15 @@ export class ManualPage implements OnInit {
   ];
 
   readonly loading = signal(true);
+  readonly loadError = signal('');
   readonly saving = signal(false);
+  readonly step = signal<Step>(1);
   readonly place = signal('');
+  readonly planName = signal('');
   readonly days = signal<PlanDay[]>([]);
+  /** Nombre propio de cada día ('' = automático). Siempre del mismo largo que `days`. */
+  readonly dayNames = signal<string[]>([]);
   readonly dayIdx = signal(0);
-  readonly mode = signal<Mode>('agregar');
   readonly view = signal<BodyView>('front');
   readonly showMap = signal(false);
   readonly query = signal('');
@@ -876,15 +1063,17 @@ export class ManualPage implements OnInit {
   readonly searchError = signal(false);
   private readonly searchCatalog = signal<PartOption[] | null>(null);
   private searchGeneration = 0;
-  readonly showMe = signal(false);
   readonly part = signal<BodyPart | null>(null);
   readonly options = signal<PartOption[]>([]);
   readonly loadingOptions = signal(false);
   readonly muscleFilter = signal<string>('all');
-  readonly editIdx = signal<number | null>(null);
-  readonly reviewOpen = signal(false);
   /** Bloqueo de seguridad al guardar: queda visible en la revisión hasta el siguiente intento. */
   readonly saveBlock = signal<string | null>(null);
+  /** Mensaje para lectores de pantalla (mover o quitar un ejercicio). */
+  readonly announce = signal('');
+  /** Foto del plan al abrir una rutina para editar: sirve para saber si hay cambios sin guardar. */
+  private readonly initialSnapshot = signal<string | null>(null);
+  private readonly saved = signal(false);
 
   readonly name = (e: Exercise) => exerciseName(e);
   readonly countExercises = (n: number) => count(n, 'ejercicio', 'ejercicios');
@@ -892,7 +1081,9 @@ export class ManualPage implements OnInit {
     const terms = searchText(this.query()).split(/\s+/).filter(Boolean);
     const options = this.searchCatalog();
     if (!terms.length || !options) return [];
-    return options.filter(({ exercise }) => {
+    const zone = this.part()?.muscles;
+    return options.filter(({ exercise, muscle }) => {
+      if (zone && !zone.includes(muscle)) return false;
       const names = searchText(`${this.name(exercise)} ${exercise.name}`);
       return terms.every((term) => names.includes(term));
     });
@@ -915,15 +1106,6 @@ export class ManualPage implements OnInit {
   // ---------- Plan ----------
   readonly day = computed(() => this.days()[this.dayIdx()] ?? []);
   readonly totalItems = computed(() => this.days().reduce((n, d) => n + d.length, 0));
-  readonly editing = computed(() => {
-    const k = this.editIdx();
-    return k === null ? null : (this.day()[k] ?? null);
-  });
-  readonly canMoveUp = computed(() => (this.editIdx() ?? 0) > 0);
-  readonly canMoveDown = computed(() => {
-    const k = this.editIdx();
-    return k !== null && k < this.day().length - 1;
-  });
   readonly analysis = computed(() => {
     const p = this.athlete();
     return p
@@ -943,12 +1125,77 @@ export class ManualPage implements OnInit {
   readonly currentDayWarnings = computed(() =>
     this.analysis().warnings.filter((w) => w.day === this.dayIdx() && !w.id.startsWith('vacio')),
   );
-  /** En la revisión: primero los generales y luego los de cada día. */
-  readonly reviewWarnings = computed(() => {
+  /** Chips de día de los pasos 2 y 3. */
+  readonly dayChips = computed<DayChip[]>(() =>
+    this.days().map((d, i) => ({
+      text: `Día ${i + 1} · ${d.length}`,
+      label: this.dayLabel(i),
+      alert: this.dayAlerts(i) > 0,
+    })),
+  );
+  readonly range = computed<[number, number]>(() => (this.athlete()?.beginner ? [6, 15] : [10, 20]));
+
+  // ---------- Revisión ----------
+  /** Días sin ejercicios (0-based): se puede guardar sin ellos, pero se avisa. */
+  readonly emptyDays = computed(() =>
+    this.days()
+      .map((d, i) => (d.length === 0 ? i : -1))
+      .filter((i) => i >= 0),
+  );
+  /** Lo que impide guardar: los bloqueos de seguridad (los mismos que valida la base) y el último rechazo al guardar. */
+  readonly blockers = computed<Issue[]>(() => {
+    const out: Issue[] = this.analysis().blocks.map((f, i) => {
+      const ex = this.days()
+        .flat()
+        .find((it) => it.exercise.id === f.exercise_id)?.exercise;
+      return {
+        id: `bloqueo-${i}`,
+        kind: 'bloqueo',
+        level: 'alto',
+        day: f.day !== undefined ? f.day - 1 : null,
+        text: `${f.day !== undefined ? `Día ${f.day}: ` : ''}${ex ? `${this.name(ex)}. ` : ''}${f.message} Quítalo o cámbialo por otro.`,
+      };
+    });
+    const server = this.saveBlock();
+    if (server && out.length === 0) {
+      out.push({ id: 'bloqueo-servidor', kind: 'bloqueo', level: 'alto', day: null, text: server });
+    }
+    if (this.totalItems() === 0) {
+      out.push({
+        id: 'bloqueo-vacio',
+        kind: 'bloqueo',
+        level: 'alto',
+        day: 0,
+        text: 'Agrega al menos un ejercicio para guardar la rutina.',
+      });
+    }
+    return out;
+  });
+  /** En la revisión: primero los generales y luego los de cada día (sin el de "día vacío": va aparte). */
+  readonly recommendations = computed(() => {
     const ws = this.analysis().warnings.filter((w) => !w.id.startsWith('vacio'));
     return [...ws.filter((w) => w.day === undefined), ...ws.filter((w) => w.day !== undefined)];
   });
-  readonly range = computed<[number, number]>(() => (this.athlete()?.beginner ? [6, 15] : [10, 20]));
+  readonly finalName = computed(() => this.routineName());
+
+  // ---------- Navegación del asistente ----------
+  readonly nextDisabled = computed(() => {
+    if (this.saving()) return true;
+    if (this.step() === 2) return this.totalItems() === 0;
+    if (this.step() === 4) return this.blockers().length > 0;
+    return false;
+  });
+  /** Por qué el botón principal está apagado (visible, no solo un color). */
+  readonly nextHint = computed(() => {
+    if (this.step() === 2 && this.totalItems() === 0) return 'Agrega al menos un ejercicio para seguir.';
+    if (this.step() === 4 && this.blockers().length > 0) return 'Corrige lo marcado arriba para poder guardar.';
+    return '';
+  });
+  /** ¿Hay cambios sin guardar? Solo al editar: al crear, el borrador automático los conserva. */
+  readonly dirty = computed(() => {
+    const initial = this.initialSnapshot();
+    return this.editMode && !this.saved() && initial !== null && initial !== this.snapshot();
+  });
 
   // ---------- Lesiones ----------
   readonly injuryText = computed(() =>
@@ -982,7 +1229,7 @@ export class ManualPage implements OnInit {
       .map((p) => p.id),
   );
 
-  // ---------- Zona abierta ----------
+  // ---------- Zona elegida ----------
   readonly guide = computed(() => (this.part() ? (PART_GUIDE[this.part()!.id] ?? null) : null));
   readonly pairParts = computed(() =>
     (this.guide()?.pairsWith ?? [])
@@ -1011,38 +1258,54 @@ export class ManualPage implements OnInit {
     return `Ojo: ya entrenas ${MUSCLE_ES[m] ?? m} el Día ${n + 1}, pegado a este. Necesita ~48 h para recuperarse.`;
   });
 
-  constructor() {
-    effect(() => {
-      if (this.part() !== null || this.editIdx() !== null || this.reviewOpen()) {
-        this.sec.set(sectionOf(this.host.nativeElement));
-      }
+  /** Foto del plan (ejercicios, series y nombres) para detectar cambios. */
+  private snapshot(): string {
+    return JSON.stringify({
+      n: this.planName().trim(),
+      d: this.dayNames(),
+      x: this.days().map((d) =>
+        d.map((it) => [
+          it.exercise.id,
+          it.sets,
+          it.reps_min,
+          it.reps_max,
+          it.rest_seconds,
+          it.notes,
+          it.rir ?? null,
+          it.drop === true,
+        ]),
+      ),
     });
+  }
+
+  constructor() {
     addIcons({
       star,
       barbellOutline,
-      addCircleOutline,
-      listOutline,
       locationOutline,
       warningOutline,
       bulbOutline,
-      peopleOutline,
       add,
       alertCircle,
       arrowDown,
       arrowUp,
-      chevronDown,
-      chevronUp,
+      chevronBack,
+      chevronForward,
       ellipsisHorizontal,
       refresh,
       remove,
       trash,
       trashOutline,
     });
-    // Tesler: borrador automático; si sale y vuelve, sigue donde quedó.
+    // Tesler: borrador automático; si sale y vuelve, sigue donde quedó. Al editar una rutina guardada no
+    // se escribe: el borrador es solo de la rutina nueva y editar no debe pisarlo.
     effect(() => {
-      if (this.loading()) return;
+      if (this.loading() || this.editMode) return;
       const draft: Draft = {
         place: this.place(),
+        step: this.step(),
+        planName: this.planName(),
+        dayNames: this.dayNames(),
         days: this.days().map((d) =>
           d.map((it) => ({
             exercise_id: it.exercise.id,
@@ -1065,46 +1328,203 @@ export class ManualPage implements OnInit {
     try {
       await this.profiles.load();
       await this.catalog.ensureLoaded();
-      const n = Math.min(7, Math.max(1, this.profiles.health()?.days_per_week ?? 3));
-      const draft = this.drafts.get<Draft>('manual');
-      const byId = this.catalog.byId();
-      const restored = (draft?.days ?? []).map((d) =>
-        d
-          .filter((x) => byId.has(x.exercise_id))
-          .map(
-            (x) =>
-              ({ ...x, rir: x.rir ?? null, drop: x.drop === true, exercise: byId.get(x.exercise_id)! }) as PlanItem,
-          ),
-      );
-      this.days.set(Array.from({ length: n }, (_, i) => restored[i] ?? []));
-      const lost = (draft?.days ?? []).flat().filter((x) => !byId.has(x.exercise_id)).length;
-      if (lost > 0) {
-        void this.toast(
-          `${count(lost, 'ejercicio', 'ejercicios')} de tu borrador ya no ${lost === 1 ? 'está disponible' : 'están disponibles'}: Ejercicio no disponible. Lo quitamos del día.`,
-          'warning',
-        );
-      }
-      this.place.set(draft?.place || this.profiles.health()?.places?.[0] || 'smartfit');
+      if (this.editId) await this.loadForEdit(this.editId);
+      else this.restoreDraft();
+    } catch (e) {
+      if (!this.editId) throw e;
+      this.loadError.set('Revisa tu internet e inténtalo de nuevo.');
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private restoreDraft() {
+    const n = Math.min(MAX_DAYS, Math.max(1, this.profiles.health()?.days_per_week ?? 3));
+    const draft = this.drafts.get<Draft>('manual');
+    const byId = this.catalog.byId();
+    const restored = (draft?.days ?? []).map((d) =>
+      d
+        .filter((x) => byId.has(x.exercise_id))
+        .map(
+          (x) => ({ ...x, rir: x.rir ?? null, drop: x.drop === true, exercise: byId.get(x.exercise_id)! }) as PlanItem,
+        ),
+    );
+    const total = restored.length > 0 ? Math.min(MAX_DAYS, restored.length) : n;
+    this.days.set(Array.from({ length: total }, (_, i) => restored[i] ?? []));
+    this.dayNames.set(Array.from({ length: total }, (_, i) => draft?.dayNames?.[i] ?? ''));
+    this.dayMeta = Array.from({ length: total }, () => ({}));
+    this.planName.set(draft?.planName ?? '');
+    const lost = (draft?.days ?? []).flat().filter((x) => !byId.has(x.exercise_id)).length;
+    if (lost > 0) {
+      void this.toast(
+        `${count(lost, 'ejercicio', 'ejercicios')} de tu borrador ya no ${lost === 1 ? 'está disponible' : 'están disponibles'}: Ejercicio no disponible. Lo quitamos del día.`,
+        'warning',
+      );
+    }
+    this.place.set(draft?.place || this.profiles.health()?.places?.[0] || 'smartfit');
+    // Vuelve al paso donde quedó, si ya tiene lo necesario para estar ahí.
+    const saved = draft?.step;
+    if (saved && saved >= 1 && saved <= 4 && (saved < 3 || this.totalItems() > 0)) this.step.set(saved as Step);
+  }
+
+  /** Carga una rutina guardada en el asistente (misma validación que al crearla: la hace RoutineService). */
+  private async loadForEdit(id: string) {
+    const stored = await this.routines.loadById(id);
+    if (!stored) {
+      this.loadError.set('No la encontramos. Puede que ya la hayas eliminado.');
+      return;
+    }
+    const plan = storedToPlanDays(stored, this.catalog.byId());
+    const editable = this.routines.toEditable(stored);
+    const days =
+      plan.days.length > 0 ? plan.days : [{ dayId: '', name: '', objective: null, estimated_minutes: null, items: [] }];
+    this.days.set(days.map((d) => d.items));
+    this.dayNames.set(days.map((d) => stripDayPrefix(d.name)));
+    this.dayMeta = days.map((d) => ({ dayId: d.dayId || undefined, objective: d.objective ?? undefined }));
+    // Lo que no se tocó se guarda tal cual (rol, plan de series, justificación); solo lo cambiado se recalcula.
+    this.originals.clear();
+    days.forEach((d, i) => {
+      for (const it of d.items) {
+        const original = editable.days[i]?.exercises.find((x) => x.exercise_id === it.exercise.id);
+        if (original) this.originals.set(itemKey(it), original);
+      }
+    });
+    this.planName.set(stored.name ?? '');
+    this.place.set(stored.place || this.profiles.health()?.places?.[0] || 'smartfit');
+    this.editNotes = stored.notes ? stored.notes.split('\n') : [];
+    this.editGoal = stored.goal || null;
+    this.initialSnapshot.set(this.snapshot());
+    const lost = plan.missing.length;
+    this.missingCount = lost;
+    if (lost > 0) {
+      void this.toast(
+        `${count(lost, 'ejercicio', 'ejercicios')} de esta rutina ya no ${lost === 1 ? 'está disponible' : 'están disponibles'} y se quitó del día.`,
+        'warning',
+      );
+    }
+  }
+
+  private missingCount = 0;
+  private editNotes: string[] = [];
+  private editGoal: string | null = null;
+  /** Ids y objetivo de los días guardados, en el mismo orden que `days` (para actualizarlos en su sitio). */
+  private dayMeta: { dayId?: string; objective?: string }[] = [];
+  private readonly originals = new Map<string, GeneratedExercise>();
+
+  // ---------- Asistente ----------
+
+  /** Hasta qué paso se puede ir: sin ejercicios no hay nada que ajustar ni revisar. */
+  private canEnter(n: number): boolean {
+    return n <= 2 || this.totalItems() > 0;
+  }
+
+  goTo(n: number) {
+    if (n < 1 || n > 4 || !this.canEnter(n) || n === this.step()) return;
+    if (this.step() === 4) this.saveBlock.set(null);
+    this.step.set(n as Step);
+    this.focusStep();
+  }
+
+  next() {
+    if (this.step() === 4) {
+      void this.save();
+      return;
+    }
+    if (this.nextDisabled()) return;
+    this.goTo(this.step() + 1);
+  }
+
+  back() {
+    this.goTo(this.step() - 1);
+  }
+
+  /** "Ir a corregirlo": lleva al paso de ejercicios, en el día del problema. */
+  fix(target: { day?: number | null }) {
+    if (target.day !== undefined && target.day !== null && target.day >= 0 && target.day < this.days().length) {
+      this.selectDay(target.day);
+    }
+    this.goTo(2);
+  }
+
+  /** Foco y scroll al cambiar de paso: el lector de pantalla oye el título del paso nuevo. */
+  private focusStep() {
+    afterNextRender(
+      () => {
+        this.host.nativeElement.querySelector<HTMLElement>('#step-title')?.focus({ preventScroll: true });
+        void this.content()
+          ?.scrollToTop(0)
+          .catch(() => undefined);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** Para el guard de salida: al editar con cambios sin guardar pide confirmación. */
+  confirmLeave(): Promise<boolean> {
+    if (!this.dirty()) return Promise.resolve(true);
+    // Si la salida se pide dos veces seguidas (p. ej. el botón Atrás), se pregunta una sola vez.
+    this.leavePrompt ??= this.ask('¿Salir sin guardar?', 'Tienes cambios sin guardar. Si sales ahora, se pierden.', [
+      { text: 'Seguir editando', role: 'cancel' },
+      { text: 'Salir sin guardar', role: 'ok' },
+    ])
+      .then((r) => r === 'ok')
+      .finally(() => (this.leavePrompt = null));
+    return this.leavePrompt;
+  }
+
+  private leavePrompt: Promise<boolean> | null = null;
+
+  leaveToRoutines() {
+    void this.router.navigateByUrl('/rutinas', { replaceUrl: true });
   }
 
   // ---------- Días ----------
 
   selectDay(i: number) {
     this.dayIdx.set(i);
-    this.editIdx.set(null);
-  }
-
-  goToDay(i: number) {
-    this.reviewOpen.set(false);
-    this.selectDay(i);
-    this.mode.set('dia');
   }
 
   dayAlerts(i: number): number {
     return this.analysis().warnings.filter((w) => w.day === i && w.level !== 'info').length;
+  }
+
+  setDayName(i: number, value: string) {
+    const text = truncateText(value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ''), MAX_DAY_NAME);
+    this.dayNames.update((ns) => ns.map((n, k) => (k === i ? text : n)));
+  }
+
+  /** Cambia la cantidad de días; si se quitan días con ejercicios, pide confirmar. */
+  async setDayCount(n: number) {
+    const target = Math.min(MAX_DAYS, Math.max(1, n));
+    const current = this.days().length;
+    if (target === current) return;
+    if (target > current) {
+      const extra = target - current;
+      this.days.update((ds) => [...ds, ...Array.from({ length: extra }, () => [] as PlanDay)]);
+      this.dayNames.update((ns) => [...ns, ...Array.from({ length: extra }, () => '')]);
+      this.dayMeta = [...this.dayMeta, ...Array.from({ length: extra }, () => ({}))];
+      this.announce.set(`${count(target, 'día', 'días')} a la semana.`);
+      return;
+    }
+    const lost = this.days()
+      .slice(target)
+      .reduce((s, d) => s + d.length, 0);
+    if (lost > 0) {
+      const ok = await this.ask(
+        'Quitar un día',
+        `El Día ${current} tiene ${count(lost, 'ejercicio', 'ejercicios')}. Si lo quitas, se pierden.`,
+        [
+          { text: 'Quitar día', role: 'ok' },
+          { text: 'Cancelar', role: 'cancel' },
+        ],
+      );
+      if (ok !== 'ok') return;
+    }
+    this.days.update((ds) => ds.slice(0, target));
+    this.dayNames.update((ns) => ns.slice(0, target));
+    this.dayMeta = this.dayMeta.slice(0, target);
+    this.dayIdx.update((i) => Math.min(i, target - 1));
+    this.announce.set(`${count(target, 'día', 'días')} a la semana.`);
   }
 
   /** Menú del día (Jakob: acciones secundarias en "⋯"). */
@@ -1153,8 +1573,7 @@ export class ManualPage implements OnInit {
     if (ok !== 'ok') return;
     const before = this.days();
     this.days.set(before.map(() => []));
-    this.editIdx.set(null);
-    this.mode.set('agregar');
+    if (this.step() > 2) this.goTo(2);
     const t = await this.toasts.create({
       message: 'Rutina vacía.',
       duration: 5000,
@@ -1224,7 +1643,17 @@ export class ManualPage implements OnInit {
     return this.day().filter((it) => it.exercise.primary_muscles.some((m) => muscles.includes(m))).length;
   }
 
-  /** Abre una zona: solo ejercicios de sus músculos, con los 3 mejores marcados como recomendados. */
+  /** Elige la zona (chip, mapa o "combina bien con"); null quita el filtro. Tocar la misma zona la quita. */
+  async selectZone(id: string | null) {
+    if (id === null || this.part()?.id === id) {
+      this.part.set(null);
+      this.options.set([]);
+      return;
+    }
+    await this.openPart(id);
+  }
+
+  /** Carga la zona: solo ejercicios de sus músculos, con los 3 mejores marcados como recomendados. */
   async openPart(id: string) {
     const pt = BODY_PARTS[id];
     if (!pt) return;
@@ -1388,10 +1817,14 @@ export class ManualPage implements OnInit {
     this.days.update((ds) => ds.map((d, i) => (i === this.dayIdx() ? d.filter((x) => x.exercise.id !== id) : d)));
   }
 
-  // ---------- Edición ----------
+  // ---------- Series, descanso y orden (por posición en el día elegido) ----------
 
-  bump(key: Field, delta: number) {
-    this.updateEditing((it) => {
+  fieldText(it: PlanItem, key: Field): string {
+    return key === 'rest_seconds' ? this.clock(it.rest_seconds) : String(it[key]);
+  }
+
+  bump(k: number, key: Field, delta: number) {
+    this.updateAt(k, (it) => {
       const next = { ...it };
       if (key === 'sets') next.sets = clamp(it.sets + delta, 1, 10);
       if (key === 'rest_seconds') next.rest_seconds = clamp(it.rest_seconds + delta, 0, 300);
@@ -1406,7 +1839,7 @@ export class ManualPage implements OnInit {
     });
   }
 
-  // ---------- RIR, drop set y notas del ejercicio en edición ----------
+  // ---------- RIR, drop set y notas ----------
 
   readonly maxNotes = MAX_NOTES_LENGTH;
   readonly maxRir = MAX_RIR;
@@ -1434,15 +1867,15 @@ export class ManualPage implements OnInit {
     return p ? defaultRirFor(it, p) : null;
   }
 
-  bumpRir(delta: number) {
-    this.updateEditing((it) => ({ ...it, rir: clamp(this.rirOf(it) + delta, MIN_RIR, MAX_RIR) }));
+  bumpRir(k: number, delta: number) {
+    this.updateAt(k, (it) => ({ ...it, rir: clamp(this.rirOf(it) + delta, MIN_RIR, MAX_RIR) }));
   }
 
   /** Activa o quita el drop set; no deja pasar el tope de la sesión (R-08). */
-  setDrop(ev: Event) {
+  setDrop(k: number, ev: Event) {
     const toggle = ev.target as { checked?: boolean } | null;
     const on = (ev as CustomEvent<{ checked: boolean }>).detail.checked;
-    const it = this.editing();
+    const it = this.day()[k];
     if (!it || (it.drop === true) === on) return;
     if (on && !canActivateDrop(this.day(), it)) {
       if (toggle) toggle.checked = false;
@@ -1452,7 +1885,7 @@ export class ManualPage implements OnInit {
       return;
     }
     this.dropNotice.set('');
-    this.updateEditing((x) => ({ ...x, drop: on }));
+    this.updateAt(k, (x) => ({ ...x, drop: on }));
   }
 
   /** Las notas de un ejercicio por tiempo guardan su duración ("Mantén 30 segundos"): no se editan. */
@@ -1460,48 +1893,51 @@ export class ManualPage implements OnInit {
     return !isTimedExercise(it);
   }
 
-  setNotes(value: string | null | undefined) {
+  setNotes(k: number, value: string | null | undefined) {
     const text = truncateText(value ?? '', MAX_NOTES_LENGTH);
-    this.updateEditing((it) => (this.canNotes(it) ? { ...it, notes: text.length > 0 ? text : null } : it));
+    this.updateAt(k, (it) => (this.canNotes(it) ? { ...it, notes: text.length > 0 ? text : null } : it));
   }
 
-  resetItem() {
-    this.updateEditing((it) => ({ ...it, ...it.recommended, rir: null, drop: false }));
+  resetItem(k: number) {
+    this.updateAt(k, (it) => ({ ...it, ...it.recommended, rir: null, drop: false }));
   }
 
-  removeItem() {
-    const k = this.editIdx();
-    if (k === null) return;
-    this.editIdx.set(null);
+  removeAt(k: number) {
+    const it = this.day()[k];
+    if (!it) return;
     this.days.update((ds) => ds.map((d, i) => (i === this.dayIdx() ? d.filter((_, j) => j !== k) : d)));
+    this.announce.set(`${this.name(it.exercise)} quitado del día ${this.dayIdx() + 1}.`);
   }
 
-  /** Jakob: arrastrar para reordenar. */
-  reorder(ev: ItemReorderEventDetail) {
-    this.moveWithinDay(ev.from, ev.to);
-    ev.complete(false);
+  canMoveUp(k: number): boolean {
+    return k > 0;
   }
 
-  /** WCAG 2.5.7: alternativa sin arrastre; el ejercicio editado sigue siendo el mismo tras moverlo. */
-  moveItem(delta: -1 | 1) {
-    const k = this.editIdx();
-    if (k === null) return;
+  canMoveDown(k: number): boolean {
+    return k < this.day().length - 1;
+  }
+
+  /** WCAG 2.5.7: orden con botones, sin arrastrar. */
+  moveItem(k: number, delta: -1 | 1) {
     const to = k + delta;
     if (to < 0 || to >= this.day().length) return;
-    this.moveWithinDay(k, to);
-    this.editIdx.set(to);
-  }
-
-  private moveWithinDay(from: number, to: number) {
+    const it = this.day()[k];
     this.days.update((ds) =>
       ds.map((d, i) => {
         if (i !== this.dayIdx()) return d;
         const copy = [...d];
-        const [moved] = copy.splice(from, 1);
+        const [moved] = copy.splice(k, 1);
         copy.splice(to, 0, moved);
         return copy;
       }),
     );
+    this.announce.set(`${this.name(it.exercise)} ahora es el ejercicio ${to + 1} de ${this.day().length}.`);
+  }
+
+  needsReset(it: PlanItem): boolean {
+    // Al editar, "lo recomendado" no se conoce (solo lo guardado): el botón no tendría un destino claro.
+    if (this.editMode) return false;
+    return this.changed(it) || (it.rir !== undefined && it.rir !== null) || it.drop === true;
   }
 
   changed(it: PlanItem): boolean {
@@ -1520,6 +1956,12 @@ export class ManualPage implements OnInit {
     }
     if (it.sets > 5) return 'Más de 5 series de un mismo ejercicio suele aportar poco: mejor otro ejercicio.';
     return null;
+  }
+
+  /** Motivo de bloqueo de seguridad de este ejercicio en el día elegido (vacío si no hay). */
+  blockText(it: PlanItem): string {
+    const f = this.analysis().blocks.find((b) => b.exercise_id === it.exercise.id && b.day === this.dayIdx() + 1);
+    return f ? `No se puede guardar con este ejercicio: ${f.message}` : '';
   }
 
   applyAction(a: PlanAction) {
@@ -1553,9 +1995,17 @@ export class ManualPage implements OnInit {
 
   // ---------- Guardado ----------
 
+  private routineName(): string {
+    const custom = this.planName().trim();
+    if (custom) return truncateText(custom, MAX_PLAN_NAME);
+    const filled = this.days().filter((d) => d.length > 0).length;
+    return `Rutina personalizada · ${count(filled, 'día', 'días')}`;
+  }
+
   async save() {
     const p = this.athlete();
     if (!p || this.saving()) return;
+    if (this.blockers().length > 0) return;
     const days = this.days();
     const empty = days.map((d, i) => (d.length === 0 ? i + 1 : 0)).filter(Boolean);
     if (empty.length === days.length) return;
@@ -1569,6 +2019,18 @@ export class ManualPage implements OnInit {
         ],
       );
       if (choice !== 'ok') return;
+    }
+    if (this.editMode && this.missingCount > 0) {
+      const choice = await this.ask(
+        'Ejercicios que ya no están',
+        `${count(this.missingCount, 'ejercicio', 'ejercicios')} de esta rutina ya no existe en el catálogo y no se guardará. ¿Guardar igual?`,
+        [
+          { text: 'Guardar igual', role: 'ok' },
+          { text: 'Volver', role: 'cancel' },
+        ],
+      );
+      if (choice !== 'ok') return;
+      this.missingCount = 0;
     }
     const strong = this.analysis().warnings.filter((w) => w.level === 'alto');
     if (strong.length > 0) {
@@ -1584,32 +2046,42 @@ export class ManualPage implements OnInit {
     }
     const minutes = this.analysis().dayMinutes;
     const keep = days.map((d, i) => ({ d, i })).filter(({ d }) => d.length > 0);
+    const warningNotes = this.analysis()
+      .warnings.filter((w) => w.level !== 'info')
+      .map((w) => `Aviso: ${w.text}`);
     const routine: GeneratedRoutine = {
-      name: `Rutina personalizada · ${count(keep.length, 'día', 'días')}`,
-      goal: p.goal,
+      name: this.routineName(),
+      goal: (this.editMode && this.editGoal) || p.goal,
       days_per_week: keep.length,
       place: this.place(),
       notes: [
-        'Rutina creada por ti.',
-        ...this.analysis()
-          .warnings.filter((w) => w.level !== 'info')
-          .map((w) => `Aviso: ${w.text}`),
+        ...(this.editMode ? this.editNotes.filter((n) => !n.startsWith('Aviso:')) : ['Rutina creada por ti.']),
+        ...warningNotes,
       ],
       days: keep.map(({ d, i }, k) => ({
+        ...(this.editMode && this.dayMeta[i]?.dayId ? { dayId: this.dayMeta[i].dayId } : {}),
+        ...(this.editMode && this.dayMeta[i]?.objective ? { objective: this.dayMeta[i].objective } : {}),
         day_index: k + 1,
         name: `Día ${k + 1} · ${this.dayName(i)}`,
         estimated_minutes: minutes[i] ?? 0,
-        exercises: d.map((it) => toManualExerciseForMode(this.tm.mode(), it, p)),
+        exercises: d.map((it) => this.originals.get(itemKey(it)) ?? toManualExerciseForMode(this.tm.mode(), it, p)),
       })),
     };
     this.saving.set(true);
     this.saveBlock.set(null);
     try {
-      await this.routines.saveManual(routine);
-      this.drafts.remove('manual');
-      this.reviewOpen.set(false);
-      await this.toast('¡Listo! Es tu rutina actual.');
-      await this.router.navigateByUrl('/rutina', { replaceUrl: true });
+      if (this.editId) {
+        await this.routines.updateRoutine(this.editId, routine);
+        this.saved.set(true);
+        await this.toast('Rutina actualizada.');
+        await this.router.navigateByUrl('/rutinas', { replaceUrl: true });
+      } else {
+        await this.routines.saveManual(routine);
+        this.saved.set(true);
+        this.drafts.remove('manual');
+        await this.toast('¡Listo! Es tu rutina actual.');
+        await this.router.navigateByUrl('/rutina', { replaceUrl: true });
+      }
     } catch (e) {
       if (e instanceof SafetyBlockError) {
         const msg = `No se puede guardar: ${e.findings[0].message}`;
@@ -1631,7 +2103,8 @@ export class ManualPage implements OnInit {
     return `Día ${i + 1} · ${this.countExercises(n)}${this.dayAlerts(i) > 0 ? ', tiene sugerencias' : ''}`;
   }
 
-  dayName(i: number): string {
+  /** Nombre según los músculos que más se trabajan ese día. */
+  autoDayName(i: number): string {
     const sets = new Map<string, number>();
     for (const it of this.days()[i] ?? []) {
       const m = it.exercise.primary_muscles[0];
@@ -1646,8 +2119,10 @@ export class ManualPage implements OnInit {
     return label.charAt(0).toUpperCase() + label.slice(1);
   }
 
-  rx(it: PlanItem): string {
-    return `${it.sets} × ${it.reps_min}-${it.reps_max} · descanso ${this.clock(it.rest_seconds)}`;
+  /** El nombre que puso la persona o, si lo dejó vacío, el automático. */
+  dayName(i: number): string {
+    const custom = this.dayNames()[i]?.trim();
+    return custom ? custom : this.autoDayName(i);
   }
 
   clock(s: number): string {
@@ -1680,9 +2155,7 @@ export class ManualPage implements OnInit {
 
   // ---------- Internos ----------
 
-  private updateEditing(fn: (it: PlanItem) => PlanItem) {
-    const k = this.editIdx();
-    if (k === null) return;
+  private updateAt(k: number, fn: (it: PlanItem) => PlanItem) {
     this.days.update((ds) => ds.map((d, i) => (i === this.dayIdx() ? d.map((it, j) => (j === k ? fn(it) : it)) : d)));
   }
 
@@ -1700,6 +2173,20 @@ export class ManualPage implements OnInit {
   private toast(message: string, tone: 'success' | 'warning' = 'success') {
     return presentFeedbackToast(this.toasts, message, tone);
   }
+}
+
+/** Identifica un ejercicio con su prescripción: si no cambió, se conserva la original al guardar. */
+function itemKey(it: PlanItem): string {
+  return JSON.stringify([
+    it.exercise.id,
+    it.sets,
+    it.reps_min,
+    it.reps_max,
+    it.rest_seconds,
+    it.notes,
+    it.rir ?? null,
+    it.drop === true,
+  ]);
 }
 
 function clamp(n: number, min: number, max: number): number {

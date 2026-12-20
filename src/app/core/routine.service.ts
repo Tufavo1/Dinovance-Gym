@@ -25,6 +25,7 @@ import {
   type TrainingHistory,
 } from './routine/generator';
 import { LEVEL_RANK } from './routine/rules';
+import { storedToEditable } from './manual/stored-routine';
 import { validatePlan, type SafetyFinding } from './safety/validate';
 import { isAccessDenied, postgrestFailure, requestStatus } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
@@ -208,6 +209,27 @@ export class RoutineService {
     await this.assertSafe(routine);
     const { error } = await this.sb.rpc('save_routine', { p_routine: persistable(routine) });
     if (error) throw error;
+  }
+
+  /**
+   * Reemplaza el contenido de una rutina guardada (activa o no; no cambia cuál está activa) en UNA transacción
+   * (RPC update_routine). Valida con la misma seguridad compartida que `saveManual`. Los días con `dayId` se
+   * actualizan en su sitio (el historial de entrenamientos se conserva); los sin `dayId` se crean; solo se borran
+   * los días que ya no vienen. Precárgala con `toEditable`.
+   */
+  async updateRoutine(id: string, routine: GeneratedRoutine): Promise<void> {
+    await this.assertSafe(routine);
+    const { error } = await this.sb.rpc('update_routine', {
+      p_routine_id: id,
+      p_routine: persistableForUpdate(routine),
+    });
+    if (error) throw error;
+    if (this.readSnapshot()?.routine.id === id) await this.loadActive().catch(() => undefined);
+  }
+
+  /** La rutina guardada como `GeneratedRoutine` editable (con el id de cada día). Ver `storedToEditable`. */
+  toEditable(stored: StoredRoutine): GeneratedRoutine {
+    return storedToEditable(stored);
   }
 
   /** Rechaza el plan si algún ejercicio está bloqueado para esta persona (la base lo vuelve a comprobar). */
@@ -445,6 +467,12 @@ function persistable(routine: GeneratedRoutine) {
     notes: routine.notes.join('\n'),
     days: routine.days.map((d) => ({ ...d, exercises: d.exercises.map(withPrescription) })),
   };
+}
+
+/** Rutina lista para update_routine: igual que `persistable`, con el id de cada día ya guardado (`dayId` -> `id`). */
+function persistableForUpdate(routine: GeneratedRoutine) {
+  const { days, ...rest } = persistable(routine);
+  return { ...rest, days: days.map(({ dayId, ...d }) => (dayId ? { ...d, id: dayId } : d)) };
 }
 
 function normalize(routine: StoredRoutine): StoredRoutine {

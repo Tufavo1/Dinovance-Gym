@@ -222,6 +222,84 @@ describe('OwnExerciseService', () => {
       expect(refreshOne).toHaveBeenCalledWith('own_1');
     });
 
+    it('respeta el orden recibido al mezclar fotos ya subidas y nuevas (la primera es la portada)', async () => {
+      const a = `${UID}/aaaaaaaaaaaa.webp`;
+      const b = `${UID}/bbbbbbbbbbbb.webp`;
+      exercises.set([ex('own_1', { owner_id: UID, images: [a, b] })]);
+      rpc.mockResolvedValue({ error: null });
+      const fresh = webp(10);
+
+      // Orden pedido: b, nueva, a (a y b invertidos y la nueva en medio).
+      await service.update('own_1', INPUT, { keep: [a, b], add: [fresh], order: [b, fresh, a] });
+
+      const uploaded: string[] = upload.mock.calls.map((c) => c[0]);
+      expect(uploaded).toHaveLength(1);
+      expect(rpc.mock.calls[0][1].p_exercise.images).toEqual([b, uploaded[0], a]);
+      expect(remove).not.toHaveBeenCalled(); // nada se quitó
+    });
+
+    it('la foto nueva puede ser la portada y los archivos nuevos conservan su orden relativo', async () => {
+      const a = `${UID}/aaaaaaaaaaaa.webp`;
+      exercises.set([ex('own_1', { owner_id: UID, images: [a] })]);
+      rpc.mockResolvedValue({ error: null });
+      const f1 = webp(10);
+      const f2 = webp(20);
+      await service.update('own_1', INPUT, { keep: [a], add: [f1, f2], order: [f2, a, f1] });
+      expect(processImage.mock.calls.map((c) => c[0])).toEqual([f2, f1]);
+      const uploaded: string[] = upload.mock.calls.map((c) => c[0]);
+      expect(rpc.mock.calls[0][1].p_exercise.images).toEqual([uploaded[0], a, uploaded[1]]);
+    });
+
+    it('solo reordenar (sin archivos nuevos) no sube nada y guarda el nuevo orden', async () => {
+      const a = `${UID}/aaaaaaaaaaaa.webp`;
+      const b = `${UID}/bbbbbbbbbbbb.webp`;
+      const c = `${UID}/cccccccccccc.webp`;
+      exercises.set([ex('own_1', { owner_id: UID, images: [a, b, c] })]);
+      rpc.mockResolvedValue({ error: null });
+
+      await service.update('own_1', INPUT, { keep: [a, b, c], add: [], order: [c, a, b] });
+
+      expect(upload).not.toHaveBeenCalled();
+      expect(rpc.mock.calls[0][1].p_exercise.images).toEqual([c, a, b]);
+    });
+
+    it('con order, una foto que ya no aparece se borra del bucket', async () => {
+      const a = `${UID}/aaaaaaaaaaaa.webp`;
+      const b = `${UID}/bbbbbbbbbbbb.webp`;
+      exercises.set([ex('own_1', { owner_id: UID, images: [a, b] })]);
+      rpc.mockResolvedValue({ error: null });
+      await service.update('own_1', INPUT, { keep: [b], add: [], order: [b] });
+      expect(rpc.mock.calls[0][1].p_exercise.images).toEqual([b]);
+      expect(remove).toHaveBeenCalledWith([a]);
+    });
+
+    it('en la creación, el orden de los archivos es el de las rutas guardadas', async () => {
+      rpc.mockResolvedValue({ data: 'own_1', error: null });
+      await service.create(INPUT, [webp(1), webp(2), webp(3)]);
+      const paths: string[] = upload.mock.calls.map((c) => c[0]);
+      expect(rpc.mock.calls[0][1].p_exercise.images).toEqual(paths);
+    });
+
+    it('envía el implemento propio como required_gear y no manda own_gear', async () => {
+      const gear = 'propio:11111111-aaaa-4bbb-8ccc-222222222222';
+      exercises.set([ex('own_1', { owner_id: UID })]);
+      rpc.mockResolvedValue({ error: null });
+      await service.update('own_1', { ...INPUT, own_gear: gear }, { keep: [], add: [] });
+      const sent = rpc.mock.calls[0][1].p_exercise;
+      expect(sent.required_gear).toEqual([gear]);
+      expect('own_gear' in sent).toBe(false);
+
+      await service.update('own_1', { ...INPUT, own_gear: null }, { keep: [], add: [] });
+      expect(rpc.mock.calls[1][1].p_exercise.required_gear).toEqual([]);
+    });
+
+    it('rechaza en el cliente un implemento propio mal formado', async () => {
+      await expect(
+        service.update('own_1', { ...INPUT, own_gear: 'barra' }, { keep: [], add: [] }),
+      ).rejects.toMatchObject({ errorCode: 'invalido' });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
     it('si la base rechaza la edición, no borra nada anterior y limpia lo recién subido', async () => {
       const old = `${UID}/oldoldoldold.webp`;
       exercises.set([ex('own_1', { owner_id: UID, images: [old] })]);

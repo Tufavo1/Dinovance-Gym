@@ -7,6 +7,7 @@ import { requiredGear } from '../core/equipment';
 import { ExerciseService } from '../core/exercise.service';
 import type { Exercise } from '../core/models';
 import { OwnExerciseService } from '../core/own-exercise.service';
+import { OwnGearService } from '../core/own-gear.service';
 import { OwnExerciseError } from '../core/own-exercises/own-exercise-errors';
 import { validateOwnExercise, type OwnExerciseInput } from '../core/own-exercises/own-exercise.model';
 import { TrainingModeService } from '../core/training-mode.service';
@@ -31,6 +32,7 @@ describe('OwnExerciseFormComponent', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: OwnExerciseService, useValue: { create, update, loadImages: async () => undefined } },
+        { provide: OwnGearService, useValue: { items: signal([]), load: async () => undefined, create: vi.fn() } },
         { provide: ExerciseService, useValue: { storageUrls: signal(new Map()), exercises: catalog } },
         { provide: ModalController, useValue: { dismiss } },
         {
@@ -322,19 +324,8 @@ describe('OwnExerciseFormComponent', () => {
     });
   });
 
-  describe('aviso de implemento no marcable', () => {
-    it('el nombre exige cadenas y nadie las ofrece: avisa antes de guardar, en una región role=status', () => {
-      const { fixture, c } = setup('Press banca con chains');
-      c.equipment.set('barbell');
-      fixture.detectChanges();
-      const region = (fixture.nativeElement as HTMLElement).querySelector('.gear-status')!;
-      expect(region.getAttribute('role')).toBe('status');
-      expect(region.textContent).toContain('Este nombre hace que el ejercicio pida Cadenas para barra');
-      expect(c.gearWarning()).toBe('Cadenas para barra');
-    });
-
-    it('si el catálogo ya usa ese implemento (se puede marcar), no avisa', () => {
-      catalog.set([{ id: 'k', name: 'Chain Press', equipment: 'barbell', category: 'strength' } as Exercise]);
+  describe('implementos en el nombre', () => {
+    it('un nombre que exige cadenas no avisa: el modal de equipo siempre ofrece todos los de "Más implementos"', () => {
       const { fixture, c } = setup('Press banca con chains');
       c.equipment.set('barbell');
       fixture.detectChanges();
@@ -342,13 +333,203 @@ describe('OwnExerciseFormComponent', () => {
       expect(fixture.nativeElement.querySelector('.gear-warn')).toBeNull();
     });
 
-    it('avisar no impide guardar', async () => {
+    it('guardar un nombre con implemento extra funciona', async () => {
       const { c } = setup('Press banca con chains');
       c.primary.set('chest');
       c.equipment.set('barbell');
       c.pattern.set('empuje_horizontal');
       await c.submit();
       expect(create).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('ordenar fotos', () => {
+    const png = (n: string) => new File([n], `${n}.png`, { type: 'image/png' });
+    const names = (c: OwnExerciseFormComponent) => c.photos().map((p) => (p.blob as File).name);
+
+    async function withPhotos(n = 3) {
+      const view = setup();
+      await view.c.onFiles(fileEvent(['a', 'b', 'c'].slice(0, n).map(png)));
+      view.fixture.detectChanges();
+      return view;
+    }
+
+    it('mueve una foto a la izquierda y a la derecha, y respeta los bordes', async () => {
+      const { c } = await withPhotos();
+      expect(names(c)).toEqual(['a.png', 'b.png', 'c.png']);
+      c.movePhoto(1, -1);
+      expect(names(c)).toEqual(['b.png', 'a.png', 'c.png']);
+      c.movePhoto(0, -1);
+      expect(names(c)).toEqual(['b.png', 'a.png', 'c.png']);
+      c.movePhoto(1, 1);
+      expect(names(c)).toEqual(['b.png', 'c.png', 'a.png']);
+      c.movePhoto(2, 1);
+      expect(names(c)).toEqual(['b.png', 'c.png', 'a.png']);
+    });
+
+    it('la primera foto lleva la etiqueta "Portada" y los botones tienen nombre accesible', async () => {
+      const { fixture, c } = await withPhotos();
+      const el = fixture.nativeElement as HTMLElement;
+      expect([...el.querySelectorAll('.cover')].map((n) => n.textContent?.trim())).toEqual(['Portada']);
+      expect(el.querySelector('li:first-child .cover')).toBeTruthy();
+      const labels = [...el.querySelectorAll('.reorder button')].map((b) => b.getAttribute('aria-label'));
+      expect(labels).toEqual([
+        'Mover foto 1 antes',
+        'Mover foto 1 después',
+        'Mover foto 2 antes',
+        'Mover foto 2 después',
+        'Mover foto 3 antes',
+        'Mover foto 3 después',
+      ]);
+      const buttons = el.querySelectorAll<HTMLButtonElement>('.reorder button');
+      expect(buttons[0].disabled).toBe(true);
+      expect(buttons[5].disabled).toBe(true);
+      c.movePhoto(2, -1);
+      fixture.detectChanges();
+      expect(el.querySelector('li:first-child .cover')).toBeTruthy();
+    });
+
+    it('con una sola foto no hay botones de orden', async () => {
+      const { fixture } = await withPhotos(1);
+      expect((fixture.nativeElement as HTMLElement).querySelector('.reorder')).toBeNull();
+    });
+
+    it('un clic en el botón reordena y avisa a los lectores de pantalla', async () => {
+      const { fixture, c } = await withPhotos();
+      const el = fixture.nativeElement as HTMLElement;
+      el.querySelector<HTMLButtonElement>('#oe-move-' + c.photos()[1].key + '-before')!.click();
+      fixture.detectChanges();
+      expect(names(c)).toEqual(['b.png', 'a.png', 'c.png']);
+      expect(el.querySelector('[role="status"].pz-sr-only')?.textContent).toContain('portada');
+    });
+
+    it('crear envía las fotos nuevas en el orden elegido', async () => {
+      const { c } = await withPhotos();
+      fill(c);
+      c.movePhoto(2, -1);
+      c.movePhoto(1, -1);
+      await c.submit();
+      const sent = (create.mock.calls[0][1] as File[]).map((f) => f.name);
+      expect(sent).toEqual(['c.png', 'a.png', 'b.png']);
+    });
+
+    it('editar mezcla fotos ya subidas y nuevas y envía el orden final', async () => {
+      const exercise = {
+        id: 'own-9',
+        name: 'Remo propio',
+        category: 'strength',
+        equipment: 'dumbbell',
+        primary_muscles: ['lats'],
+        secondary_muscles: [],
+        movement_pattern: 'traccion_horizontal',
+        images: ['u/1.webp', 'u/2.webp'],
+        owner_id: 'u1',
+      } as unknown as Exercise;
+      TestBed.overrideProvider(ExerciseService, {
+        useValue: {
+          storageUrls: signal(
+            new Map([
+              ['u/1.webp', 'https://x/1'],
+              ['u/2.webp', 'https://x/2'],
+            ]),
+          ),
+          exercises: catalog,
+        },
+      });
+      const fixture = TestBed.createComponent(OwnExerciseFormComponent);
+      fixture.componentInstance.exercise = exercise;
+      fixture.detectChanges();
+      const c = fixture.componentInstance;
+      await vi.waitFor(() => expect(c.photos().map((p) => p.path)).toEqual(['u/1.webp', 'u/2.webp']));
+      const fresh = png('nueva');
+      await c.onFiles(fileEvent([fresh]));
+      c.movePhoto(2, -1);
+      await c.submit();
+      expect(update).toHaveBeenCalledTimes(1);
+      const [, , images] = update.mock.calls[0] as [string, unknown, { keep: string[]; add: Blob[]; order: unknown[] }];
+      expect(images.keep).toEqual(['u/1.webp', 'u/2.webp']);
+      expect(images.add).toEqual([fresh]);
+      expect(images.order).toEqual(['u/1.webp', fresh, 'u/2.webp']);
+    });
+  });
+
+  describe('implemento propio', () => {
+    const gearCreate = vi.fn();
+    const items = signal<{ id: string; name: string; code: string }[]>([]);
+
+    beforeEach(() => {
+      items.set([{ id: 'g1', name: 'Máquina de aductores', code: 'propio:00000000-0000-4000-8000-000000000001' }]);
+      gearCreate.mockReset();
+      TestBed.overrideProvider(OwnGearService, {
+        useValue: { items, load: async () => undefined, create: gearCreate },
+      });
+    });
+
+    it('el selector lista los propios, "Ninguno" y la opción de crear uno nuevo', () => {
+      const { fixture } = setup();
+      const options = [...(fixture.nativeElement as HTMLElement).querySelectorAll('#oe-own-gear option')].map((o) =>
+        o.textContent?.trim(),
+      );
+      expect(options).toEqual(['Ninguno', 'Máquina de aductores', '+ Crear implemento nuevo…']);
+    });
+
+    it('elegir uno lo envía como own_gear al crear', async () => {
+      const { c } = setup();
+      fill(c);
+      c.ownGear.set(items()[0].code);
+      await c.submit();
+      expect((create.mock.calls[0][0] as OwnExerciseInput).own_gear).toBe(items()[0].code);
+    });
+
+    it('sin elegir, own_gear va vacío', async () => {
+      const { c } = setup();
+      fill(c);
+      await c.submit();
+      expect((create.mock.calls[0][0] as OwnExerciseInput).own_gear).toBeNull();
+    });
+
+    it('"Crear implemento nuevo" abre un campo en el mismo formulario, lo crea y lo deja elegido', async () => {
+      const code = 'propio:00000000-0000-4000-8000-000000000002';
+      gearCreate.mockResolvedValue({ id: 'g2', name: 'Rueda casera', code });
+      const { fixture, c } = setup();
+      const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>('#oe-own-gear')!;
+      select.value = '__nuevo__';
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+      expect(c.creatingGear()).toBe(true);
+      const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('#oe-new-gear')!;
+      expect(input.maxLength).toBe(40);
+      c.newGearName.set('Rueda casera');
+      await c.createGear();
+      expect(gearCreate).toHaveBeenCalledWith('Rueda casera');
+      expect(c.ownGear()).toBe(code);
+      expect(c.creatingGear()).toBe(false);
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it('si crear el implemento falla, muestra el mensaje en español junto al campo', async () => {
+      gearCreate.mockRejectedValue(new Error('Ya tienes un implemento con ese nombre.'));
+      const { fixture, c } = setup();
+      c.creatingGear.set(true);
+      c.newGearName.set('Rueda');
+      await c.createGear();
+      fixture.detectChanges();
+      expect(c.ownGear()).toBe('');
+      expect((fixture.nativeElement as HTMLElement).querySelector('#oe-err-gear')?.textContent).toContain('Ya tienes');
+    });
+
+    it('al editar, preselecciona el implemento propio que ya exige el ejercicio', () => {
+      const fixture = TestBed.createComponent(OwnExerciseFormComponent);
+      fixture.componentInstance.exercise = {
+        id: 'o1',
+        name: 'Aducción',
+        primary_muscles: ['quadriceps'],
+        secondary_muscles: [],
+        images: [],
+        required_gear: [items()[0].code],
+      } as unknown as Exercise;
+      fixture.detectChanges();
+      expect(fixture.componentInstance.ownGear()).toBe(items()[0].code);
     });
   });
 });

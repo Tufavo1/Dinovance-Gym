@@ -111,6 +111,12 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                       [attr.aria-label]="'Ver ' + (r.name || goal(r.goal))"
                       >Ver</ion-button
                     >
+                    <ion-button
+                      fill="outline"
+                      [routerLink]="['/editar-rutina', r.id]"
+                      [attr.aria-label]="'Editar ' + (r.name || goal(r.goal))"
+                      >Editar</ion-button
+                    >
                     @if (!r.is_active) {
                       <ion-button
                         fill="clear"
@@ -181,6 +187,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     .row {
       display: flex;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: var(--pz-space-2);
       margin-top: var(--pz-space-2);
     }
@@ -189,6 +196,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     }
     .row ion-button {
       flex: 1;
+      min-height: var(--pz-target);
     }
   `,
 })

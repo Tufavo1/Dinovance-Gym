@@ -326,6 +326,10 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                     <ion-icon slot="start" name="create-outline"></ion-icon>
                     Editar este día
                   </ion-button>
+                  <ion-button size="small" fill="outline" [routerLink]="['/editar-rutina', r.id]">
+                    <ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>
+                    Editar rutina
+                  </ion-button>
                   <ion-button size="small" fill="outline" [disabled]="saving()" (click)="confirmCompleteDay(day.id)">
                     <ion-icon slot="start" name="checkmark-circle"></ion-icon>
                     {{ saving() ? 'Guardando…' : 'Ya entrené hoy sin la app' }}
@@ -359,6 +363,11 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             <ion-button expand="block" size="large" [disabled]="saving()" (click)="useThis(r.id)">
               Usar esta rutina
             </ion-button>
+            @if (!offline()) {
+              <ion-button expand="block" fill="outline" [routerLink]="['/editar-rutina', r.id]">
+                <ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>Editar rutina
+              </ion-button>
+            }
             <ion-button expand="block" fill="clear" color="danger" [disabled]="saving()" (click)="remove(r.id)">
               Eliminar esta rutina
             </ion-button>

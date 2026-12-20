@@ -346,3 +346,41 @@ describe('alternativas seguras', () => {
     expect(alts.some((a) => /Leg_Curl/.test(a))).toBe(true);
   });
 });
+
+describe('códigos de implementos propios (propio:<uuid>)', () => {
+  const CODE = 'propio:11111111-aaaa-4bbb-8ccc-222222222222';
+
+  it('validatePlan tolera códigos propio: en el equipo y en required_gear sin romperse', () => {
+    const own = {
+      id: 'own_1',
+      name: 'Aductores del gym',
+      category: 'strength',
+      level: 'beginner',
+      force_type: 'push',
+      mechanic: 'compound',
+      equipment: 'machine',
+      primary_muscles: ['adductors'],
+      secondary_muscles: [],
+      instructions: [],
+      images: [],
+      owner_id: 'u1',
+      visibility: 'personal',
+      required_gear: [CODE],
+    } as unknown as Exercise;
+    const catalog = new Map([[own.id, own]]);
+    const item = [{ day: 1, items: [{ exercise_id: own.id, sets: 3, reps_min: 8, reps_max: 12, rest_seconds: 90 }] }];
+    const base = {
+      injuries: [],
+      pregnancy_status: 'no',
+      has_medical_condition: false,
+      age: 30,
+      level: 0,
+      exercise_contraindications: [],
+    };
+    const withGear = validatePlan(item, { ...base, equipment: ['barra', CODE] } as never, catalog);
+    const without = validatePlan(item, { ...base, equipment: ['barra'] } as never, catalog);
+    expect(withGear.filter((f) => f.code === 'EQUIPO_NO_DISPONIBLE')).toHaveLength(0);
+    expect(without.filter((f) => f.code === 'EQUIPO_NO_DISPONIBLE')).toHaveLength(1);
+    expect(withGear.filter((f) => f.level === 'bloqueo')).toHaveLength(0);
+  });
+});
