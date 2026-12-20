@@ -171,7 +171,7 @@ do $$
 declare
   v_found text[]; v_expected text[] := array[
     '_are_partners', 'accept_routine_share', 'audit_row', 'create_own_exercise', 'decline_routine_share',
-    'delete_my_account', 'delete_own_exercise', 'exercise_block_reasons', 'exercise_is_visible', 'handle_new_user',
+    'delete_my_account', 'delete_own_exercise', 'delete_own_gear', 'exercise_block_reasons', 'exercise_is_visible', 'handle_new_user',
     'invite_partner', 'my_partner', 'own_exercise_image_count', 'partner_weekly_summary', 'record_import_usage', 'respond_partner', 'routine_exercises_safety',
     'set_own_exercise_visibility', 'set_partner_sharing', 'share_routine_with_partner', 'update_own_exercise'];
   v_bad text;

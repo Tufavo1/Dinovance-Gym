@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 /**
  * Punta a punta del entrenamiento guiado con el motor adaptativo, SIN servidor real: todo el tráfico a
@@ -182,6 +182,10 @@ class Backend {
   trainingMode: 'basico' | 'avanzado' = 'avanzado';
   /** Ejercicios propios creados con la RPC create_own_exercise: se conservan entre recargas y salen en `exercises`. */
   ownExercises: Record<string, unknown>[] = [];
+  /** Rutinas enviadas con save_routine (crear) y update_routine (editar). */
+  ownGear: { id: string; name: string }[] = [];
+  savedRoutines: Record<string, unknown>[] = [];
+  updatedRoutines: { id: string; routine: Record<string, unknown> }[] = [];
 
   constructor(opts: BackendOptions = {}) {
     this.offline = opts.offline ?? false;
@@ -265,6 +269,8 @@ class Backend {
         return [{ area: 'pecho', muscle: 'chest', risk: 'alto' }];
       case 'routines':
         return [buildRoutine()];
+      case 'own_gear':
+        return this.ownGear;
       case 'set_history':
         return h.sets;
       case 'workout_logs':
@@ -380,6 +386,15 @@ class Backend {
           partner_shares: true,
         },
       ]);
+    if (path === '/rest/v1/rpc/save_routine') {
+      this.savedRoutines.push((req.postDataJSON() as { p_routine: Record<string, unknown> }).p_routine);
+      return this.json(route, 'routine-nueva');
+    }
+    if (path === '/rest/v1/rpc/update_routine') {
+      const body = req.postDataJSON() as { p_routine_id: string; p_routine: Record<string, unknown> };
+      this.updatedRoutines.push({ id: body.p_routine_id, routine: body.p_routine });
+      return this.json(route, body.p_routine_id);
+    }
     if (path === '/rest/v1/rpc/create_own_exercise') {
       const p = (req.postDataJSON() as { p_exercise: Record<string, unknown> }).p_exercise;
       const id = `own-e2e-${this.ownExercises.length + 1}`;
@@ -407,6 +422,12 @@ class Backend {
     if (path.startsWith('/rest/v1/rpc/')) {
       this.unhandled.push(`${method} ${path}`);
       return this.json(route, null);
+    }
+    if (path === '/rest/v1/own_gear' && method === 'POST') {
+      const body = req.postDataJSON() as { name: string };
+      const created = { id: `00000000-0000-4000-8000-00000000000${this.ownGear.length + 1}`, name: body.name };
+      this.ownGear.push(created);
+      return this.json(route, created, 201);
     }
     if (path.startsWith('/rest/v1/')) {
       const table = path.slice('/rest/v1/'.length);
@@ -455,20 +476,31 @@ const WAIT = { timeout: 15_000 };
 const draftKey = `avanza.draft.${UID}.session.${DAY_ID}`;
 const pendingKey = `avanza.pending-workouts.${UID}`;
 
-test('crear rutina: busca por nombre, ajusta series y revisa el día a 320 px', async ({ page }) => {
+const nextBtn = (page: Page) => page.locator('ion-footer .main');
+
+test('crear rutina por pasos: plan, buscar, series y revisión a 320 px', async ({ page }) => {
   const backend = new Backend();
   backend.places = ['otro_gimnasio'];
   await boot(page, backend);
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/crear-rutina');
 
-  const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
-  await expect(search).toBeVisible(WAIT);
-  await expect(page.getByRole('button', { name: /Lugar y equipo/ })).toBeVisible();
+  // Paso 1: tu plan.
+  await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Paso 1 de 4: Tu plan');
+  await page.getByLabel('Nombre de la rutina (opcional)').fill('Mi rutina e2e');
+  await page.getByLabel('Día 1', { exact: true }).fill('Piernas');
+  await nextBtn(page).click();
+
+  // Paso 2: sin ejercicios no avanza y lo dice.
+  await expect(heading(page, 'Ejercicios')).toBeFocused();
+  await expect(nextBtn(page)).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByText('Agrega al menos un ejercicio para seguir.')).toBeVisible();
   await expect(page.locator('app-body-map')).toHaveCount(0);
   await page.getByRole('button', { name: /Día 2/ }).click();
-  await expect(heading(page, 'Agregar al día 2')).toBeVisible();
+  await expect(heading(page, 'Día 2 · Vacío')).toBeVisible();
 
+  const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
   await search.fill('extension de piernas');
   const results = page.getByRole('region', { name: 'Resultados de búsqueda' });
   await expect(results.getByText(/\d+ × \d+-\d+ · descanso/)).toBeVisible();
@@ -476,18 +508,38 @@ test('crear rutina: busca por nombre, ajusta series y revisa el día a 320 px', 
   expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await add.click();
   await expect(results.getByRole('button', { name: 'Quitar Extensión de piernas' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Extensión de piernas');
   await page.getByRole('button', { name: 'Borrar búsqueda' }).click();
   await expect(search).toBeFocused();
 
-  await page.getByRole('button', { name: 'Mi día (1)' }).click();
-  await page.locator('ion-reorder-group ion-item').filter({ hasText: 'Extensión de piernas' }).click();
-  await page.getByRole('button', { name: 'Más Series' }).click();
-  await page.getByRole('button', { name: 'Listo' }).click();
+  // Paso 3: series y esfuerzo.
+  await nextBtn(page).click();
+  await expect(heading(page, 'Series y esfuerzo')).toBeFocused();
+  await page.getByRole('button', { name: 'Más series de Extensión de piernas' }).click();
   await expect(page.getByText('Personalizado', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Revisar rutina (1)' }).click();
-  await expect(page.getByRole('button', { name: 'Guardar rutina' })).toBeVisible();
-  await expect(page.getByText(/Día 2 ·/).last()).toBeVisible();
+
+  // Paso 4: revisar y guardar.
+  await nextBtn(page).click();
+  await expect(heading(page, 'Revisar y guardar')).toBeFocused();
+  await expect(page.getByText('Puedes guardar. Revisa lo de abajo antes.')).toBeVisible();
+  await expect(page.getByText('Mi rutina e2e')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  // Atrás conserva todo.
+  await page.getByRole('button', { name: 'Atrás' }).click();
+  await expect(heading(page, 'Series y esfuerzo')).toBeVisible();
+  await expect(page.getByText('Personalizado', { exact: true })).toBeVisible();
+  await nextBtn(page).click();
+
+  // Los días vacíos avisan pero no bloquean: se confirma y se guarda.
+  await expect(page.getByText(/El Día 1 no tiene ejercicios/)).toBeVisible();
+  await nextBtn(page).click();
+  await page.locator('ion-alert').getByRole('button', { name: 'Guardar igual' }).click();
+  await expect(page).toHaveURL(/\/rutina$/, WAIT);
+  expect(backend.savedRoutines).toHaveLength(1);
+  const saved = backend.savedRoutines[0] as { name: string; days: { name: string }[] };
+  expect(saved.name).toBe('Mi rutina e2e');
+  expect(saved.days).toHaveLength(1);
 });
 
 test('crear rutina: ofrece la lista de zonas cuando el mapa 3D no carga', async ({ page }) => {
@@ -498,12 +550,75 @@ test('crear rutina: ofrece la lista de zonas cuando el mapa 3D no carga', async 
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { value: () => null });
   });
   await page.goto('/crear-rutina');
-  await page.getByRole('button', { name: 'Abrir mapa 3D' }).click();
+  await nextBtn(page).click();
+  await page.getByRole('button', { name: 'Elegir en el cuerpo (3D)' }).click();
   await expect(
     page.getByText('El mapa 3D no está disponible en este dispositivo. Usa la lista de zonas.'),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Pecho', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Filtrar por zona del cuerpo' })
+    .getByRole('button', { name: 'Pecho', exact: true })
+    .click();
   await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible();
+});
+
+test('crear rutina: un filtro de zona muestra ejercicios sin escribir nada', async ({ page }) => {
+  const backend = new Backend();
+  backend.places = ['otro_gimnasio'];
+  await boot(page, backend);
+  await page.goto('/crear-rutina');
+  await nextBtn(page).click();
+  await page.getByRole('button', { name: 'Pecho', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible(WAIT);
+  await expect(page.getByRole('button', { name: 'Pecho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('editar una rutina desde Mis rutinas: precarga, cambia y guarda con "Rutina actualizada"', async ({ page }) => {
+  const backend = new Backend();
+  await boot(page, backend);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/rutinas');
+  const edit = page
+    .getByRole('button', { name: 'Editar Rutina sintética' })
+    .or(page.getByRole('link', { name: 'Editar Rutina sintética' }));
+  await expect(edit.first()).toBeVisible(WAIT);
+  await edit.first().click();
+
+  await expect(page).toHaveURL(/\/editar-rutina\/routine-sint-1$/);
+  await expect(page.getByText('Editar rutina', { exact: true }).first()).toBeVisible(WAIT);
+  await expect(page.getByLabel('Nombre de la rutina (opcional)')).toHaveValue('Rutina sintética');
+  await nextBtn(page).click();
+  await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Press de banca');
+  await nextBtn(page).click();
+  await page.getByRole('button', { name: 'Más series de Press de banca' }).click();
+  await nextBtn(page).click();
+  await expect(nextBtn(page)).toContainText('Guardar cambios');
+  await axeScan(page, 'editar rutina: revisar');
+  await nextBtn(page).click();
+  const confirm = page.locator('ion-alert').getByRole('button', { name: 'Guardar igual' });
+  if (await confirm.isVisible({ timeout: 1500 }).catch(() => false)) await confirm.click();
+  await expect(page).toHaveURL(/\/rutinas$/, WAIT);
+  expect(backend.updatedRoutines).toHaveLength(1);
+  expect(backend.updatedRoutines[0].id).toBe('routine-sint-1');
+  const routine = backend.updatedRoutines[0].routine as { days: { dayId?: string; day_id?: string }[] };
+  expect(JSON.stringify(routine)).toContain(DAY_ID);
+});
+
+test('editar una rutina: salir con cambios sin guardar pide confirmación', async ({ page }) => {
+  await boot(page, new Backend());
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto('/editar-rutina/routine-sint-1');
+  await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+  await page.getByLabel('Nombre de la rutina (opcional)').fill('Otro nombre');
+  await page.getByRole('button', { name: 'Mis rutinas' }).first().click();
+  const alert = page.locator('ion-alert');
+  await expect(alert).toContainText('Tienes cambios sin guardar');
+  await alert.getByRole('button', { name: 'Seguir editando' }).click();
+  await expect(page.locator('ion-alert')).toHaveCount(0, WAIT);
+  await expect(page).toHaveURL(/editar-rutina/);
+  await page.getByRole('button', { name: 'Mis rutinas' }).first().click();
+  await page.locator('ion-alert').getByRole('button', { name: 'Salir sin guardar' }).click();
+  await expect(page).toHaveURL(/\/rutinas$/, WAIT);
 });
 
 const lsGet = (page: Page, key: string) =>
@@ -1466,30 +1581,31 @@ async function openManual(page: Page, size = { width: 360, height: 640 }) {
   await boot(page, backend);
   await page.setViewportSize(size);
   await page.goto('/crear-rutina');
+  await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+  await nextBtn(page).click();
   await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
   return backend;
 }
 
 async function openOwnForm(page: Page, query: string) {
   await page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' }).fill(query);
-  const results = page.getByRole('region', { name: 'Resultados de búsqueda' });
-  await results.getByRole('button', { name: 'Crear ejercicio' }).click();
+  await page.getByRole('button', { name: 'Crear ejercicio' }).click();
   const nameInput = page.getByLabel('Nombre del ejercicio');
   await expect(nameInput).toBeVisible(WAIT);
   return nameInput;
 }
 
 test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga', () => {
-  test('crear mi rutina a 360x640: cabecera compacta y contenido no tapado', async ({ page }) => {
+  test('crear mi rutina a 360x640: cabecera compacta, progreso y contenido no tapado', async ({ page }) => {
     await openManual(page);
     const header = await page.locator('ion-header').first().boundingBox();
     expect(header, 'ion-header visible').toBeTruthy();
     expect(header!.height, `alto de ion-header = ${header!.height}`).toBeLessThanOrEqual(130);
-    // Ambas barras fijas: título + chips de día.
+    // Dos barras fijas: título y "Paso X de 4".
     await expect(page.locator('ion-header ion-toolbar')).toHaveCount(2);
+    await expect(page.getByText('Paso 2 de 4')).toBeVisible();
     await expect(page.getByRole('button', { name: /Día 1/ }).first()).toBeVisible();
-    // El primer bloque del contenido (selector de plan) arranca bajo la cabecera y se ve.
-    const first = page.locator('ion-content app-plan-switcher').first();
+    const first = page.locator('ion-content #step-title').first();
     await expect(first).toBeVisible();
     const fb = await first.boundingBox();
     expect(fb!.y, 'el contenido no queda bajo la cabecera').toBeGreaterThanOrEqual(header!.y + header!.height - 1);
@@ -1499,6 +1615,9 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
       return !!top && !el.contains(top) && top !== el;
     });
     expect(covered, 'el primer elemento del contenido no está tapado').toBe(false);
+    // Los botones fijos de abajo no tapan el último contenido y miden al menos 44 px.
+    const next = await nextBtn(page).boundingBox();
+    expect(next!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
 
@@ -1547,9 +1666,23 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
   });
 
   test.describe('accesibilidad (axe) de las pantallas nuevas', () => {
-    test('creador manual', async ({ page }) => {
+    test('creador manual, los 4 pasos', async ({ page }) => {
       await openManual(page);
-      await axeScan(page, 'manual');
+      await axeScan(page, 'manual: ejercicios');
+      await page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' }).fill('press de banca');
+      await page.getByRole('button', { name: 'Agregar Press de banca' }).click();
+      // El aviso "Agregado" tapa la cabecera unos segundos: se mide cuando ya se fue.
+      await expect(page.locator('ion-toast')).toHaveCount(0, WAIT);
+      await axeScan(page, 'manual: ejercicios con resultados');
+      await page.getByRole('button', { name: 'Atrás' }).click();
+      await axeScan(page, 'manual: tu plan');
+      await nextBtn(page).click();
+      await nextBtn(page).click();
+      await expect(heading(page, 'Series y esfuerzo')).toBeVisible();
+      await axeScan(page, 'manual: series');
+      await nextBtn(page).click();
+      await expect(heading(page, 'Revisar y guardar')).toBeVisible();
+      await axeScan(page, 'manual: revisar');
     });
     test('formulario de ejercicio propio', async ({ page }) => {
       await openManual(page);
@@ -1587,6 +1720,76 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
       await page.waitForTimeout(400);
       await page.screenshot({ path: shot(`ejercicio-propio-360-${scheme}`) });
     }
+  });
+
+  test('capturas de los 4 pasos del creador, claro y oscuro', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, Object.assign(new Backend(), { places: ['otro_gimnasio'] }));
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/crear-rutina');
+    await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+    const snap = async (name: string) => {
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: shot(`creador-${name}-${scheme}`) });
+      }
+      await page.emulateMedia({ colorScheme: 'light' });
+    };
+    /** El último elemento del paso, ya desplazado, queda sobre la barra fija de Atrás/Siguiente. */
+    const lastVisibleAboveBar = async (last: Locator) => {
+      await last.scrollIntoViewIfNeeded();
+      const box = await last.boundingBox();
+      const bar = await page.locator('ion-footer').boundingBox();
+      expect(box!.y + box!.height, 'el contenido no queda bajo la barra fija').toBeLessThanOrEqual(bar!.y + 1);
+    };
+    await snap('1-plan');
+    await lastVisibleAboveBar(page.getByRole('link', { name: 'Editar mis respuestas' }));
+    await nextBtn(page).click();
+    const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+    for (const [q, add] of [
+      ['press de banca', 'Agregar Press de banca'],
+      ['extension de piernas', 'Agregar Extensión de piernas'],
+    ]) {
+      await search.fill(q);
+      await page.getByRole('button', { name: add }).click();
+      await expect(page.locator('ion-toast')).toHaveCount(0, WAIT);
+    }
+    await search.fill('');
+    const list = page.getByRole('list', { name: 'Ejercicios de este día' });
+    await expect(list.locator('li')).toHaveCount(2);
+    await expect(list.getByRole('button', { name: /^Subir / })).toHaveCount(2);
+    await expect(list.getByRole('button', { name: /^Bajar / })).toHaveCount(2);
+    await list.scrollIntoViewIfNeeded();
+    await snap('2-ejercicios');
+    await search.fill('press');
+    await expect(page.getByRole('button', { name: /^(Agregar|Quitar) Press de banca/ }).last()).toBeVisible();
+    await page
+      .getByRole('button', { name: /^Quitar Press de banca$/ })
+      .last()
+      .scrollIntoViewIfNeeded();
+    await snap('2-resultados');
+    await nextBtn(page).click();
+    await snap('3-series');
+    await nextBtn(page).click();
+    await expect(page.getByText('Puedes guardar. Revisa lo de abajo antes.')).toBeVisible();
+    await expect(page.getByText(/Todo en orden/)).toHaveCount(0);
+    await snap('4-revisar');
+    await lastVisibleAboveBar(page.getByText('Series por músculo a la semana'));
+  });
+
+  test('captura del modal de equipo con Mis implementos', async ({ page }) => {
+    const backend = Object.assign(new Backend(), { places: ['otro_gimnasio'] });
+    backend.ownGear.push({ id: '00000000-0000-4000-8000-000000000001', name: 'Máquina de aductores' });
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/crear-rutina');
+    await page.getByRole('button', { name: 'Mi equipo disponible' }).click();
+    const modal = page.locator('ion-modal').filter({ hasText: 'Tu equipo' });
+    await expect(modal.getByText('Máquina de aductores')).toBeVisible(WAIT);
+    await modal.getByText('Mis implementos', { exact: true }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: shot('equipo-mis-implementos-light') });
   });
 
   test('capturas: ajustes de carga y evolución (metas y chips de rango), claro y oscuro', async ({ page }) => {
@@ -1754,6 +1957,7 @@ test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', 
     await axeScan(page, 'mis ejercicios (con lista)');
 
     await page.goto('/crear-rutina');
+    await nextBtn(page).click();
     const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
     await expect(search).toBeVisible(WAIT);
     await search.fill('press sueco');
@@ -1770,11 +1974,54 @@ test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', 
     await boot(page, backend);
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto('/crear-rutina');
+    await nextBtn(page).click();
     await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
-    await expect(heading(page, 'Explorar por zona')).toBeVisible();
     await page.getByRole('button', { name: 'Crear ejercicio' }).click();
     await fillAndSave(page, 'Aperturas propias');
-    await expect(page.getByRole('button', { name: 'Mi día (1)' })).toBeVisible(WAIT);
+    await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Aperturas propias', WAIT);
     expect(backend.ownExercises).toHaveLength(1);
+  });
+});
+
+test.describe('Fotos e implementos propios', () => {
+  test('ordenar fotos del ejercicio propio: Portada y botones Mover foto', async ({ page }) => {
+    await openManual(page);
+    await openOwnForm(page, 'press de prueba');
+    const modal = page.locator('ion-modal').filter({ has: page.locator('#oe-name') });
+    await modal.locator('input[type=file]:not([capture])').setInputFiles([
+      { name: 'a.png', mimeType: 'image/png', buffer: PNG },
+      { name: 'b.png', mimeType: 'image/png', buffer: PNG },
+    ]);
+    await expect(modal.locator('.cover')).toHaveCount(1, WAIT);
+    await expect(modal.getByRole('button', { name: 'Mover foto 1 antes' })).toBeDisabled();
+    const before = modal.getByRole('button', { name: 'Mover foto 2 antes' });
+    expect((await before.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await before.click();
+    await expect(modal.getByText('Foto 2 ahora es la portada.')).toBeAttached();
+    await axeScan(page, 'ejercicio propio con fotos');
+  });
+
+  test('equipo: aparecen todos los "Más implementos" y se puede agregar uno propio', async ({ page }) => {
+    const backend = new Backend();
+    backend.places = ['otro_gimnasio'];
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/crear-rutina');
+    await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+    await page.getByRole('button', { name: 'Mi equipo disponible' }).click();
+    const modal = page.locator('ion-modal').filter({ hasText: 'Tu equipo' });
+    await expect(modal.getByText('Más implementos')).toBeVisible(WAIT);
+    await expect(modal.getByText('Bosu / tabla de equilibrio')).toBeAttached();
+    await expect(modal.getByText('Cuerda para trepar')).toBeAttached();
+    await expect(
+      modal.getByText('El generador automático no los usa; sirven para tus ejercicios propios.'),
+    ).toBeAttached();
+    await modal.getByRole('button', { name: 'Agregar implemento' }).click();
+    await modal.getByLabel('Nombre del implemento').fill('Rueda casera');
+    await modal.getByRole('button', { name: 'Agregar', exact: true }).click();
+    await expect(modal.getByText('Rueda casera')).toBeVisible(WAIT);
+    expect(backend.ownGear).toHaveLength(1);
+    await expect(modal.getByRole('button', { name: 'Renombrar Rueda casera' })).toBeAttached();
+    await axeScan(page, 'equipo con implementos propios');
   });
 });

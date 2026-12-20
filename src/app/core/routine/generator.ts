@@ -136,6 +136,8 @@ export interface GeneratedExercise {
 }
 
 export interface GeneratedDay {
+  /** Id del día guardado (solo al editar una rutina existente): `update_routine` actualiza ese día y conserva su historial. */
+  dayId?: string;
   day_index: number;
   name: string;
   estimated_minutes: number;

@@ -1,6 +1,7 @@
 import type { Routes } from '@angular/router';
 
 import { authGuard, guestGuard, onboardedGuard } from './core/guards';
+import { manualLeaveGuard } from './pages/manual/manual-leave.guard';
 import { recoveryGuard } from './pages/reset/recovery.guard';
 
 export const routes: Routes = [
@@ -74,9 +75,17 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/workout/workout.page').then((m) => m.WorkoutPage),
   },
   {
-    // Crear una rutina a mano: cuerpo interactivo, ejercicios recomendados y reglas que aconsejan.
+    // Crear una rutina a mano, en 4 pasos: plan, ejercicios, series y revisión.
     path: 'crear-rutina',
     canActivate: [authGuard, onboardedGuard],
+    canDeactivate: [manualLeaveGuard],
+    loadComponent: () => import('./pages/manual/manual.page').then((m) => m.ManualPage),
+  },
+  {
+    // El mismo asistente con una rutina guardada; al salir con cambios sin guardar pide confirmar.
+    path: 'editar-rutina/:id',
+    canActivate: [authGuard, onboardedGuard],
+    canDeactivate: [manualLeaveGuard],
     loadComponent: () => import('./pages/manual/manual.page').then((m) => m.ManualPage),
   },
   {

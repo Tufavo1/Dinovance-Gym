@@ -1,4 +1,16 @@
-import { Component, DestroyRef, ElementRef, Input, computed, effect, inject, signal, type OnInit } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  Input,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  type OnInit,
+} from '@angular/core';
 import { AlertController } from '@ionic/angular/alert-controller';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -12,7 +24,7 @@ import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ModalController } from '@ionic/angular/modal-controller';
 import { addIcons } from 'ionicons';
-import { cameraOutline, closeCircle, imagesOutline } from 'ionicons/icons';
+import { cameraOutline, chevronBack, chevronForward, closeCircle, imagesOutline } from 'ionicons/icons';
 
 import { DraftService } from '../core/drafts.service';
 import { ExerciseService } from '../core/exercise.service';
@@ -22,7 +34,8 @@ import { OwnExerciseService } from '../core/own-exercise.service';
 import { TrainingModeService } from '../core/training-mode.service';
 import { MOVEMENT_PATTERNS } from '../core/anatomy/muscles';
 import { toOwnExerciseError } from '../core/own-exercises/own-exercise-errors';
-import { EXTRA_GEAR, GEAR_OPTIONS, gearCounts } from '../core/equipment';
+import { ALL_GEAR, isOwnGearCode } from '../core/equipment';
+import { OwnGearService } from '../core/own-gear.service';
 import { unmarkableGear } from '../core/own-exercises/gear-warning';
 import { suggestPattern } from '../core/own-exercises/suggest';
 import {
@@ -100,6 +113,8 @@ interface FormDraft {
   secondary: string[];
   steps: string;
   visibility: OwnExerciseVisibility;
+  /** Ausente en borradores anteriores a los implementos propios. */
+  ownGear?: string;
 }
 
 const DRAFT_KEY = 'own-exercise';
@@ -198,6 +213,42 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
             </p>
           }
         </div>
+      </div>
+      <div class="pz-field">
+        <label class="pz-label" for="oe-own-gear">Implemento propio (opcional)</label>
+        <select id="oe-own-gear" class="pz-input" (change)="onOwnGear($event)">
+          <option value="" [selected]="!ownGear()">Ninguno</option>
+          @for (g of ownGearItems(); track g.id) {
+            <option [value]="g.code" [selected]="ownGear() === g.code">{{ g.name }}</option>
+          }
+          <option value="__nuevo__">+ Crear implemento nuevo…</option>
+        </select>
+        <p class="hint">Si usa algo tuyo, solo te lo recomendaremos donde lo tengas marcado.</p>
+        @if (creatingGear()) {
+          <div class="new-gear">
+            <label class="pz-label" for="oe-new-gear">Nombre del implemento nuevo</label>
+            <input
+              id="oe-new-gear"
+              class="pz-input"
+              type="text"
+              autocomplete="off"
+              [maxLength]="gearNameMax"
+              [value]="newGearName()"
+              (input)="newGearName.set($any($event.target).value)"
+              [attr.aria-invalid]="gearError() ? 'true' : null"
+              [attr.aria-describedby]="gearError() ? 'oe-err-gear' : null"
+            />
+            @if (gearError(); as m) {
+              <p class="field-error" id="oe-err-gear" role="alert">{{ m }}</p>
+            }
+            <div class="new-gear-actions">
+              <ion-button [disabled]="savingGear()" (click)="createGear()">
+                {{ savingGear() ? 'Guardando…' : 'Agregar implemento' }}
+              </ion-button>
+              <ion-button fill="clear" [disabled]="savingGear()" (click)="creatingGear.set(false)">Cancelar</ion-button>
+            </div>
+          </div>
+        }
       </div>
       @if (!tm.ownExerciseFullForm()) {
         <button
@@ -305,20 +356,53 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
         <p class="group-title" id="oe-photos-label">Fotos (hasta {{ limits.imagesMax }})</p>
         @if (photos().length > 0) {
           <ul class="thumbs" aria-labelledby="oe-photos-label">
-            @for (p of photos(); track p.key; let i = $index) {
+            @for (p of photos(); track p.key; let i = $index; let first = $first; let last = $last) {
               <li>
-                <img [src]="p.url" [alt]="'Foto ' + (i + 1)" />
-                <button
-                  type="button"
-                  class="remove"
-                  [attr.aria-label]="'Quitar foto ' + (i + 1)"
-                  (click)="removePhoto(p)"
-                >
-                  <ion-icon name="close-circle" aria-hidden="true"></ion-icon>
-                </button>
+                <div class="thumb">
+                  <img [src]="p.url" [alt]="'Foto ' + (i + 1)" />
+                  @if (first) {
+                    <span class="cover">Portada</span>
+                  }
+                  <button
+                    type="button"
+                    class="remove"
+                    [attr.aria-label]="'Quitar foto ' + (i + 1)"
+                    (click)="removePhoto(p)"
+                  >
+                    <ion-icon name="close-circle" aria-hidden="true"></ion-icon>
+                  </button>
+                </div>
+                @if (photos().length > 1) {
+                  <div class="reorder">
+                    <button
+                      type="button"
+                      class="move"
+                      [id]="'oe-move-' + p.key + '-before'"
+                      [disabled]="first"
+                      [attr.aria-label]="'Mover foto ' + (i + 1) + ' antes'"
+                      (click)="movePhoto(i, -1)"
+                    >
+                      <ion-icon name="chevron-back" aria-hidden="true"></ion-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="move"
+                      [id]="'oe-move-' + p.key + '-after'"
+                      [disabled]="last"
+                      [attr.aria-label]="'Mover foto ' + (i + 1) + ' después'"
+                      (click)="movePhoto(i, 1)"
+                    >
+                      <ion-icon name="chevron-forward" aria-hidden="true"></ion-icon>
+                    </button>
+                  </div>
+                }
               </li>
             }
           </ul>
+          @if (photos().length > 1) {
+            <p class="hint">La primera foto es la portada. Usa las flechas para cambiar el orden.</p>
+          }
+          <p class="pz-sr-only" role="status">{{ photoNotice() }}</p>
         }
         @if (photos().length < limits.imagesMax) {
           <div class="photo-actions">
@@ -398,6 +482,19 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
       color: var(--pz-ink);
       font-weight: 700;
     }
+    .new-gear {
+      margin-top: var(--pz-space-2);
+    }
+    .new-gear-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--pz-space-2);
+      margin-top: var(--pz-space-2);
+    }
+    .new-gear-actions ion-button {
+      min-height: var(--pz-target);
+      margin: 0;
+    }
     .gear-warn {
       margin: var(--pz-space-2) 0 0;
       padding: var(--pz-space-2) var(--pz-space-3);
@@ -467,7 +564,47 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
       list-style: none;
     }
     .thumbs li {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--pz-space-1);
+    }
+    .thumb {
       position: relative;
+    }
+    .cover {
+      position: absolute;
+      left: 4px;
+      bottom: 4px;
+      padding: 0 var(--pz-space-2);
+      border: var(--pz-border-control) solid var(--pz-ink);
+      border-radius: var(--pz-radius-pill);
+      background: var(--pz-yellow);
+      color: var(--pz-ink);
+      font-size: var(--pz-text-xs);
+      font-weight: 700;
+    }
+    .reorder {
+      display: flex;
+      gap: var(--pz-space-1);
+    }
+    .move {
+      display: grid;
+      place-items: center;
+      width: var(--pz-target);
+      height: var(--pz-target);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      font-size: 1.3rem;
+    }
+    .move:disabled {
+      opacity: 0.4;
+    }
+    .move:focus-visible {
+      outline: 3px solid var(--pz-accent-text);
+      outline-offset: 2px;
     }
     .thumbs img {
       display: block;
@@ -521,6 +658,8 @@ export class OwnExerciseFormComponent implements OnInit {
   private readonly alerts = inject(AlertController);
   private readonly drafts = inject(DraftService).forCurrentUser();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly gear = inject(OwnGearService);
 
   readonly limits = OWN_EXERCISE_LIMITS;
   readonly accept = ACCEPT;
@@ -543,6 +682,16 @@ export class OwnExerciseFormComponent implements OnInit {
   /** Mínimo privilegio: personal salvo que la persona elija compartir. */
   readonly visibility = signal<OwnExerciseVisibility>('personal');
   readonly photos = signal<Photo[]>([]);
+  /** Implemento propio ('propio:<uuid>') que exige el ejercicio; '' = ninguno. */
+  readonly ownGear = signal('');
+  readonly ownGearItems = this.gear.items;
+  readonly gearNameMax = 40;
+  readonly creatingGear = signal(false);
+  readonly newGearName = signal('');
+  readonly savingGear = signal(false);
+  readonly gearError = signal('');
+  /** Aviso para lectores de pantalla al reordenar las fotos. */
+  readonly photoNotice = signal('');
 
   readonly moreOpen = signal(false);
   readonly saving = signal(false);
@@ -575,20 +724,15 @@ export class OwnExerciseFormComponent implements OnInit {
       secondary_muscles: this.secondary(),
       instructions: steps,
       visibility: this.visibility(),
+      own_gear: this.ownGear() || null,
     };
   });
 
   /**
-   * Implementos que se pueden marcar en el modal de equipo: los básicos más los extras que algún ejercicio
-   * del catálogo cargado usa (misma regla que GearModalComponent.groups).
+   * Implementos que se pueden marcar en el modal de equipo: el modal muestra SIEMPRE los básicos y todos los de
+   * "Más implementos" (gearGroupsFor), tengan o no ejercicios en el catálogo cargado.
    */
-  private readonly markableGear = computed(() => {
-    const counts = gearCounts(this.catalog.exercises());
-    return new Set([
-      ...GEAR_OPTIONS.map((g) => g.value),
-      ...EXTRA_GEAR.filter((g) => (counts.get(g.value) ?? 0) > 0).map((g) => g.value),
-    ]);
-  });
+  private readonly markableGear = computed(() => new Set(ALL_GEAR.map((g) => g.value)));
 
   /** Aviso antes de guardar: el nombre exige un implemento que la persona no puede marcar (vacío si no). */
   readonly gearWarning = computed(() =>
@@ -617,10 +761,11 @@ export class OwnExerciseFormComponent implements OnInit {
     secondary: this.secondary(),
     steps: this.steps(),
     visibility: this.visibility(),
+    ownGear: this.ownGear(),
   }));
 
   constructor() {
-    addIcons({ cameraOutline, closeCircle, imagesOutline });
+    addIcons({ cameraOutline, chevronBack, chevronForward, closeCircle, imagesOutline });
     inject(DestroyRef).onDestroy(() => {
       for (const p of this.photos()) if (p.blob) URL.revokeObjectURL(p.url);
     });
@@ -632,6 +777,7 @@ export class OwnExerciseFormComponent implements OnInit {
   }
 
   ngOnInit() {
+    void this.gear.load().catch(() => undefined);
     const ex = this.exercise;
     if (ex) {
       this.name.set(ex.name);
@@ -643,6 +789,7 @@ export class OwnExerciseFormComponent implements OnInit {
       this.patternTouched = !!this.pattern();
       this.steps.set((ex.instructions_es ?? ex.instructions ?? []).join('\n'));
       this.visibility.set(ex.visibility === 'pareja' ? 'pareja' : 'personal');
+      this.ownGear.set((ex.required_gear ?? []).find(isOwnGearCode) ?? '');
       this.moreOpen.set(this.secondary().length > 0 || this.steps().length > 0);
       void this.showSavedPhotos(ex);
     } else {
@@ -659,6 +806,7 @@ export class OwnExerciseFormComponent implements OnInit {
         this.secondary.set(d.secondary ?? []);
         this.steps.set(d.steps ?? '');
         this.visibility.set(d.visibility === 'pareja' ? 'pareja' : 'personal');
+        this.ownGear.set(d.ownGear ?? '');
         this.moreOpen.set(this.secondary().length > 0 || this.steps().length > 0);
       } else {
         this.name.set(truncateText(this.initialName.trim(), OWN_EXERCISE_LIMITS.nameMax));
@@ -704,6 +852,41 @@ export class OwnExerciseFormComponent implements OnInit {
     this.pattern.set(suggestPattern(this.primary(), this.equipment()) ?? '');
   }
 
+  /** Elegir un implemento propio, o "Crear implemento nuevo" sin salir del formulario. */
+  onOwnGear(ev: Event) {
+    const select = ev.target as HTMLSelectElement;
+    if (select.value === '__nuevo__') {
+      select.value = this.ownGear();
+      this.gearError.set('');
+      this.newGearName.set('');
+      this.creatingGear.set(true);
+      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('#oe-new-gear')?.focus(), 0);
+      return;
+    }
+    this.ownGear.set(select.value);
+  }
+
+  async createGear() {
+    const name = this.newGearName().trim();
+    if (name.length < 1 || this.savingGear()) {
+      this.gearError.set('Escribe el nombre del implemento.');
+      return;
+    }
+    this.savingGear.set(true);
+    this.gearError.set('');
+    try {
+      const created = await this.gear.create(name);
+      this.ownGear.set(created.code);
+      this.creatingGear.set(false);
+    } catch (e) {
+      this.gearError.set(
+        e instanceof Error && e.message ? e.message : 'No se pudo guardar el implemento. Revisa tu internet.',
+      );
+    } finally {
+      this.savingGear.set(false);
+    }
+  }
+
   toggleSecondary(m: string) {
     this.secondary.update((l) => (l.includes(m) ? l.filter((x) => x !== m) : [...l, m]));
   }
@@ -747,6 +930,33 @@ export class OwnExerciseFormComponent implements OnInit {
     this.serverFields.update((f) => ({ ...f, photos: undefined }));
   }
 
+  /** Mueve una foto una posición (botones, sin arrastrar). La primera es la portada. */
+  movePhoto(index: number, delta: -1 | 1) {
+    const to = index + delta;
+    const list = this.photos();
+    if (to < 0 || to >= list.length) return;
+    const moved = list[index];
+    const next = [...list];
+    next.splice(index, 1);
+    next.splice(to, 0, moved);
+    this.photos.set(next);
+    this.photoNotice.set(
+      to === 0 ? `Foto ${index + 1} ahora es la portada.` : `Foto ${index + 1} ahora es la foto ${to + 1}.`,
+    );
+    // Los botones se reubican: el foco sigue a la foto movida (o al otro botón si llegó al borde).
+    const dir = delta < 0 ? 'before' : 'after';
+    const opposite = delta < 0 ? 'after' : 'before';
+    const atEdge = to === 0 || to === next.length - 1;
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const first = root.querySelector<HTMLElement>(`#oe-move-${moved.key}-${atEdge ? opposite : dir}`);
+        first?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
   private focusFirstError() {
     setTimeout(() => {
       const el = this.host.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]');
@@ -780,6 +990,8 @@ export class OwnExerciseFormComponent implements OnInit {
         await this.own.update(id, this.input(), {
           keep: photos.flatMap((p) => (p.path ? [p.path] : [])),
           add: photos.flatMap((p) => (p.blob ? [p.blob] : [])),
+          // El orden de la pantalla (la primera es la portada), mezclando fotos ya subidas y nuevas.
+          order: photos.map((p) => (p.path ?? p.blob) as string | Blob | File),
         });
       } else {
         id = await this.own.create(

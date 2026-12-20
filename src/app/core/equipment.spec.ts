@@ -1,5 +1,14 @@
 import { CURATED } from './catalog/curated';
-import { availableGear, gearCounts, requiredGear } from './equipment';
+import {
+  ALL_GEAR,
+  EXTRA_GEAR,
+  GEAR_OPTIONS,
+  availableGear,
+  gearCounts,
+  gearGroupsFor,
+  isOwnGearCode,
+  requiredGear,
+} from './equipment';
 import type { Exercise } from './models';
 // Recorte de free-exercise-db (Unlicense): solo id, name, equipment y category.
 import DATASET from './testing/free-exercise-db.fixture.json';
@@ -117,5 +126,95 @@ describe('availableGear', () => {
     const src = ['barra'];
     expect([...availableGear(src)]).toEqual(['barra']);
     expect(src).toEqual(['barra']);
+  });
+});
+
+describe('implementos propios y gearGroupsFor', () => {
+  const ID = '11111111-aaaa-4bbb-8ccc-222222222222';
+  const CODE = `propio:${ID}`;
+
+  it('isOwnGearCode solo acepta propio:<uuid>', () => {
+    expect(isOwnGearCode(CODE)).toBe(true);
+    for (const bad of [
+      'propio:',
+      'propio:abc',
+      'barra',
+      `propio:${ID}x`,
+      `x${CODE}`,
+      'PROPIO:' + ID,
+      `propio:../${ID}`,
+    ]) {
+      expect(isOwnGearCode(bad)).toBe(false);
+    }
+  });
+
+  it('devuelve TODOS los grupos aunque el catálogo no use ningún implemento extra (0 ejercicios)', () => {
+    const groups = gearGroupsFor(new Map(), []);
+    expect(groups.map((g) => g.name)).toEqual([
+      'Pesas libres',
+      'Máquinas y cardio',
+      'Calistenia',
+      'Accesorios',
+      'Más implementos',
+      'Mis implementos',
+    ]);
+    const extra = groups.find((g) => g.name === 'Más implementos')!;
+    expect(extra.items.map((i) => i.value)).toEqual(EXTRA_GEAR.map((g) => g.value));
+    expect(extra.items.every((i) => i.count === 0)).toBe(true);
+    expect(groups.find((g) => g.name === 'Mis implementos')!.items).toEqual([]);
+    const all = groups.flatMap((g) => g.items.map((i) => i.value));
+    expect(all).toEqual(expect.arrayContaining(ALL_GEAR.map((g) => g.value)));
+    expect(all.length).toBe(GEAR_OPTIONS.length + EXTRA_GEAR.length);
+  });
+
+  it('trae el conteo por implemento, incluidos los propios', () => {
+    const counts = new Map([
+      ['barra', 12],
+      ['cadenas', 3],
+      [CODE, 2],
+    ]);
+    const groups = gearGroupsFor(counts, [{ value: CODE, label: 'Aductores del gym', group: 'Mis implementos' }]);
+    const find = (v: string) => groups.flatMap((g) => g.items).find((i) => i.value === v);
+    expect(find('barra')?.count).toBe(12);
+    expect(find('cadenas')?.count).toBe(3);
+    expect(find('cajon')?.count).toBe(0);
+    expect(find(CODE)).toMatchObject({ label: 'Aductores del gym', count: 2 });
+  });
+
+  it('no entrega la expresión regular interna de los implementos extra', () => {
+    const extra = gearGroupsFor(new Map(), []).find((g) => g.name === 'Más implementos')!;
+    expect(extra.items.every((i) => !('match' in i))).toBe(true);
+  });
+
+  const own = (o: Partial<Exercise>): Exercise =>
+    ({ ...ex('Aductores del gym', 'machine'), owner_id: 'u1', visibility: 'personal', ...o }) as Exercise;
+
+  it('un ejercicio propio con implemento propio exige solo ese implemento', () => {
+    expect(requiredGear(own({ required_gear: [CODE] }))).toEqual([CODE]);
+    expect(requiredGear(own({ required_gear: [CODE], equipment: 'barbell', name: 'Squat with chains' }))).toEqual([
+      CODE,
+    ]);
+  });
+
+  it('un ejercicio propio sin implemento propio mantiene la regla por equipo', () => {
+    expect(requiredGear(own({ required_gear: null }))).toEqual(['maquinas']);
+  });
+
+  it('un código propio: en un ejercicio del catálogo global se ignora', () => {
+    expect(requiredGear({ ...ex('Leg Press', 'machine'), required_gear: [CODE] } as Exercise)).toEqual(['maquinas']);
+  });
+
+  it('gearCounts cuenta cuántos ejercicios exige cada implemento propio', () => {
+    const c = gearCounts([
+      own({ id: 'a', required_gear: [CODE] }),
+      own({ id: 'b', required_gear: [CODE] }),
+      ex('Curl', 'dumbbell'),
+    ]);
+    expect(c.get(CODE)).toBe(2);
+    expect(c.get('mancuernas')).toBe(1);
+  });
+
+  it('availableGear no pierde los códigos propios', () => {
+    expect(availableGear(['barra', CODE]).has(CODE)).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { MOVEMENT_PATTERNS } from '../anatomy/muscles';
+import { isOwnGearCode } from '../equipment';
 
 /** Listas y límites de un ejercicio propio. DEBEN coincidir con la migración 024 (_own_exercise_clean). */
 export const OWN_EXERCISE_CATEGORIES = [
@@ -75,6 +76,11 @@ export interface OwnExerciseInput {
   instructions?: string[];
   /** Por omisión 'personal'. */
   visibility?: OwnExerciseVisibility;
+  /**
+   * Implemento propio que exige el ejercicio (`propio:<uuid>` de OwnGearService). Solo implementos del dueño del
+   * ejercicio. Con él, el ejercicio solo es elegible en los lugares donde ese implemento esté marcado.
+   */
+  own_gear?: string | null;
 }
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -105,6 +111,7 @@ export function validateOwnExercise(input: OwnExerciseInput): string[] {
   ) {
     problems.push('Los músculos secundarios no son válidos.');
   }
+  if (input.own_gear && !isOwnGearCode(input.own_gear)) problems.push('El implemento propio no es válido.');
   const steps = (input.instructions ?? []).map((s) => s.trim());
   if (steps.length > L.stepsMax) problems.push(`Las instrucciones admiten hasta ${L.stepsMax} pasos.`);
   if (steps.some((s) => s.length < 1 || s.length > L.stepMax || CONTROL.test(s))) {

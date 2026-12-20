@@ -149,4 +149,39 @@ describe('ejercicios propios y el generador', () => {
     ).map((o) => o.exercise.id);
     expect(ids).not.toContain(OWN[4].id);
   });
+
+  describe('implementos propios (propio:<uuid>)', () => {
+    const CODE = 'propio:11111111-aaaa-4bbb-8ccc-222222222222';
+    const NEEDS = own('Own aductores en máquina del gym', 'adductors', {
+      required_gear: [CODE],
+      movement_pattern: 'empuje_horizontal',
+    });
+
+    it('el generador tolera códigos propio: en el equipo del lugar sin romperse ni usarlos', () => {
+      const gear = [...PLACE_PRESETS['smartfit'], CODE];
+      for (const includeOwnExercises of [false, true]) {
+        const r = generateRoutine(input({ gear, exercises: [...CATALOG, NEEDS], includeOwnExercises }));
+        const ids = r.days.flatMap((d) => d.exercises.map((e) => e.exercise_id));
+        expect(ids.length).toBeGreaterThan(0);
+        expect(ids).not.toContain(NEEDS.id);
+      }
+    });
+
+    it('un ejercicio propio que exige un implemento propio solo es elegible donde está marcado', () => {
+      const withGear = exercisesForMuscle(
+        input({
+          gear: [...PLACE_PRESETS['smartfit'], CODE],
+          exercises: [...CATALOG, NEEDS],
+          includeOwnExercises: true,
+        }),
+        'adductors',
+      ).map((o) => o.exercise.id);
+      const without = exercisesForMuscle(
+        input({ gear: PLACE_PRESETS['smartfit'], exercises: [...CATALOG, NEEDS], includeOwnExercises: true }),
+        'adductors',
+      ).map((o) => o.exercise.id);
+      expect(withGear).toContain(NEEDS.id);
+      expect(without).not.toContain(NEEDS.id);
+    });
+  });
 });

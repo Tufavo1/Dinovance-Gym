@@ -71,6 +71,38 @@ export function gearCounts(exercises: Exercise[]): Map<string, number> {
   return out;
 }
 
+/** Prefijo del código de un implemento propio: `propio:<uuid>` (migración 030). */
+export const OWN_GEAR_PREFIX = 'propio:';
+export const OWN_GEAR_GROUP = 'Mis implementos';
+export const EXTRA_GEAR_GROUP = 'Más implementos';
+
+const OWN_GEAR_CODE = /^propio:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** ¿Es el código de un implemento propio (`propio:<uuid>`)? */
+export const isOwnGearCode = (code: string): boolean => OWN_GEAR_CODE.test(code);
+
+/** Un grupo de implementos con cuántos ejercicios del catálogo cargado exige cada uno (0 si ninguno). */
+export interface GearGroupView {
+  name: string;
+  items: (GearOption & { count: number })[];
+}
+
+/**
+ * TODOS los grupos de implementos para la pantalla de equipo, aunque el catálogo cargado no los use: lo básico,
+ * "Más implementos" completo y "Mis implementos" (los de la persona; el grupo va siempre, aunque esté vacío, para
+ * poder agregar uno). `counts` sale de `gearCounts`; `count` = 0 se muestra como "0 ejercicios". Función pura.
+ */
+export function gearGroupsFor(counts: ReadonlyMap<string, number>, ownGear: readonly GearOption[]): GearGroupView[] {
+  const withCount = (g: GearOption) => ({ ...g, count: counts.get(g.value) ?? 0 });
+  const groups: GearGroupView[] = GEAR_GROUPS.map((g) => ({ name: g.name, items: g.items.map(withCount) }));
+  groups.push({
+    name: EXTRA_GEAR_GROUP,
+    items: EXTRA_GEAR.map((g) => withCount({ value: g.value, label: g.label, group: g.group })),
+  });
+  groups.push({ name: OWN_GEAR_GROUP, items: ownGear.map(withCount) });
+  return groups;
+}
+
 export const GEAR_GROUPS = ['Pesas libres', 'Máquinas y cardio', 'Calistenia', 'Accesorios'].map((name) => ({
   name,
   items: GEAR_OPTIONS.filter((g) => g.group === name),
@@ -123,6 +155,12 @@ export const CALISTHENICS_GEAR = ['barra_dominadas', 'paralelas', 'bandas'];
 const EXOTIC = /zercher|car driver|speed |with a twist|\bcar\b|kneeling squat/;
 
 export function requiredGear(ex: Exercise): string[] | null {
+  // Un ejercicio propio que exige implementos propios solo es elegible donde esos implementos estén marcados: el
+  // implemento propio define el equipo (reemplaza el equipo grueso y las pistas del nombre).
+  if (ex.owner_id) {
+    const own = (ex.required_gear ?? []).filter(isOwnGearCode);
+    if (own.length > 0) return own;
+  }
   const name = ex.name.toLowerCase();
   if (EXOTIC.test(name)) return null;
   const need = new Set<string>();
@@ -202,8 +240,9 @@ export function requiredGear(ex: Exercise): string[] | null {
 
   if (ex.category === 'olympic weightlifting') need.add('plataforma');
 
-  // Equipo adicional declarado en la ficha curada (por ejemplo, un banco para la plancha Copenhague).
-  for (const g of ex.required_gear ?? []) need.add(g);
+  // Equipo adicional declarado en la ficha curada (por ejemplo, un banco para la plancha Copenhague). Los códigos
+  // `propio:` solo valen en ejercicios propios (arriba): en el catálogo global se ignoran.
+  for (const g of ex.required_gear ?? []) if (!isOwnGearCode(g)) need.add(g);
 
   // Equipo "other"/desconocido sin ninguna pista: no se sabe qué hace falta, así que no se recomienda
   // (salvo los estiramientos, que se hacen en el suelo).

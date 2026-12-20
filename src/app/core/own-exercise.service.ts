@@ -16,10 +16,15 @@ import { SupabaseService } from './supabase.service';
 const BUCKET = 'exercise-images';
 const IMAGE_MIMES = ['image/webp', 'image/jpeg'];
 
-/** Imágenes de un ejercicio al editarlo: las rutas que se conservan y los archivos nuevos (ya procesados). */
+/**
+ * Imágenes de un ejercicio al editarlo: las rutas que se conservan y los archivos nuevos (ya procesados).
+ * `order` fija el orden FINAL (la primera es la portada) mezclando rutas ya guardadas (string) y archivos nuevos
+ * (el mismo objeto que viene en `add`). Sin `order`, queda `keep` y después `add`.
+ */
 export interface OwnExerciseImageChange {
   keep: string[];
   add: (Blob | File)[];
+  order?: (string | Blob | File)[];
 }
 
 /**
@@ -70,22 +75,27 @@ export class OwnExerciseService {
    * los archivos nuevos. Las rutas que se quitan se borran de Storage solo si la edición se guardó.
    */
   async update(id: string, input: OwnExerciseInput, images: OwnExerciseImageChange): Promise<void> {
-    this.assertValid(input, images.keep.length + images.add.length);
+    const items = images.order ?? [...images.keep, ...images.add];
+    this.assertValid(input, items.length);
     const current = this.catalog.byId().get(id);
-    const processed = await this.processAll(images.add);
+    const kept = new Set(items.filter((i): i is string => typeof i === 'string'));
+    const processed = await this.processAll(items.filter((i): i is Blob | File => typeof i !== 'string'));
     const uploaded: string[] = [];
     try {
       for (const blob of processed) uploaded.push(await this.uploadProcessed(blob));
+      // El orden final respeta `items`: cada archivo nuevo ocupa su lugar con la ruta que acaba de subirse.
+      let next = 0;
+      const finalPaths = items.map((i) => (typeof i === 'string' ? i : uploaded[next++]));
       const { error } = await this.sb.rpc('update_own_exercise', {
         p_id: id,
-        p_exercise: this.payload(input, [...images.keep, ...uploaded]),
+        p_exercise: this.payload(input, finalPaths),
       });
       if (error) throw toOwnExerciseError(error);
     } catch (e) {
       await this.removeObjects(uploaded);
       throw toOwnExerciseError(e);
     }
-    await this.removeObjects((current?.images ?? []).filter((p) => !images.keep.includes(p)));
+    await this.removeObjects((current?.images ?? []).filter((p) => !kept.has(p)));
     await this.catalog.refreshOne(id);
   }
 
@@ -183,8 +193,11 @@ export class OwnExerciseService {
   }
 
   private payload(input: OwnExerciseInput, images: string[]) {
+    const { own_gear, ...rest } = input;
     return {
-      ...input,
+      ...rest,
+      // Implemento propio que exige el ejercicio ('propio:<uuid>'); la base valida que sea del dueño.
+      required_gear: own_gear ? [own_gear] : [],
       name: input.name.trim(),
       instructions: (input.instructions ?? []).map((s) => s.trim()),
       secondary_muscles: input.secondary_muscles ?? [],

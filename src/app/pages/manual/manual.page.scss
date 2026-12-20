@@ -1,106 +1,86 @@
 // Fitts: objetivos táctiles de 44 px o más. Proximidad: lo relacionado va junto.
-// ---------- Barra de días (fija arriba) ----------
-.days-bar {
+// ---------- Asistente: encabezado de cada paso ----------
+.progress-bar {
   --min-height: 0;
 }
-.days {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 6px 12px;
+.page {
+  padding-bottom: var(--pz-space-6, 32px);
 }
-.day-card {
-  flex: 0 0 auto;
-  min-width: 84px;
-  min-height: var(--pz-target);
-  padding: 4px 12px;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--pz-radius-control);
-  border: var(--pz-border-control) solid var(--pz-line-strong);
-  background: var(--pz-fill, var(--pz-surface));
-  color: var(--pz-text);
-  text-align: left;
-  display: flex;
-  flex-direction: row;
-  gap: 4px;
-  white-space: nowrap;
-  &.on {
-    box-shadow: var(--pz-shadow-btn);
+.step-title {
+  margin: var(--pz-space-2) 0 var(--pz-space-1);
+  font-size: var(--pz-display-1);
+  &:focus {
+    outline: none;
+  }
+  &:focus-visible {
+    outline: 3px solid var(--pz-accent-text);
+    outline-offset: 4px;
   }
 }
-.d-num {
-  font-weight: 700;
+.lead {
+  margin: 0 0 var(--pz-space-3);
+  color: var(--pz-text-2);
 }
-.d-alert {
-  color: var(--pz-text);
-  font-style: normal;
-  margin-left: 4px;
-}
-.mode-switch {
-  margin-bottom: var(--pz-space-3);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.sub {
+  display: flex;
+  align-items: center;
   gap: var(--pz-space-2);
-  button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--pz-space-1);
-    min-height: var(--pz-target);
-    padding: var(--pz-space-1);
-    border-radius: var(--pz-radius-control);
-    border: var(--pz-border-control) solid var(--pz-line-strong);
-    background: var(--pz-surface);
-    color: var(--pz-text);
-    font: inherit;
-    font-size: var(--pz-text-sm);
-    text-align: center;
-  }
-  button[aria-pressed='true'] {
-    background: var(--pz-sky);
-    color: var(--pz-ink);
-    border-color: var(--pz-ink);
-    box-shadow: var(--pz-shadow-btn);
-    font-weight: 700;
-  }
-  ion-icon {
-    flex: none;
-  }
-}
-
-// ---------- Tus respuestas (una línea) ----------
-.me {
-  width: 100%;
-  min-height: var(--pz-target);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
-  color: inherit;
-  text-align: left;
-  font-size: var(--pz-text-sm);
-}
-.me-detail {
-  padding: 8px 12px 0;
-  p {
-    margin: 4px 0;
-  }
+  margin: 0 0 var(--pz-space-1);
+  font-size: var(--pz-text-lg);
 }
 .hurt-text {
   color: var(--pz-danger);
   font-weight: 600;
 }
 
-// ---------- Modo agregar ----------
-.ask {
-  display: flex;
+// ---------- Paso 1: tu plan ----------
+.stepper {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
   align-items: center;
   gap: var(--pz-space-2);
-  margin: var(--pz-space-4) 0 var(--pz-space-1);
-  font-size: var(--pz-display-1);
+  max-width: 320px;
+  ion-button {
+    height: 48px;
+    margin: 0;
+  }
+  strong {
+    text-align: center;
+    font-family: var(--pz-font-display);
+    font-size: var(--pz-display-1);
+  }
 }
+.day-name {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  align-items: center;
+  gap: var(--pz-space-2);
+  margin: var(--pz-space-2) 0;
+  label {
+    font-weight: 700;
+  }
+  .pz-input {
+    min-height: var(--pz-target);
+  }
+}
+.place {
+  margin: var(--pz-space-4) var(--pz-space-1) var(--pz-space-3) 0;
+  padding: var(--pz-space-3);
+  p {
+    margin: var(--pz-space-1) 0;
+  }
+  ion-button {
+    min-height: var(--pz-target);
+    margin: var(--pz-space-2) 0;
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--pz-target);
+  }
+}
+
+// ---------- Paso 2: agregar ----------
 .search-label {
   display: block;
   margin: var(--pz-space-2) 0 var(--pz-space-1);
@@ -124,20 +104,20 @@
     appearance: none;
   }
 }
-.browse-heading {
+// Chips de zona: una fila que se desliza (se ve que hay más al cortar el último).
+.zones {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: var(--pz-space-2);
-  margin-top: var(--pz-space-3);
-  h3 {
-    margin: 0;
-    font-size: var(--pz-text-md);
+  overflow-x: auto;
+  padding: var(--pz-space-3) var(--pz-space-1) var(--pz-space-2) 0;
+  button {
+    flex: none;
+    white-space: nowrap;
   }
-  ion-button {
-    min-height: var(--pz-target);
-  }
+}
+.map-toggle ion-button {
+  min-height: var(--pz-target);
+  margin: 0 0 var(--pz-space-2);
 }
 .map-box {
   padding: 10px 8px 4px;
@@ -173,11 +153,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin: var(--pz-space-2) 0;
 }
 .part-btn {
   min-height: var(--pz-target);
   padding: 8px 16px;
   border-radius: 999px;
+  font: inherit;
   font-size: var(--pz-text-md);
   border: 2px solid var(--pz-line-strong);
   background: var(--pz-surface);
@@ -189,6 +171,10 @@
   &:active {
     transform: translate(var(--pz-press), var(--pz-press));
     box-shadow: none;
+  }
+  &:focus-visible {
+    outline: 3px solid var(--pz-accent-text);
+    outline-offset: 2px;
   }
   b {
     background: var(--pz-ink);
@@ -211,25 +197,26 @@
       content: '⚠';
     }
   }
-  &.sel {
+  &[aria-pressed='true'] {
     background: var(--pz-yellow);
     border-color: var(--pz-ink);
     color: var(--pz-ink);
+    font-weight: 700;
   }
 }
 
-// ---------- Modo mi día ----------
+// ---------- Día elegido ----------
 .day-head {
-  margin: 12px 0 8px;
+  margin: var(--pz-space-2) 0 var(--pz-space-2);
+  h3 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
 }
 .day-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  h2 {
-    font-size: 1.15rem;
-    margin: 0;
-  }
 }
 .day-title-row ion-button {
   min-width: var(--pz-target);
@@ -251,19 +238,63 @@
   text-align: center;
   padding: 32px 0;
 }
+.empty-note {
+  margin: var(--pz-space-2) 0;
+  color: var(--pz-text-2);
+}
+// Lo ya agregado: nombre arriba y acciones grandes debajo (nada de arrastrar).
+.added {
+  list-style: none;
+  margin: var(--pz-space-2) 0;
+  padding: 0;
+}
+.added-row {
+  margin: var(--pz-space-2) var(--pz-space-1) var(--pz-space-2) 0;
+  padding: var(--pz-space-2);
+}
+.added-main {
+  display: flex;
+  align-items: center;
+  gap: var(--pz-space-2);
+}
+.added-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  strong,
+  small {
+    display: block;
+  }
+}
+.added-actions {
+  display: flex;
+  gap: var(--pz-space-2);
+  margin-top: var(--pz-space-2);
+  ion-button {
+    min-height: var(--pz-target);
+    min-width: var(--pz-target);
+    margin: 0;
+  }
+  ion-button:last-child {
+    margin-left: auto;
+  }
+}
+.row-block {
+  display: flex;
+  gap: var(--pz-space-1);
+  margin: var(--pz-space-2) 0 0;
+  color: var(--pz-danger);
+  font-weight: 700;
+  font-size: var(--pz-text-sm);
+}
 .custom {
   display: inline-block;
   padding: 0 var(--pz-space-2);
   border: var(--pz-border-control) solid var(--pz-ink);
   border-radius: var(--pz-radius-pill);
   background: var(--pz-lav);
-  color: var(--pz-ink) !important;
-  font-size: var(--pz-text-xs) !important;
+  color: var(--pz-ink);
+  font-size: var(--pz-text-xs);
   font-weight: 700;
-}
-ion-reorder {
-  min-width: var(--pz-target);
-  font-size: 1.4rem;
 }
 
 // ---------- Avisos (validación de seguridad compartida) ----------
@@ -278,6 +309,14 @@ ion-reorder {
   }
   ion-button {
     margin: var(--pz-space-1) 0 0;
+  }
+}
+.warn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pz-space-2);
+  ion-button {
+    min-height: var(--pz-target);
   }
 }
 .warn-icon {
@@ -295,21 +334,6 @@ ion-reorder {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-
-// ---------- Hojas ----------
-.part-intro {
-  margin-right: var(--pz-space-1);
-  padding: 10px 12px;
-  p {
-    margin: 2px 0;
-  }
-}
-.count {
-  font-weight: 600;
-  &.full::after {
-    content: ' · completo';
-  }
 }
 .sec {
   display: flex;
@@ -334,47 +358,45 @@ ion-reorder {
   gap: 10px;
   min-height: 72px;
   padding: 8px;
-  margin: 8px 0;
-  margin-right: var(--pz-space-1);
-  img {
-    width: 64px;
-    height: 48px;
-    object-fit: contain;
-    background: var(--pz-paper);
-    border-radius: 8px;
-    flex: none;
-  }
+  margin: 8px var(--pz-space-1) 8px 0;
   span {
-    flex: 1;
-  }
-  small {
-    display: block;
-    color: var(--pz-text-2);
-    font-size: var(--pz-text-sm);
+    flex: 1 1 0;
+    min-width: 0;
   }
   .mus {
     font-weight: 700;
     color: var(--pz-text);
   }
+  // El nombre usa todo el ancho; la acción va en su propia fila, grande.
   ion-button {
+    flex: 1 0 100%;
     min-height: var(--pz-target);
     margin: 0;
   }
-  .own-tags {
-    margin-top: 2px;
-  }
   .tag {
     display: inline-block;
-    margin-right: 4px;
+    margin: 2px 4px 0 0;
     padding: 0 8px;
     border: var(--pz-border-control) solid var(--pz-line-strong);
     border-radius: var(--pz-radius-pill);
     background: var(--pz-surface);
     color: var(--pz-text);
   }
-  .own-manage {
-    flex: 1 0 100%;
-  }
+}
+.opt img,
+.added-main img {
+  width: 48px;
+  height: 40px;
+  object-fit: contain;
+  background: var(--pz-paper);
+  border-radius: 8px;
+  flex: none;
+}
+.opt small,
+.added-name small {
+  display: block;
+  color: var(--pz-text-2);
+  font-size: var(--pz-text-sm);
 }
 .create-own {
   display: flex;
@@ -427,19 +449,36 @@ ion-reorder {
 .item-notes {
   margin: 12px 0;
 }
-.move-actions {
-  display: flex;
-  gap: var(--pz-space-2);
-  margin-bottom: var(--pz-space-2);
-  ion-button {
-    flex: 1;
-    min-height: var(--pz-target);
+// ---------- Paso 3: una tarjeta por ejercicio ----------
+.ex-card {
+  margin: var(--pz-space-3) var(--pz-space-1) var(--pz-space-3) 0;
+  padding: var(--pz-space-3);
+  .pz-fold {
+    margin-top: var(--pz-space-2);
   }
 }
-.edit-actions {
+.ex-head {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--pz-space-2);
+  h4 {
+    margin: 0;
+    font-size: var(--pz-text-lg);
+    overflow-wrap: anywhere;
+  }
+}
+.rest-note {
+  display: flex;
+  gap: var(--pz-space-1);
+  margin: var(--pz-space-1) 0;
+  font-size: var(--pz-text-sm);
+  font-weight: 700;
+}
+.reset {
+  min-height: var(--pz-target);
+  margin: var(--pz-space-1) 0 0;
+  white-space: normal;
 }
 
 // ---------- Revisión ----------
@@ -483,19 +522,68 @@ ion-reorder {
 .gauge[data-level='4'] .bars i.on {
   background: var(--pz-danger-fill);
 }
+.status {
+  margin: var(--pz-space-3) var(--pz-space-1) var(--pz-space-3) 0;
+  padding: var(--pz-space-3);
+  p {
+    margin: 0 0 var(--pz-space-1);
+  }
+  &.ok {
+    display: flex;
+    gap: var(--pz-space-2);
+    align-items: center;
+    font-weight: 700;
+  }
+}
+.status-title {
+  display: flex;
+  align-items: center;
+  gap: var(--pz-space-2);
+  margin: 0 0 var(--pz-space-1);
+  font-size: var(--pz-text-lg);
+}
+.issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  li {
+    padding: var(--pz-space-2) 0;
+    border-top: var(--pz-border-control) dashed var(--pz-line-strong);
+  }
+  ion-button {
+    min-height: var(--pz-target);
+    margin: var(--pz-space-1) 0 0;
+  }
+}
+.plan-title {
+  margin: 0 0 var(--pz-space-2);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .sum-day {
-  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pz-space-2);
   min-height: 56px;
-  text-align: left;
-  padding: 10px 4px;
-  border: 0;
+  padding: 6px 4px;
   border-bottom: var(--pz-border-control) dashed var(--pz-line);
-  background: transparent;
-  color: inherit;
   small {
     display: block;
     color: var(--pz-text-2);
   }
+  strong {
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  ion-button {
+    min-height: var(--pz-target);
+    margin: 0;
+    flex: none;
+  }
+}
+.gauge {
+  margin-top: var(--pz-space-3);
 }
 .vol {
   display: grid;
@@ -509,25 +597,28 @@ ion-reorder {
 }
 // ---------- Barra inferior ----------
 .actions {
-  display: flex;
-  gap: 8px;
   padding: 8px 16px;
   max-width: 480px;
   margin: 0 auto;
+}
+.buttons {
+  display: flex;
+  gap: 8px;
   .main {
     flex: 1;
     margin: 0;
     min-height: 52px;
   }
+  .back {
+    flex: none;
+    margin: 0;
+    min-height: 52px;
+  }
 }
-
-// Los <button> nativos no heredan la tipografía: se fuerza para que se lea igual que el resto.
-.day-card,
-.me,
-.part-btn,
-.sum-day {
-  font: inherit;
-}
-.sum-day strong {
-  font-size: 1rem;
+.why {
+  margin: 0 0 var(--pz-space-1);
+  font-size: var(--pz-text-sm);
+  color: var(--pz-text);
+  font-weight: 700;
+  text-align: center;
 }
