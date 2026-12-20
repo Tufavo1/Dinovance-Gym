@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { PlainPipe } from '../../shared/plain-symbols';
 import { ActivatedRoute, Router } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -36,6 +37,7 @@ import { TermHelpComponent } from '../../shared/term-help.component';
 @Component({
   selector: 'app-template-page',
   imports: [
+    PlainPipe,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -77,16 +79,11 @@ import { TermHelpComponent } from '../../shared/term-help.component';
           ></app-state-message>
         } @else {
           <section class="facts pz-box" aria-label="Resumen">
-            <ul>
-              <li>
-                <strong>{{ template()!.days.length }} días</strong> por semana
-              </li>
-              <li>
-                <strong>≈ {{ minutesRange() }} min</strong> por día, más la movilidad previa
-              </li>
-              <li>Nivel <strong>exigente</strong>: series cerca del límite y {{ drops() }} drop sets en la semana</li>
-              <li>Hay que <strong>anotar el esfuerzo en cada serie</strong></li>
-            </ul>
+            <p class="nums">
+              <strong>{{ template()!.days.length }} días</strong> · <strong>unos {{ minutesRange() }} min</strong> ·
+              <strong>nivel exigente</strong>
+            </p>
+            <p class="sub">Anota el esfuerzo en cada serie.</p>
             <app-term-help term="rir" label="¿Qué es el RIR?"></app-term-help>
             <app-term-help term="dropset"></app-term-help>
           </section>
@@ -97,27 +94,24 @@ import { TermHelpComponent } from '../../shared/term-help.component';
 
           @if (missing().length) {
             <p class="hint" role="status">
-              <strong>Ojo:</strong> {{ missing().length }}
+              <strong>{{ missing().length }}</strong>
               {{
                 plural(
                   missing().length,
-                  'ejercicio no está en el catálogo y se omitió',
-                  'ejercicios no están en el catálogo y se omitieron'
+                  'ejercicio no está en el catálogo y se omitió.',
+                  'ejercicios no están en el catálogo y se omitieron.'
                 )
-              }}; la recomendación de arriba no los incluye.
+              }}
             </p>
           }
 
           @if (blockedCount() > 0) {
             <section class="blocked pz-box" role="alert">
               <h2>
-                {{ blockedCount() }} {{ plural(blockedCount(), 'ejercicio tiene', 'ejercicios tienen') }} una
-                advertencia de salud
+                {{ blockedCount() }} {{ plural(blockedCount(), 'ejercicio tiene', 'ejercicios tienen') }} advertencia de
+                salud
               </h2>
-              <p>
-                Si tu entrenador, médico o kinesiólogo te autorizó alguno, márcalo abajo. Si no, cámbialo por otro en el
-                creador antes de guardar.
-              </p>
+              <p>Márcalo si tu profesional lo autorizó. Si no, cámbialo al guardar.</p>
               <app-term-help term="autorizacion"></app-term-help>
             </section>
           }
@@ -135,30 +129,39 @@ import { TermHelpComponent } from '../../shared/term-help.component';
                   <li>
                     <strong>{{ nameOf(e.exercise_id) }}</strong>
                     <span class="presc">
-                      {{ e.sets }} × {{ e.reps_min }}-{{ e.reps_max }} · descanso {{ clock(e.rest_seconds) }}
+                      {{ e.sets }} series de {{ e.reps_min }} a {{ e.reps_max }} · descanso {{ clock(e.rest_seconds) }}
                       @if (e.rir_target) {
                         · {{ rirText(e.rir_target) }}
                       }
                     </span>
-                    @if (e.notes) {
-                      <span class="note">{{ e.notes }}</span>
-                    }
-                    @if (availability(e.exercise_id); as a) {
+                    @let a = availability(e.exercise_id);
+                    @if (a && a.status === 'bloqueado') {
                       @for (r of a.reasons; track r.text) {
-                        <span class="reason" [class.bad]="a.status === 'bloqueado'">
-                          <span class="pz-sr-only">{{
-                            a.status === 'bloqueado' ? 'No recomendado: ' : 'Aviso: '
-                          }}</span>{{ r.text }}
-                        </span>
-                      }
-                      @if (a.status === 'bloqueado') {
-                        <ion-button
-                          fill="outline"
-                          [attr.aria-label]="'Mi profesional autorizó ' + nameOf(e.exercise_id)"
-                          (click)="authorize(e.exercise_id, a)"
-                          >Mi entrenador o profesional lo autorizó</ion-button
+                        <span class="reason bad"
+                          ><span class="pz-sr-only">No recomendado: </span>{{ r.text | plain }}</span
                         >
                       }
+                      <ion-button
+                        fill="outline"
+                        [attr.aria-label]="'Me lo autorizaron: ' + nameOf(e.exercise_id)"
+                        (click)="authorize(e.exercise_id, a)"
+                        >Me lo autorizaron</ion-button
+                      >
+                    }
+                    @if (e.notes || (a && a.status !== 'bloqueado' && a.reasons.length)) {
+                      <details class="tech">
+                        <summary>
+                          {{ a && a.status !== 'bloqueado' && a.reasons.length ? 'Nota y aviso' : 'Nota' }}
+                        </summary>
+                        @if (e.notes) {
+                          <span class="note">{{ e.notes | plain }}</span>
+                        }
+                        @if (a && a.status !== 'bloqueado') {
+                          @for (r of a.reasons; track r.text) {
+                            <span class="reason"><span class="pz-sr-only">Aviso: </span>{{ r.text | plain }}</span>
+                          }
+                        }
+                      </details>
                     }
                   </li>
                 }
@@ -166,8 +169,7 @@ import { TermHelpComponent } from '../../shared/term-help.component';
             </details>
           }
 
-          <ion-button expand="block" class="use" (click)="use()">Usar esta rutina</ion-button>
-          <p class="hint">La abrimos en el creador con todo cargado. Revísala y guárdala cuando quieras.</p>
+          <ion-button expand="block" class="use" (click)="use()">Usar rutina</ion-button>
         }
       </div>
     </ion-content>
@@ -180,9 +182,20 @@ import { TermHelpComponent } from '../../shared/term-help.component';
       padding: var(--pz-space-4);
       margin: var(--pz-space-3) 0;
     }
-    .facts ul {
-      margin: 0 0 var(--pz-space-2);
-      padding-left: 1.2em;
+    .facts .nums {
+      margin: 0;
+      font-size: var(--pz-text-lg);
+    }
+    .facts .sub {
+      margin: var(--pz-space-1) 0 var(--pz-space-2);
+      color: var(--pz-text-2);
+    }
+    .tech summary {
+      min-height: var(--pz-target);
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      font-size: var(--pz-text-sm);
     }
     .blocked h2 {
       margin: 0 0 var(--pz-space-2);

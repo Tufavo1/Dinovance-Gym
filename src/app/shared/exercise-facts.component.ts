@@ -35,20 +35,25 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
           <ion-icon name="fitness-outline" aria-hidden="true"></ion-icon>
           <span><b>Sirve para:</b> {{ x.para }}</span>
         </li>
-        <li class="pro pz-fill-mint">
-          <ion-icon name="checkmark-circle-outline" aria-hidden="true"></ion-icon>
-          <span>{{ x.pros.join(' · ') }}</span>
-        </li>
-        <li class="con pz-fill-yellow">
-          <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
-          <span>{{ x.contras.join(' · ') }}</span>
-        </li>
       </ul>
+      <details class="pz-fold procon">
+        <summary>Pros y cuidados</summary>
+        <ul class="facts">
+          <li class="pro pz-fill-mint">
+            <ion-icon name="checkmark-circle-outline" aria-hidden="true"></ion-icon>
+            <span>{{ x.pros.join(' · ') }}</span>
+          </li>
+          <li class="con pz-fill-yellow">
+            <ion-icon name="alert-circle-outline" aria-hidden="true"></ion-icon>
+            <span>{{ x.contras.join(' · ') }}</span>
+          </li>
+        </ul>
+      </details>
     }
     @if (cleared()) {
       <p class="cleared" role="status">
-        Autorizado por tu profesional (lo declaraste tú). Las rutinas con este ejercicio no se podrán guardar con
-        cambios si retiras la autorización.
+        Autorizado por tu profesional (lo declaraste tú). Si lo retiras, las rutinas con este ejercicio no se guardan
+        con cambios.
         <ion-button fill="outline" size="small" (click)="revoke()">Retirar autorización</ion-button>
       </p>
     }

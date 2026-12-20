@@ -12,6 +12,7 @@ import {
   type AfterViewInit,
   type OnDestroy,
 } from '@angular/core';
+import { isDarkTheme } from './theme.service';
 import type * as ThreeSubset from './three-subset';
 import type {
   BufferGeometry,
@@ -381,7 +382,7 @@ export class BodyMapComponent implements AfterViewInit, OnDestroy {
   private buildScene() {
     const { Color, MeshStandardMaterial, SphereGeometry, CapsuleGeometry, Mesh, HemisphereLight, DirectionalLight } =
       this.three;
-    const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    const dark = isDarkTheme();
     // Base muy oscura: las zonas marcadas (rosa, menta, rojo claro) quedan a 3:1 o más sobre ella.
     const baseColor = new Color('#2e2840');
     const baseMat = new MeshStandardMaterial({ color: baseColor, roughness: 0.85, metalness: 0.02 });

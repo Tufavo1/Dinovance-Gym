@@ -43,6 +43,16 @@
                 "output": "/"
               },
               {
+                "glob": "theme-init.js",
+                "input": "src",
+                "output": "/"
+              },
+              {
+                "glob": "version.json",
+                "input": "src",
+                "output": "/"
+              },
+              {
                 "glob": "robots.txt",
                 "input": "src",
                 "output": "/"

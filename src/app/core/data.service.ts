@@ -28,12 +28,12 @@ export const IMPORT_BATCH = 200;
 /** Mensaje claro cuando la importación se corta a la mitad (tope diario, sesión, red). */
 export function importStopMessage(error: { message?: string; code?: string }, done: number, total: number): string {
   const full = quotaMessage(error);
-  if (full) return `${full} Se procesaron ${done} de ${total} entrenamientos; los ya importados se conservan.`;
+  if (full) return `${full} Se procesaron ${done} de ${total} entrenamientos. Los ya importados se conservan.`;
   const quota = /l[ií]mite|cuota|demasiad|too many|limit/i.test(error.message ?? '') || error.code === '53400';
   const why = quota
     ? 'Se alcanzó el límite de importación permitido por ahora.'
     : 'Falló la conexión o el servidor rechazó el lote.';
-  return `${why} Se procesaron ${done} de ${total} entrenamientos; vuelve a importar el mismo archivo más tarde: los ya importados se omiten.`;
+  return `${why} Se procesaron ${done} de ${total} entrenamientos. Vuelve a importar el mismo archivo más tarde: los ya importados se omiten.`;
 }
 
 /** Exportación, importación e historial de modificaciones de los datos propios. */

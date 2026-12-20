@@ -94,7 +94,7 @@ function returnDecision(state: ExerciseState, days: number, unitLabel = 'kg'): D
     },
     previous: { load: state.load },
     change: { load: state.load },
-    justification: `Pausa de ${days} ${plural(days, 'día', 'días')}: no subas la carga; retoma con ${load}.`,
+    justification: `Pausa de ${days} ${plural(days, 'día', 'días')}: no subas la carga y retoma con ${load}.`,
   };
 }
 

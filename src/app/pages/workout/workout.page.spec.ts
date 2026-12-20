@@ -695,7 +695,7 @@ describe('WorkoutPage: caracterización', () => {
   describe('cambio de ejercicio (swap)', () => {
     it('abre el selector, carga alternativas y reemplaza en la rutina con el motivo elegido', async () => {
       const { fixture, page, el } = await setup();
-      buttonByText(el, 'No me gusta, cambiar ejercicio')!.click();
+      buttonByText(el, 'Cambiar ejercicio')!.click();
       await settle(fixture);
       expect(page.swapOpen()).toBe(true);
       expect(alternatives).toHaveBeenCalledWith(expect.objectContaining({ id: 'routine-1' }), 'ex-bench');
@@ -1821,14 +1821,14 @@ describe('WorkoutPage: caracterización', () => {
           plan();
           const ctx = await setup();
           await start(ctx.fixture);
-          expect(ctx.page.lastTime()).toContain('5 × 30');
-          expect(text(ctx.el)).toContain('La vez pasada: 5 × 30');
+          expect(ctx.page.lastTime()).toContain('5 repeticiones con 30');
+          expect(text(ctx.el)).toContain('La vez pasada: 5 repeticiones con 30');
           await doneSet(ctx);
           await skipRest(ctx);
-          expect(ctx.page.lastTime()).toContain('3 × 42');
+          expect(ctx.page.lastTime()).toContain('3 repeticiones con 42');
           await doneSet(ctx);
           await skipRest(ctx);
-          expect(ctx.page.lastTime()).toContain('9 × 54'); // la serie principal con la principal
+          expect(ctx.page.lastTime()).toContain('9 repeticiones con 54'); // la serie principal con la principal
         });
 
         it('sin calentamiento equivalente en la sesión anterior no muestra nada', async () => {
@@ -1845,7 +1845,7 @@ describe('WorkoutPage: caracterización', () => {
           plan();
           const ctx = await setup();
           await start(ctx.fixture);
-          expect(ctx.page.lastTime()).toContain('5 × 30');
+          expect(ctx.page.lastTime()).toContain('5 repeticiones con 30');
           await doneSet(ctx);
           await skipRest(ctx);
           expect(ctx.page.lastTime()).toBeNull();

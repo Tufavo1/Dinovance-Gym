@@ -200,8 +200,8 @@ export function adviceFromEngine(input: AdviceInput, planned: PlanLike | null = 
     action === 'subir'
       ? `Con ${show(suggested)} empieza en ${target.repsMin} repeticiones y sube hasta ${target.repsMax}.`
       : action === 'bajar'
-        ? `Con ${show(suggested)} busca ${target.sets} × ${target.repsMin}-${target.repsMax} con buena técnica.`
-        : `Mantén ${show(current)}: ${target.sets} × ${target.repsMin}-${target.repsMax}, con ${target.rirMin} o ${target.rirMax} repeticiones en reserva. Sube repeticiones antes que carga.`;
+        ? `Con ${show(suggested)} busca ${target.sets} series de ${target.repsMin} a ${target.repsMax} con buena técnica.`
+        : `Mantén ${show(current)}: ${target.sets} series de ${target.repsMin} a ${target.repsMax}, con ${target.rirMin} o ${target.rirMax} repeticiones en reserva. Sube repeticiones antes que carga.`;
 
   return {
     action,

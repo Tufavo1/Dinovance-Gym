@@ -449,7 +449,7 @@ export function substitutionMatch(original: Exercise, candidate: Exercise): Subs
   reasons.push(
     samePattern
       ? `mismo patrón de movimiento (${patternName(original.movement_pattern).toLowerCase()})`
-      : 'patrón pendiente de revisión en alguno de los dos; coincide el tipo de ejercicio',
+      : 'patrón pendiente de revisión en alguno de los dos, pero coincide el tipo de ejercicio',
   );
   if (candidate.equipment !== original.equipment) {
     reasons.push(`con ${EQUIPMENT_ES[candidate.equipment ?? 'body only'] ?? 'otro equipo'}`);
@@ -1023,7 +1023,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
         if (cover.lower)
           coverageNotes.push(
             indirect.length > 0
-              ? `${volumeKeyName(key)}: sin ejercicio directo posible con tu equipo; trabajo indirecto en ${indirect.length} ejercicio(s).`
+              ? `${volumeKeyName(key)}: sin ejercicio directo posible con tu equipo, con trabajo indirecto en ${indirect.length} ejercicio(s).`
               : `${volumeKeyName(key)}: no hay ejercicio posible con tu equipo y limitaciones.`,
           );
       }
@@ -1147,7 +1147,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     );
   }
   for (const g of p.frequency.raised) {
-    notes.add(`${labelOf(FREQUENCY_GROUPS, g)}: subimos de 1× a 2× por semana, rinde más.`);
+    notes.add(`${labelOf(FREQUENCY_GROUPS, g)}: subimos de 1 a 2 veces por semana, rinde más.`);
   }
   const shortOf: string[] = [];
   for (const [g, want] of Object.entries(p.frequency.target)) {
@@ -1157,7 +1157,10 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
         .get(k)!
         .items.some((it) => !isTimed(it) && muscles.includes(exMap.get(it.exercise_id)?.primary_muscles[0] ?? '')),
     ).length;
-    if (got < want) shortOf.push(`${labelOf(FREQUENCY_GROUPS, g).toLowerCase()} ${got}× (pediste ${want}×)`);
+    if (got < want)
+      shortOf.push(
+        `${labelOf(FREQUENCY_GROUPS, g).toLowerCase()} ${got} ${plural(got, 'vez', 'veces')} (pediste ${want})`,
+      );
   }
   if (shortOf.length > 0) notes.add(`Con tus ${p.daysPerWeek} días quedó: ${shortOf.join(', ')}.`);
 
@@ -1243,7 +1246,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add('Retomas: ejercicios básicos y poco peso.');
   }
   if (p.starterVolume) {
-    notes.add('Empiezas con 2 series por ejercicio para adaptarte; las series suben con tu progreso.');
+    notes.add('Empiezas con 2 series por ejercicio para adaptarte. Las series suben con tu progreso.');
   }
   if (p.poorSleep) {
     notes.add('Duermes poco: menos series. Dormir 7-8 h ayuda mucho.');
@@ -1256,7 +1259,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
     notes.add(
       r0 === 0
         ? `Termina cada serie cerca del fallo (máx. ${r1} ${plural(r1, 'repetición', 'repeticiones')} en reserva).`
-        : `Termina cada serie con ${r0}-${r1} repeticiones en reserva; la técnica va primero.`,
+        : `Termina cada serie con ${r0}-${r1} repeticiones en reserva. La técnica va primero.`,
     );
     notes.add('Calienta: 5 min de cardio suave y 1 serie liviana.');
     notes.add('Cuando completes todas las repeticiones, sube un poco el peso.');
@@ -1349,7 +1352,7 @@ export function generateRoutine(input: GeneratorInput): GeneratedRoutine {
       const group = BIG_GROUP_LABEL[key];
       volumeWarnings.push({ group, sets, min: minSets, reason });
       notes.add(
-        `${GROUP_ES[group]}: ${String(sets).replace('.', ',')} ${plural(sets, 'serie semanal', 'series semanales')} (ideal ≥${minSets}). ${REASON_TEXT[reason]}`,
+        `${GROUP_ES[group]}: ${String(sets).replace('.', ',')} ${plural(sets, 'serie semanal', 'series semanales')} (ideal: ${minSets} o más). ${REASON_TEXT[reason]}`,
       );
     }
   }

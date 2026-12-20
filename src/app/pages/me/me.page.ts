@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, inject, signal, type OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
+import { IonButton } from '@ionic/angular/ion-button';
 import { IonContent } from '@ionic/angular/ion-content';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonIcon } from '@ionic/angular/ion-icon';
@@ -21,6 +22,8 @@ import {
   schoolOutline,
 } from 'ionicons/icons';
 
+import { AppUpdateService } from '../../core/app-update.service';
+import { APP_VERSION, RELEASES_URL } from '../../core/app-version';
 import { AuthService } from '../../core/auth.service';
 import { ExerciseService } from '../../core/exercise.service';
 import { MessageService } from '../../core/message.service';
@@ -37,6 +40,7 @@ import { goalLabel } from '../../shared/goal-label';
 import { presentFeedbackToast } from '../../shared/feedback-toast';
 import { askGear } from '../../shared/gear-modal.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
+import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
 
 interface MeLink {
   url: string;
@@ -60,7 +64,17 @@ interface MeGroup {
 /** Pestaña "Tú": tu nombre y tu objetivo arriba y, debajo, tus ajustes agrupados por tema. */
 @Component({
   selector: 'app-me',
-  imports: [RouterLink, IonHeader, IonToolbar, IonTitle, IonContent, IonIcon, TabBarComponent, TermHelpComponent],
+  imports: [
+    RouterLink,
+    IonButton,
+    IonHeader,
+    IonToolbar,
+    IonTitle,
+    IonContent,
+    IonIcon,
+    TabBarComponent,
+    TermHelpComponent,
+  ],
   template: `
     <ion-header>
       <ion-toolbar>
@@ -84,9 +98,7 @@ interface MeGroup {
           <div class="rows">
             <a class="row" routerLink="/perfil">
               <span class="ico" aria-hidden="true"><ion-icon name="person-outline"></ion-icon></span>
-              <span class="txt"
-                ><span class="t">Mi perfil</span><span class="d">Tus respuestas, objetivo y salud</span></span
-              >
+              <span class="txt"><span class="t">Mi perfil</span><span class="d">Objetivo y salud</span></span>
               <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
             </a>
           </div>
@@ -136,34 +148,32 @@ interface MeGroup {
               </label>
             }
           </fieldset>
-          <p class="hint">Cambiar de modo no borra ni modifica tus rutinas, tu historial ni tus datos.</p>
+          <p class="hint">Cambiar de modo no borra tus datos.</p>
         </section>
 
-        <section class="grp" aria-labelledby="g-esfuerzo">
-          <h2 id="g-esfuerzo">Cómo medir el esfuerzo</h2>
-          <p class="hint">
-            Después de cada serie anotas qué tan cerca del límite quedaste. Elige la forma que te resulte más natural:
-            es lo mismo contado al revés.
-          </p>
-          <fieldset class="modes" [disabled]="!tm.loaded() || savingScale()">
-            <legend class="pz-sr-only">Cómo medir el esfuerzo</legend>
-            @for (c of scaleChoices; track c.value) {
-              <label class="mode" [class.on]="c.value === shownScale()">
-                <input
-                  type="radio"
-                  name="effort-scale"
-                  [value]="c.value"
-                  [checked]="c.value === shownScale()"
-                  (change)="chooseScale(c.value)"
-                />
-                <span class="t">{{ c.label }}</span>
-                <span class="d">{{ c.detail }}</span>
-              </label>
-            }
-          </fieldset>
-          <app-term-help term="rir"></app-term-help>
-          <app-term-help term="rpe"></app-term-help>
-        </section>
+        @if (!tm.isBasic()) {
+          <section class="grp" aria-labelledby="g-esfuerzo">
+            <h2 id="g-esfuerzo">Medir el esfuerzo</h2>
+            <fieldset class="modes" [disabled]="!tm.loaded() || savingScale()">
+              <legend class="pz-sr-only">Cómo medir el esfuerzo</legend>
+              @for (c of scaleChoices; track c.value) {
+                <label class="mode" [class.on]="c.value === shownScale()">
+                  <input
+                    type="radio"
+                    name="effort-scale"
+                    [value]="c.value"
+                    [checked]="c.value === shownScale()"
+                    (change)="chooseScale(c.value)"
+                  />
+                  <span class="t">{{ c.label }}</span>
+                  <span class="d">{{ c.detail }}</span>
+                </label>
+              }
+            </fieldset>
+            <app-term-help term="rir"></app-term-help>
+            <app-term-help term="rpe"></app-term-help>
+          </section>
+        }
 
         @for (g of groups; track g.title) {
           <section class="grp" [attr.aria-labelledby]="'g-' + $index">
@@ -190,13 +200,82 @@ interface MeGroup {
           </section>
         }
 
+        <section class="grp" aria-labelledby="g-tema">
+          <h2 id="g-tema">Apariencia</h2>
+          <fieldset class="modes">
+            <legend class="pz-sr-only">Apariencia</legend>
+            @for (o of themeOptions; track o.value) {
+              <label class="mode compact" [class.on]="o.value === theme.mode()">
+                <input
+                  type="radio"
+                  name="theme"
+                  [value]="o.value"
+                  [checked]="o.value === theme.mode()"
+                  (change)="theme.set(o.value)"
+                />
+                <span class="t">{{ o.label }}</span>
+                @if (o.value === 'auto') {
+                  <span class="d">Sigue a tu teléfono</span>
+                }
+              </label>
+            }
+          </fieldset>
+        </section>
+
+        <section class="grp" aria-labelledby="g-version">
+          <h2 id="g-version">Versión de la app</h2>
+          <div class="ver">
+            <p class="v">Versión {{ version() }}</p>
+            <div class="status" role="status" aria-live="polite">
+              @switch (update.state().kind) {
+                @case ('checking') {
+                  <p>Buscando…</p>
+                }
+                @case ('current') {
+                  <p>Estás al día.</p>
+                }
+                @case ('error') {
+                  <p>No pudimos buscar. Revisa tu internet.</p>
+                }
+                @case ('available') {
+                  @if (available(); as a) {
+                    <p>
+                      <strong>Hay una versión nueva: {{ a.version }}</strong>
+                    </p>
+                    @if (a.notes.length) {
+                      <ul>
+                        @for (n of a.notes; track n) {
+                          <li>{{ n }}</li>
+                        }
+                      </ul>
+                    }
+                  }
+                }
+              }
+            </div>
+            @if (available()) {
+              @if (update.native) {
+                <a class="dl" [href]="releasesUrl" target="_blank" rel="noopener noreferrer">Descargar</a>
+              } @else {
+                <ion-button expand="block" (click)="applyUpdate()">Actualizar</ion-button>
+              }
+            } @else {
+              <ion-button
+                expand="block"
+                fill="outline"
+                [disabled]="update.state().kind === 'checking'"
+                (click)="checkUpdate()"
+                >Buscar actualización</ion-button
+              >
+            }
+          </div>
+        </section>
+
         <section class="grp out" aria-label="Sesión">
           <div class="rows">
             <button type="button" class="row" (click)="logout()">
               <span class="ico" aria-hidden="true"><ion-icon name="log-out-outline"></ion-icon></span>
-              <span class="txt"
-                ><span class="t">Cerrar sesión</span><span class="d">Salir de tu cuenta aquí</span></span
-              >
+              <span class="txt"><span class="t">Cerrar sesión</span><span class="d">Salir de tu cuenta</span></span>
             </button>
           </div>
         </section>
@@ -285,6 +364,46 @@ interface MeGroup {
       margin: var(--pz-space-2) 0 0;
       color: var(--pz-text-2);
       font-size: var(--pz-text-sm);
+    }
+    .mode.compact {
+      min-height: var(--pz-target);
+      justify-content: center;
+    }
+    .ver {
+      padding: var(--pz-space-4);
+      border: var(--pz-border-card) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+      background: var(--pz-surface);
+      box-shadow: var(--pz-shadow);
+    }
+    .ver p {
+      margin: 0 0 var(--pz-space-2);
+    }
+    .ver .v {
+      font-family: var(--pz-font-display);
+      font-size: var(--pz-display-1);
+      font-weight: 700;
+    }
+    .ver ul {
+      margin: 0 0 var(--pz-space-3);
+      padding-left: 1.2em;
+    }
+    .ver .status {
+      min-height: 1.5em;
+    }
+    .dl {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: var(--pz-target);
+      padding: 0 var(--pz-space-4);
+      border: var(--pz-border-card) solid var(--pz-ink);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-accent);
+      color: var(--pz-on-accent);
+      box-shadow: var(--pz-shadow-btn);
+      font-weight: 700;
+      text-decoration: none;
     }
     .grp.out {
       margin-top: var(--pz-space-5);
@@ -395,11 +514,20 @@ export class MePage implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly tm = inject(TrainingModeService);
   readonly msgs = inject(MessageService);
+  readonly theme = inject(ThemeService);
+  readonly update = inject(AppUpdateService);
+  readonly themeOptions = THEME_OPTIONS;
+  readonly releasesUrl = RELEASES_URL;
+  readonly version = signal(APP_VERSION);
+  readonly available = computed(() => {
+    const s = this.update.state();
+    return s.kind === 'available' ? s : null;
+  });
 
   readonly groups: readonly MeGroup[] = [
     {
       title: 'Entrenar en pareja',
-      links: [{ url: '/pareja', icon: 'heart-outline', title: 'Mi pareja', detail: 'Compartir rutina y comparar' }],
+      links: [{ url: '/pareja', icon: 'heart-outline', title: 'Mi pareja', detail: 'Compartir y comparar' }],
     },
     {
       title: 'Mensajes',
@@ -408,7 +536,7 @@ export class MePage implements OnInit {
           url: '/mensajes',
           icon: 'chatbubble-ellipses-outline',
           title: 'Mensajes',
-          detail: 'Avisos y recomendaciones',
+          detail: 'Avisos',
           badge: true,
         },
       ],
@@ -420,15 +548,15 @@ export class MePage implements OnInit {
           url: '/mis-datos',
           icon: 'folder-open-outline',
           title: 'Mis datos',
-          detail: 'Descargar, importar o borrar',
+          detail: 'Exportar, importar o borrar',
         },
       ],
     },
     {
       title: 'Cómo funciona la app',
       links: [
-        { url: '/glosario', icon: 'school-outline', title: 'Glosario', detail: 'Qué significa cada palabra técnica' },
-        { url: '/ciencia', icon: 'school-outline', title: 'La ciencia', detail: 'Estudios detrás de tu rutina' },
+        { url: '/glosario', icon: 'school-outline', title: 'Glosario', detail: 'Qué significa cada término' },
+        { url: '/ciencia', icon: 'school-outline', title: 'La ciencia', detail: 'Estudios detrás de tus rutinas' },
       ],
     },
   ];
@@ -436,10 +564,7 @@ export class MePage implements OnInit {
   readonly modeChoices: readonly ModeChoice[] = TRAINING_MODES.map((value) => ({
     value,
     label: TRAINING_MODE_LABELS[value],
-    detail:
-      value === 'basico'
-        ? 'Lo esencial: series, repeticiones, peso y cómo te sentiste. Sin siglas ni cifras técnicas.'
-        : 'Todo el detalle: repeticiones en reserva (RIR y RPE), fuerza estimada (1RM), volumen por músculo e informe completo.',
+    detail: value === 'basico' ? 'Lo esencial, sin siglas.' : 'Todo el detalle: RIR, RPE, 1RM e informe.',
   }));
   /** Modo elegido mientras se guarda (null = el del perfil). Si falla, vuelve al del perfil. */
   private readonly pendingMode = signal<TrainingMode | null>(null);
@@ -447,8 +572,8 @@ export class MePage implements OnInit {
   readonly savingMode = computed(() => this.pendingMode() !== null);
 
   readonly scaleChoices: readonly { value: EffortScale; label: string; detail: string }[] = [
-    { value: 'rir', label: 'RIR', detail: 'Cuántas repeticiones te quedaban en el tanque. 0 = no podías más.' },
-    { value: 'rpe', label: 'RPE', detail: 'Qué tan duro fue, del 1 al 10. 10 = no podías más.' },
+    { value: 'rir', label: 'RIR', detail: 'Repeticiones que te quedaban. 0 es el límite.' },
+    { value: 'rpe', label: 'RPE', detail: 'Qué tan duro fue, de 1 a 10. 10 es el límite.' },
   ];
   private readonly pendingScale = signal<EffortScale | null>(null);
   readonly shownScale = computed(() => this.pendingScale() ?? this.profiles.health()?.effort_scale ?? 'rir');
@@ -473,7 +598,7 @@ export class MePage implements OnInit {
   /** Cuántos ejercicios propios tengo (los de mi pareja no cuentan). */
   readonly ownDetail = computed(() => {
     const n = this.own.mine().length;
-    return n > 0 ? count(n, 'ejercicio propio', 'ejercicios propios') : 'Crea los que no están en el catálogo';
+    return n > 0 ? count(n, 'ejercicio propio', 'ejercicios propios') : 'Crea los que faltan';
   });
 
   readonly goal = computed(() => goalLabel(this.profiles.health()?.goal));
@@ -505,9 +630,18 @@ export class MePage implements OnInit {
   }
 
   ngOnInit() {
+    void this.update.installedVersion().then((v) => this.version.set(v));
     void this.msgs.refresh();
     // El conteo de ejercicios propios sale del catálogo; si no carga, queda el texto de invitación.
     void this.catalog.ensureLoaded().catch(() => undefined);
+  }
+
+  checkUpdate() {
+    void this.update.check();
+  }
+
+  applyUpdate() {
+    void this.update.activate();
   }
 
   firstName(): string {

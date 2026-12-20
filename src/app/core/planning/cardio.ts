@@ -109,7 +109,7 @@ export function planNextRun(input: RunPlanInput): RunPlan {
       'C2',
       s.km,
       s.min,
-      `Más fuerza: no aumentes la carrera; máximo igual a tu más larga (${longestText}).`,
+      `Más fuerza: no aumentes la carrera, con un máximo igual a tu más larga (${longestText}).`,
     );
   }
   const s = scale(MAX_INCREASE_PCT);

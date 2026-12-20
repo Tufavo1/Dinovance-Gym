@@ -74,6 +74,7 @@ export interface PrimaryAction {
     }
     .actions .nav {
       margin: 0;
+      flex: none;
       width: 56px;
       min-height: 56px;
       --padding-start: 0;
@@ -119,7 +120,8 @@ export interface PrimaryAction {
       margin-top: 1px;
     }
     .actions .main {
-      flex: 1;
+      flex: 1 1 0;
+      min-width: 0;
       margin: 0;
       min-height: 56px;
     }

@@ -1,4 +1,5 @@
 import { Component, computed, input } from '@angular/core';
+import { PlainPipe } from './plain-symbols';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { addIcons } from 'ionicons';
 import { alertCircle, checkmarkCircle, warning } from 'ionicons/icons';
@@ -12,19 +13,19 @@ const VERDICT: Record<CompatVerdict, { title: string; icon: string; tone: string
     title: 'Recomendable para ti',
     icon: 'checkmark-circle',
     tone: 'ok',
-    help: 'No vemos nada en tu perfil que choque con esta rutina.',
+    help: '',
   },
   con_ajustes: {
     title: 'Recomendable con ajustes',
     icon: 'warning',
     tone: 'warn',
-    help: 'Sirve, pero conviene cambiar algo antes de usarla.',
+    help: 'Cambia algo antes de usarla.',
   },
   no_recomendable: {
     title: 'No recomendable para ti',
     icon: 'alert-circle',
     tone: 'bad',
-    help: 'Por tu salud, mejor elige otra rutina. Si un profesional te la indicó, consúltale.',
+    help: 'Por tu salud, mejor elige otra. Si te la indicó un profesional, consúltale.',
   },
 };
 
@@ -34,27 +35,39 @@ const VERDICT: Record<CompatVerdict, { title: string; icon: string; tone: string
  */
 @Component({
   selector: 'app-compat-summary',
-  imports: [IonIcon],
+  imports: [PlainPipe, IonIcon],
   template: `
     <section class="box" [class]="'box ' + v().tone" [attr.aria-labelledby]="'compat-' + uid">
       <h3 [id]="'compat-' + uid">
         <ion-icon [name]="v().icon" aria-hidden="true"></ion-icon>
         <span><span class="q">¿Es recomendable para mí?</span> {{ v().title }}</span>
       </h3>
-      <p class="help">{{ v().help }}</p>
+      @if (v().help) {
+        <p class="help">{{ v().help }}</p>
+      }
       @if (result().reasons.length) {
         <ul>
-          @for (r of result().reasons; track r.text) {
-            <li>{{ r.text }}</li>
+          @for (r of firstReasons(); track r.text) {
+            <li>{{ r.text | plain }}</li>
           }
         </ul>
+        @if (moreReasons().length) {
+          <details class="more">
+            <summary>Ver {{ moreReasons().length }} más</summary>
+            <ul>
+              @for (r of moreReasons(); track r.text) {
+                <li>{{ r.text | plain }}</li>
+              }
+            </ul>
+          </details>
+        }
       }
       @if (result().blocked.length) {
-        <p class="sub">Ejercicios que hoy no te convienen:</p>
+        <p class="sub">No te convienen hoy:</p>
         <ul>
           @for (b of result().blocked; track b.exerciseId + b.dayIndex) {
             <li>
-              <strong>{{ nameOf(b.exerciseId) }}</strong> (día {{ b.dayIndex }}): {{ b.reason }}
+              <strong>{{ nameOf(b.exerciseId) }}</strong> (día {{ b.dayIndex }}): {{ b.reason | plain }}
             </li>
           }
         </ul>
@@ -106,6 +119,12 @@ const VERDICT: Record<CompatVerdict, { title: string; icon: string; tone: string
     li + li {
       margin-top: var(--pz-space-1);
     }
+    .more summary {
+      min-height: var(--pz-target);
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
     .sub {
       margin: var(--pz-space-3) 0 0;
       font-weight: 700;
@@ -118,6 +137,13 @@ export class CompatSummaryComponent {
   readonly result = input.required<CompatibilityResult>();
   readonly catalog = input.required<ReadonlyMap<string, Exercise>>();
   readonly v = computed(() => VERDICT[this.result().verdict]);
+  /** Con salud en juego (no recomendable) se muestran todos los motivos; si no, el primero y el resto plegado. */
+  readonly firstReasons = computed(() =>
+    this.result().verdict === 'no_recomendable' ? this.result().reasons : this.result().reasons.slice(0, 1),
+  );
+  readonly moreReasons = computed(() =>
+    this.result().verdict === 'no_recomendable' ? [] : this.result().reasons.slice(1),
+  );
 
   constructor() {
     addIcons({ checkmarkCircle, warning, alertCircle });

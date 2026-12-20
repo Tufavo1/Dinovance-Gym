@@ -33,6 +33,7 @@ function check(origin: string, text: string | null | undefined, max = MAX_MAIN):
   if (text.length > max) offenders.add(`[${origin}] (${text.length}) ${text}`);
   if (/\([^)]*\(/.test(text)) offenders.add(`[${origin}] paréntesis anidados: ${text}`);
   if (/\bx\d/.test(text)) offenders.add(`[${origin}] multiplicador: ${text}`);
+  if (/[;=≈~→≥≤×]/.test(text)) offenders.add(`[${origin}] símbolo que la gente no entiende: ${text}`);
   if (/\breps?\b/i.test(text)) offenders.add(`[${origin}] usa "reps": ${text}`);
   if (/(?<!, )\b1 repeticiones\b|\b[02-9] repetición\b|\bte (quedaban|quedaron|sobraban) 1 repetici/.test(text))
     offenders.add(`[${origin}] concordancia: ${text}`);

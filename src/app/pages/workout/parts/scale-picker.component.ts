@@ -37,7 +37,7 @@ import { Component, ElementRef, computed, inject, input, output } from '@angular
     }
     .dot {
       min-height: 56px;
-      min-width: 56px;
+      min-width: 0;
       border: 2px solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
       background: var(--pz-surface);

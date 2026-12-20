@@ -12,6 +12,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { PlainPipe } from '../../shared/plain-symbols';
 import { AlertController } from '@ionic/angular/alert-controller';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -209,6 +210,7 @@ const GUIDE_OPTIONS = [
 @Component({
   selector: 'app-workout',
   imports: [
+    PlainPipe,
     ExerciseFactsComponent,
     IonHeader,
     IonToolbar,
@@ -349,42 +351,45 @@ const GUIDE_OPTIONS = [
                   (click)="zoom.set(true)"
                 >
                   <img [src]="src" alt="" width="640" height="480" decoding="async" />
-                  <span class="zoom-hint" aria-hidden="true">Toca para ampliar</span>
                 </button>
               } @else {
                 <div class="media"><span class="no-img">Sin imagen</span></div>
               }
               <ion-button fill="clear" size="small" class="swap-btn" (click)="openSwap()">
-                <ion-icon slot="start" name="swap-horizontal"></ion-icon> No me gusta, cambiar ejercicio
+                <ion-icon slot="start" name="swap-horizontal"></ion-icon> Cambiar ejercicio
               </ion-button>
 
               <app-exercise-facts [exercise]="c.ex" (oneRmChanged)="reloadOneRms()"></app-exercise-facts>
 
-              <p class="block-title"><ion-icon name="location-outline" aria-hidden="true"></ion-icon> Cómo colocarte</p>
-              <ul class="cues">
-                @for (cue of c.setup; track cue) {
-                  <li>{{ cue }}</li>
-                }
-              </ul>
-
-              <p class="block-title">
-                <ion-icon name="checkmark-circle-outline" aria-hidden="true"></ion-icon> Cómo hacerlo
-              </p>
-              <ul class="cues">
-                @for (cue of c.cues; track cue) {
-                  <li>{{ cue }}</li>
-                }
-              </ul>
+              <details class="why how">
+                <summary>Cómo hacerlo</summary>
+                <p class="block-title">
+                  <ion-icon name="location-outline" aria-hidden="true"></ion-icon> Cómo colocarte
+                </p>
+                <ul class="cues">
+                  @for (cue of c.setup; track cue) {
+                    <li>{{ cue | plain }}</li>
+                  }
+                </ul>
+                <p class="block-title">
+                  <ion-icon name="checkmark-circle-outline" aria-hidden="true"></ion-icon> Movimiento
+                </p>
+                <ul class="cues">
+                  @for (cue of c.cues; track cue) {
+                    <li>{{ cue | plain }}</li>
+                  }
+                </ul>
+              </details>
 
               @if (!c.timed && c.item.notes) {
                 <p class="block-title">Nota del ejercicio</p>
-                <p class="item-note">{{ c.item.notes }}</p>
+                <p class="item-note">{{ c.item.notes | plain }}</p>
               }
 
               @if (c.item.rationale) {
                 <details class="why">
                   <summary>¿Por qué este ejercicio?</summary>
-                  <p>{{ c.item.rationale }}</p>
+                  <p>{{ c.item.rationale | plain }}</p>
                 </details>
               }
 
@@ -411,27 +416,26 @@ const GUIDE_OPTIONS = [
                       Propuesta: <strong>{{ loadText(c.advice.suggested, c.advice.settings) }}</strong>.
                     }
                     @if (adviceCue(); as cue) {
-                      <strong>{{ cue }}.</strong>
+                      <strong>{{ cue | plain }}.</strong>
                     } @else {
-                      {{ c.advice.reason }}
+                      {{ c.advice.reason | plain }}
                     }
                   </p>
                   @if (c.advice.nextGoal && !adviceCue()) {
-                    <p class="hint"><strong>Hoy:</strong> {{ c.advice.nextGoal }}</p>
+                    <p class="hint"><strong>Hoy:</strong> {{ c.advice.nextGoal | plain }}</p>
                   }
                   @if (oneRmLine(c); as rm) {
                     <p class="hint rm-line">{{ rm }}</p>
                   }
                   @if (c.advice.reference) {
-                    <p class="hint ref">{{ c.advice.reference }}</p>
+                    <p class="hint ref">{{ c.advice.reference | plain }}</p>
                   }
                   @if (c.advice.settings.kind === 'asistido') {
                     <p class="hint">Más asistencia = más fácil.</p>
                   }
-                  <p class="hint">Tú decides la carga: se guarda lo que registres.</p>
                 </section>
               } @else if (c.advice.reason) {
-                <p class="hint">{{ c.advice.reason }}</p>
+                <p class="hint">{{ c.advice.reason | plain }}</p>
                 <button type="button" class="link" (click)="settingsOpen.set(true)">
                   ¿Usas lastre o asistencia? Configurar carga
                 </button>
@@ -446,8 +450,7 @@ const GUIDE_OPTIONS = [
               } @else {
                 <p class="todo">
                   <ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon>
-                  {{ c.advice.loadable ? 'Prepara el peso y toca' : 'Colócate y toca' }}
-                  <strong>Empezar</strong>. Las flechas cambian de ejercicio.
+                  Toca <strong>Empezar</strong>.
                 </p>
               }
             }
@@ -588,7 +591,7 @@ const GUIDE_OPTIONS = [
                 [key]="'rating:' + id"
                 [number]="num('rating:' + id)"
                 [title]="exerciseLabel(id)"
-                hint="Califícalo de 1 a 10."
+                hint="De 1 a 10."
                 [answered]="isAnswered('rating:' + id)"
                 [invalid]="isInvalid('rating:' + id)"
               >
@@ -649,7 +652,7 @@ const GUIDE_OPTIONS = [
               [hint]="
                 tm.sessionFeel() === 'faces'
                   ? 'Elige la carita que mejor describe cómo fue el entrenamiento de hoy.'
-                  : '1 es muy suave, como caminar; 10 es lo más duro que puedes.'
+                  : '1 es muy suave, como caminar. 10 es lo más duro que puedes.'
               "
               [answered]="isAnswered('session_rpe')"
               [invalid]="isInvalid('session_rpe')"
@@ -677,7 +680,7 @@ const GUIDE_OPTIONS = [
               key="readiness"
               [number]="num('readiness')"
               title="¿Cómo llegaste hoy?"
-              hint="1 = muy cansado/a, 5 = recuperado/a."
+              hint="1 es muy cansado y 5 recuperado."
               [answered]="isAnswered('readiness')"
               [invalid]="isInvalid('readiness')"
             >
@@ -764,7 +767,7 @@ const GUIDE_OPTIONS = [
               key="guide_rating"
               [number]="num('guide_rating')"
               title="¿Te sirvió la guía de hoy?"
-              hint="Indicaciones, peso recomendado y orden de los ejercicios."
+              hint="Indicaciones, pesos y orden."
               [answered]="isAnswered('guide_rating')"
               [invalid]="isInvalid('guide_rating')"
             >
@@ -916,7 +919,7 @@ const GUIDE_OPTIONS = [
                 }
                 <span>
                   <strong>{{ altName(a) }}</strong>
-                  <small>{{ a.item.sets }} × {{ repsText(a.item) }} · {{ equipmentLabel(a) }}</small>
+                  <small>{{ setsText(a.item.sets) }} de {{ repsText(a.item) }} · {{ equipmentLabel(a) }}</small>
                   @if (a.why) {
                     <small class="alt-why">Equivalente por: {{ a.why }}</small>
                   }
@@ -1459,7 +1462,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     const load = this.weight() ?? c.advice.suggested;
     const pct = load === null ? null : percentOfOneRm(load, manual.kg);
     const rm = this.tm.isBasic() ? 'máximo' : '1RM';
-    return `Según tu ${rm} del ${formatDay(manual.measured_on)}${pct !== null ? ` · esta carga es ≈ ${pct} % de tu ${rm}` : ''}.`;
+    return `Según tu ${rm} del ${formatDay(manual.measured_on)}${pct !== null ? ` · esta carga es un ${pct} % de tu ${rm}` : ''}.`;
   }
 
   // ---------- Antes de empezar (resumen, tiempo y movilidad) ----------
@@ -1484,7 +1487,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       const ex = this.catalog.byId().get(i.exercise_id);
       return {
         name: ex ? exerciseName(ex) : 'Ejercicio no disponible',
-        detail: `${i.sets} × ${this.repsText(i)}`,
+        detail: `${this.setsText(i.sets)} de ${this.repsText(i)}`,
       };
     }),
   );
@@ -1543,7 +1546,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     // Si el plan del motor ya trae sus series de aproximación, esas mandan: no se repiten.
     if (this.current()?.plan?.set_plan.some((x) => x.kind === 'aproximacion')) return [];
     if (this.index() !== 0 || w === null || w <= 0) return [];
-    return APPROACH_SETS.percents.map((p) => `${p} % → ${formatKg(Math.round(((w * p) / 100) * 2) / 2, 1)}`);
+    return APPROACH_SETS.percents.map((p) => `${p} %: ${formatKg(Math.round(((w * p) / 100) * 2) / 2, 1)}`);
   }
 
   /** Objetivo de hoy en la escala elegida ("RPE 8-9"). */
@@ -1758,9 +1761,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
       seconds: timed ? secondsFrom(item.notes) : 0,
       target: timed
         ? item.sets > 1
-          ? `${item.sets} × ${this.fmt(secondsFrom(item.notes))}`
+          ? `${this.setsText(item.sets)} de ${this.fmt(secondsFrom(item.notes))}`
           : this.fmt(secondsFrom(item.notes))
-        : `${item.sets} × ${this.repsText(item)}`,
+        : `${this.setsText(item.sets)} de ${this.repsText(item)}`,
     };
   });
 
@@ -1884,7 +1887,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     if (!set) return null;
     return set.load === null
       ? `${set.reps} repeticiones`
-      : `${set.reps} × ${formatLoad(set.load, last.unit, c.advice.settings.unitLabel)}`;
+      : `${set.reps} repeticiones con ${formatLoad(set.load, last.unit, c.advice.settings.unitLabel)}`;
   });
 
   readonly nextItem = computed(() => {
@@ -2754,6 +2757,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return `${this.target[0]}-${this.target[1]}`;
   }
 
+  /** «3 series» o «1 serie». */
+  setsText(n: number): string {
+    return `${n} ${n === 1 ? 'serie' : 'series'}`;
+  }
+
   repsText(item: Pick<StoredExercise, 'reps_min' | 'reps_max'>): string {
     return item.reps_min === item.reps_max ? `${item.reps_min}` : `${item.reps_min}-${item.reps_max}`;
   }
@@ -2840,9 +2848,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     return [
       `Haz ${item.sets} series de ${this.repsWords(item)} repeticiones.`,
       ...(rest ? [rest] : []),
-      lo === hi
-        ? `Termina cada serie cuando te queden ${lo} repeticiones más.`
-        : `Termina cada serie cuando te queden ${lo} o ${hi} repeticiones más.`,
+      lo === hi ? `Deja ${lo} repeticiones de margen.` : `Deja ${lo} o ${hi} repeticiones de margen.`,
     ];
   }
 

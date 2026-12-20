@@ -21,7 +21,7 @@ describe('PrestartComponent (antes de ▶ Empezar)', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([]), trainingModeProvider('avanzado')] });
     const f = TestBed.createComponent(PrestartComponent);
     f.componentRef.setInput('dayName', 'Día 1 · Pecho');
-    f.componentRef.setInput('rows', [{ name: 'Press de banca', detail: '4 × 8-10' }]);
+    f.componentRef.setInput('rows', [{ name: 'Press de banca', detail: '4 series de 8-10' }]);
     f.componentRef.setInput('trainingMinutes', 70);
     f.componentRef.setInput('mobility', mobilityFor([], new Map(), { injuries: [] }));
     f.componentRef.setInput('fitFn', fitFn);
@@ -32,7 +32,9 @@ describe('PrestartComponent (antes de ▶ Empezar)', () => {
     f.detectChanges();
     const el = f.nativeElement as HTMLElement;
     const click = (text: string) => {
-      const b = [...el.querySelectorAll<HTMLElement>('ion-button')].find((x) => x.textContent?.includes(text));
+      const b = [...el.querySelectorAll<HTMLElement>('ion-button')].find(
+        (x) => x.textContent?.includes(text) || x.getAttribute('aria-label')?.includes(text),
+      );
       expect(b, `botón "${text}"`).toBeTruthy();
       b!.click();
       f.detectChanges();
@@ -43,7 +45,7 @@ describe('PrestartComponent (antes de ▶ Empezar)', () => {
   it('el resumen incluye la movilidad en el tiempo y no recorta nada por defecto', () => {
     const { f, el, fits } = mount();
     const total = Math.round(70 + f.componentInstance.mobility().minutes);
-    expect(el.textContent).toContain(`≈ ${total} min`);
+    expect(el.textContent).toContain(`unos ${total} min`);
     expect(el.textContent).toContain('Press de banca');
     expect(fits).toEqual([]);
   });

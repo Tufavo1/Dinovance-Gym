@@ -79,7 +79,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
     text:
       pg.approach === 'alta_intensidad'
         ? '1–2 series cerca del fallo (estilo Mentzer). Ahorra tiempo, pero más series crecen más.'
-        : 'Pesados: 6–10 repeticiones, descanso 2–3 min. Aislados: 10–15 repeticiones, ~75 s.',
+        : 'Pesados: 6–10 repeticiones, descanso de 2 a 3 min. Aislados: 10–15 repeticiones, unos 75 s.',
     refs:
       pg.approach === 'alta_intensidad'
         ? ['krieger2010-sets', 'androulakis2020-med', 'mentzer-heavyduty']
@@ -117,7 +117,7 @@ export function principlesFor(p: AthleteProfile, rows: VolumeRow[]): Principle[]
   if (p.strength || Object.keys(p.marks).length > 0) {
     out.push({
       title: 'Tus marcas de fuerza',
-      text: 'Tu máximo se estima con pocas repeticiones (fiable hasta ~10) y define tus cargas de partida.',
+      text: 'Tu máximo se estima con pocas repeticiones (fiable hasta unas 10) y define tus cargas de partida.',
       refs: ['lesuer1997-1rm', 'brzycki1993-1rm', 'rippetoe-standards'],
     });
   }

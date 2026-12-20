@@ -46,7 +46,11 @@ export const LOAD_KIND_OPTIONS: { value: LoadKind; label: string; hint: string }
   { value: 'por_lado', label: 'Por lado', hint: 'Peso de cada mancuerna o de cada lado.' },
   { value: 'corporal', label: 'Peso corporal', hint: 'Sin carga externa (dominadas, flexiones…).' },
   { value: 'lastre', label: 'Peso corporal + lastre', hint: 'Se registra el peso añadido.' },
-  { value: 'asistido', label: 'Asistido (contrapeso)', hint: 'Se registra la asistencia: más asistencia = más fácil.' },
+  {
+    value: 'asistido',
+    label: 'Asistido (contrapeso)',
+    hint: 'Se registra la asistencia: con más asistencia es más fácil.',
+  },
 ];
 
 const KG_PER_LB = 0.45359237;

@@ -65,7 +65,7 @@ export const PLANNING_RULES: Record<string, { description: string; evidence: str
   },
   M2: {
     description:
-      '+1 serie por grupo grande desde la segunda semana si no hay fatiga; 1 repetición menos en reserva antes de la semana más suave (salvo cautela).',
+      '+1 serie por grupo grande desde la segunda semana si no hay fatiga y 1 repetición menos en reserva antes de la semana más suave (salvo cautela).',
     evidence: ['R-01'],
   },
   M3: {
@@ -75,10 +75,10 @@ export const PLANNING_RULES: Record<string, { description: string; evidence: str
   },
   M4: {
     description:
-      'Semana más suave por fatiga alta 2 semanas seguidas; si hubo una hace 2 semanas o menos, se baja 1 serie.',
+      'Semana más suave por fatiga alta 2 semanas seguidas. Si hubo una hace 2 semanas o menos, se baja 1 serie.',
     evidence: ['R-10', 'R-01'],
   },
-  M5: { description: 'Misma entrada, misma salida; todo plan trae regla, justificación y evidencia.', evidence: [] },
+  M5: { description: 'Misma entrada, misma salida. Todo plan trae regla, justificación y evidencia.', evidence: [] },
 };
 
 const evidenceOf = (rule: string): string[] => [...(PLANNING_RULES[rule]?.evidence ?? [])];
@@ -145,7 +145,7 @@ export function planWeek(input: WeekInput): WeekPlan {
         volume_delta_sets: -WEEKLY_SET_STEP,
         rir_offset: 0,
         volume_factor: 1,
-        justification: `Semana ${week}: fatiga alta ${input.fatigue_weeks} semanas; la ${input.last_deload_week} fue más suave. Baja 1 serie por grupo grande.`,
+        justification: `Semana ${week}: fatiga alta ${input.fatigue_weeks} semanas, y la ${input.last_deload_week} fue más suave. Baja 1 serie por grupo grande.`,
       },
       evidenceOf('M4'),
     );
@@ -170,6 +170,6 @@ export function planWeek(input: WeekInput): WeekPlan {
     volume_delta_sets: delta,
     rir_offset: rir,
     volume_factor: 1,
-    justification: `${parts[0]}: ${parts.slice(1).join('; ')}.`,
+    justification: `${parts[0]}: ${parts.slice(1).join(' y ')}.`,
   });
 }

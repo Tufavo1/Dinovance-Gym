@@ -107,23 +107,33 @@
   --ion-color-step-950: color-mix(in srgb, var(--pz-text) 98%, var(--pz-bg));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root,
-  :root.md,
-  :root.ios {
-    // Los tokens ya cambian solos con el tema; aquí solo se repiten las variables que Ionic fija en
-    // :root.md y :root.ios (más específico que :root) y las mezclas que dependen del tema.
-    --ion-color-light: color-mix(in srgb, var(--pz-text) 9%, var(--pz-bg));
-    --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 14%, var(--pz-bg));
-    --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 5%, var(--pz-bg));
+@mixin ion-dark {
+  // Los tokens ya cambian solos con el tema; aquí solo se repiten las variables que Ionic fija en
+  // :root.md y :root.ios (más específico que :root) y las mezclas que dependen del tema.
+  --ion-color-light: color-mix(in srgb, var(--pz-text) 9%, var(--pz-bg));
+  --ion-color-light-shade: color-mix(in srgb, var(--pz-text) 14%, var(--pz-bg));
+  --ion-color-light-tint: color-mix(in srgb, var(--pz-text) 5%, var(--pz-bg));
 
-    --ion-background-color: var(--pz-bg);
-    --ion-text-color: var(--pz-text);
-    --ion-item-background: var(--pz-surface);
-    --ion-card-background: var(--pz-surface);
-    --ion-toolbar-background: var(--pz-bg);
-    --ion-tab-bar-background: var(--pz-bg);
-    --ion-tab-bar-background-focused: var(--pz-surface);
-    --ion-tab-bar-color-selected: var(--pz-text);
+  --ion-background-color: var(--pz-bg);
+  --ion-text-color: var(--pz-text);
+  --ion-item-background: var(--pz-surface);
+  --ion-card-background: var(--pz-surface);
+  --ion-toolbar-background: var(--pz-bg);
+  --ion-tab-bar-background: var(--pz-bg);
+  --ion-tab-bar-background-focused: var(--pz-surface);
+  --ion-tab-bar-color-selected: var(--pz-text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.dg-light),
+  :root.md:not(.dg-light),
+  :root.ios:not(.dg-light) {
+    @include ion-dark;
   }
+}
+
+:root.dg-dark,
+:root.dg-dark.md,
+:root.dg-dark.ios {
+  @include ion-dark;
 }

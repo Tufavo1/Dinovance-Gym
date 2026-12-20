@@ -149,6 +149,9 @@
             </p>
           </div>
           <p class="msg">{{ w.message }}</p>
+          @if (w.done > 0) {
+            <ion-button class="tips" expand="block" fill="outline" routerLink="/informe">Ver sugerencias</ion-button>
+          }
         </ion-card-content>
       </ion-card>
     }

@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ExplainComponent } from '../pages/workout/parts/explain.component';
 import { TrainingModeService } from '../core/training-mode.service';
 import { glossaryEntry, type GlossaryId } from './glossary';
+import { PlainPipe } from './plain-symbols';
 
 /**
  * "¿Qué es RIR?": explica un término del glosario justo donde aparece (Reconocer antes que recordar). Reutiliza el
@@ -28,12 +29,12 @@ const ASKED: Record<string, string> = {
 
 @Component({
   selector: 'app-term-help',
-  imports: [ExplainComponent, RouterLink],
+  imports: [PlainPipe, ExplainComponent, RouterLink],
   template: `
     <app-explain [label]="label() || (basic() ? '¿Qué significa?' : '¿Qué es ' + asked() + '?')">
-      <strong>{{ basic() ? entry().plain : entry().term }}:</strong> {{ entry().simple }}
+      <strong>{{ basic() ? entry().plain : entry().term }}:</strong> {{ entry().simple | plain }}
       @if (detail()) {
-        {{ entry().detail }}
+        {{ entry().detail | plain }}
       }
       <a class="more" routerLink="/glosario" [fragment]="entry().id">Ver el glosario</a>
     </app-explain>

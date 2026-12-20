@@ -6,6 +6,10 @@ import { ToastController } from '@ionic/angular/toast-controller';
 import { Router, NavigationEnd } from '@angular/router';
 import { filter } from 'rxjs';
 
+import { AppUpdateService } from './core/app-update.service';
+import { RELEASES_URL } from './core/app-version';
+import { ThemeService } from './shared/theme.service';
+
 /** Cada cuánto se busca una versión nueva con la app abierta (además de al volver a primer plano). */
 export const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 /** Mientras se entrena no se interrumpe con avisos: se ofrece al salir del entrenamiento. */
@@ -20,10 +24,19 @@ export class AppComponent {
   private readonly updates = inject(SwUpdate);
   private readonly toasts = inject(ToastController);
   private readonly router = inject(Router);
+  private readonly appUpdate = inject(AppUpdateService);
   private updateReady = false;
   private offering = false;
 
   constructor() {
+    inject(ThemeService).init();
+    // APK: una vez al día se mira si hay una versión nueva para descargar (la PWA se actualiza sola con el service worker).
+    if (this.appUpdate.native) {
+      void this.appUpdate.dailyNativeCheck().then((next) => {
+        if (next) void this.offerDownload(next.version);
+      });
+      return;
+    }
     // PWA: cuando hay una versión nueva descargada, se ofrece recargar (en vez de quedar
     // con la versión vieja hasta cerrar todas las pestañas).
     if (!this.updates.isEnabled) return;
@@ -57,13 +70,33 @@ export class AppComponent {
   }
 
   private async offerReload() {
+    const remote = await this.appUpdate.fetchRemote();
     const toast = await this.toasts.create({
-      message: 'Hay una versión nueva de la app.',
+      message: remote ? `Nueva versión ${remote.version} lista.` : 'Nueva versión lista.',
       position: 'bottom',
       buttons: [{ text: 'Actualizar', role: 'confirm' }],
     });
     await toast.present();
     const { role } = await toast.onDidDismiss();
-    if (role === 'confirm') document.location.reload();
+    if (role === 'confirm') await this.appUpdate.activate();
+  }
+
+  private async offerDownload(version: string) {
+    if (isTraining(this.router.url)) return;
+    const toast = await this.toasts.create({
+      message: `Hay una versión nueva: ${version}.`,
+      position: 'bottom',
+      duration: 10000,
+      buttons: [
+        { text: 'Ahora no', role: 'cancel' },
+        {
+          text: 'Descargar',
+          handler: () => {
+            window.open(RELEASES_URL, '_blank', 'noopener');
+          },
+        },
+      ],
+    });
+    await toast.present();
   }
 }

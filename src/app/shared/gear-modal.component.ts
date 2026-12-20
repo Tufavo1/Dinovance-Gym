@@ -92,7 +92,7 @@ import { TU_SECTION, activeSection, type SectionVars } from './section-vars';
 
       <!-- Mis implementos: los de la persona; no los usa el generador, sirven para sus ejercicios propios -->
       <p class="grp" id="own-gear-title">{{ ownGroup }}</p>
-      <p class="sub small">El generador automático no los usa; sirven para tus ejercicios propios.</p>
+      <p class="sub small">Solo para tus ejercicios propios.</p>
       <div class="items pz-sticker" role="group" aria-labelledby="own-gear-title">
         @for (g of ownItems(); track g.value) {
           <div class="own-row">

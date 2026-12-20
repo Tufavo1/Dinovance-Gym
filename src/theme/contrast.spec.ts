@@ -58,7 +58,7 @@ const RGB: Record<string, keyof Palette> = {
 };
 
 const scss = file('src/theme/tokens.scss');
-const split = scss.indexOf('@media (prefers-color-scheme: dark)');
+const split = scss.indexOf('@mixin pz-dark');
 const lightCss = scss.slice(0, split);
 const darkCss = scss.slice(split);
 

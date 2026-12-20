@@ -38,10 +38,9 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
         <p class="day">{{ dayName() }}</p>
         <section class="box" aria-labelledby="ps-time">
           <h2 id="ps-time">Cuánto dura</h2>
-          <p class="big">≈ {{ totalMinutes() }} min</p>
+          <p class="big">unos {{ totalMinutes() }} min</p>
           <p class="hint">
-            {{ shownMinutes() }} min de entrenamiento + ≈ {{ mobility().minutes }} min de movilidad. Entrenar bien vale
-            más que entrenar rápido: no recortamos nada si no lo pides.
+            {{ shownMinutes() }} min de entrenamiento y unos {{ mobility().minutes }} min de movilidad.
           </p>
         </section>
 
@@ -54,8 +53,6 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
               </li>
             }
           </ol>
-          <app-term-help term="serie"></app-term-help>
-          <app-term-help term="descanso"></app-term-help>
         </section>
 
         @if (fitApplied(); as f) {
@@ -73,10 +70,7 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
         } @else {
           <section class="box" aria-labelledby="ps-less">
             <h2 id="ps-less">Hoy tengo menos tiempo</h2>
-            <p class="hint">
-              Dinos cuántos minutos tienes en total (con la movilidad). Te mostramos qué se recorta y por qué, y tú
-              decides.
-            </p>
+            <p class="hint">¿Cuántos minutos tienes en total, con la movilidad?</p>
             <ion-select
               label="Minutos disponibles"
               labelPlacement="floating"
@@ -92,7 +86,7 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
             @if (preview(); as p) {
               <div class="preview" role="status">
                 @if (p.fits && !p.removed.length && !p.reducedSets.length) {
-                  <p>Con {{ minutes() }} min te alcanza el día completo. No hay que recortar nada.</p>
+                  <p>Con {{ minutes() }} min te alcanza el día completo.</p>
                 } @else {
                   <p>
                     <strong>Qué se recorta:</strong>
@@ -103,9 +97,7 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
                     }
                   </ul>
                   @if (!p.fits) {
-                    <p class="warn">
-                      Ni así cabe en {{ minutes() }} min: es lo mínimo que se puede dejar sin quedarse corto de trabajo.
-                    </p>
+                    <p class="warn">Ni así cabe en {{ minutes() }} min: es el mínimo útil.</p>
                   }
                   <ion-button (click)="applyFit(p)">Aplicar este ajuste</ion-button>
                 }
@@ -120,10 +112,10 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
 
       @case ('mobility') {
         <h1 class="title">Movilidad</h1>
-        <p class="hint">
-          Bloque {{ blockIdx() + 1 }} de {{ mobility().blocks.length }} ·
+        <div class="hint head">
+          <span>Bloque {{ blockIdx() + 1 }} de {{ mobility().blocks.length }}</span>
           <app-term-help term="movilidad" label="¿Para qué sirve?"></app-term-help>
-        </p>
+        </div>
         @if (blockIdx() === 0) {
           <section class="box">
             @if (mobility().notice; as n) {
@@ -132,9 +124,9 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
               </p>
             }
             <p>{{ mobility().intro.recommendation }}</p>
-            <p class="hint">{{ mobility().intro.howToRead }}</p>
             <details class="pz-fold">
-              <summary>Por qué todo es dinámico y no son estiramientos largos</summary>
+              <summary>Más sobre la movilidad</summary>
+              <p>{{ mobility().intro.howToRead }}</p>
               <p>{{ mobility().intro.risk }}</p>
             </details>
           </section>
@@ -148,10 +140,13 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
               @for (s of b.steps; track s.n) {
                 <li>
                   <strong>{{ s.name }}</strong> · <span class="dose">{{ s.dose }}</span>
-                  <span class="note">{{ s.note }}</span>
                   @if (s.caution) {
                     <span class="caution">{{ s.caution }}</span>
                   }
+                  <details class="step-note">
+                    <summary>Cómo</summary>
+                    <span class="note">{{ s.note }}</span>
+                  </details>
                 </li>
               }
             </ol>
@@ -162,14 +157,16 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
             <h2>Antes del primer ejercicio fuerte</h2>
             <p>{{ mobility().approachSets.text }}</p>
             <app-term-help term="aproximacion"></app-term-help>
-            <h2>Reglas</h2>
-            <ul>
-              @for (r of mobility().rules; track r) {
-                <li>{{ r }}</li>
-              }
-            </ul>
             <details class="pz-fold">
-              <summary>Qué tan seguros estamos de esto</summary>
+              <summary>Reglas</summary>
+              <ul>
+                @for (r of mobility().rules; track r) {
+                  <li>{{ r }}</li>
+                }
+              </ul>
+            </details>
+            <details class="pz-fold">
+              <summary>Qué tan seguros estamos</summary>
               <ul>
                 @for (c of mobility().evidence.confidence; track c) {
                   <li>{{ c }}</li>
@@ -179,13 +176,17 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
           </section>
         }
         <div class="nav">
-          <ion-button fill="outline" [disabled]="blockIdx() === 0" (click)="blockIdx.set(blockIdx() - 1)"
-            >Bloque anterior</ion-button
+          <ion-button
+            fill="outline"
+            aria-label="Bloque anterior"
+            [disabled]="blockIdx() === 0"
+            (click)="blockIdx.set(blockIdx() - 1)"
+            >Anterior</ion-button
           >
           @if (isLastBlock()) {
             <ion-button (click)="finishMobility('hecha')">Terminé la movilidad</ion-button>
           } @else {
-            <ion-button (click)="blockIdx.set(blockIdx() + 1)">Siguiente bloque</ion-button>
+            <ion-button aria-label="Siguiente bloque" (click)="blockIdx.set(blockIdx() + 1)">Siguiente</ion-button>
           }
         </div>
         <ion-button fill="clear" (click)="stage.set('omit')">Omitir la movilidad</ion-button>
@@ -194,10 +195,7 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
       @case ('omit') {
         <h1 class="title">¿Omitir la movilidad?</h1>
         <section class="box" role="alert">
-          <p>
-            La movilidad prepara tus articulaciones y baja el riesgo de molestias en el entrenamiento. Es lo que más
-            ayuda a que hoy salga bien.
-          </p>
+          <p>Prepara tus articulaciones y baja el riesgo de molestias.</p>
           <p>Si la omites, queda registrado y entrenas bajo tu responsabilidad.</p>
         </section>
         <ion-button expand="block" fill="outline" (click)="finishMobility('omitida')"
@@ -263,6 +261,41 @@ export const TIME_CHOICES = [30, 45, 60, 75, 90, 105] as const;
     li span {
       color: var(--pz-text-2);
       font-size: var(--pz-text-sm);
+    }
+    /* «Cómo» se ve como un enlace con flecha: se nota que se toca. */
+    .step-note summary {
+      min-height: var(--pz-target);
+      display: flex;
+      align-items: center;
+      gap: var(--pz-space-2);
+      cursor: pointer;
+      list-style: none;
+      color: var(--pz-accent-text);
+      font-size: var(--pz-text-sm);
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .step-note summary::-webkit-details-marker {
+      display: none;
+    }
+    .step-note summary::after {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-right: 2.5px solid currentColor;
+      border-bottom: 2.5px solid currentColor;
+      transform: rotate(45deg);
+      transition: transform var(--pz-dur-2) var(--pz-ease);
+    }
+    .step-note[open] summary::after {
+      transform: rotate(-135deg);
+    }
+    .head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--pz-space-2);
     }
     .steps .dose {
       color: var(--pz-text);

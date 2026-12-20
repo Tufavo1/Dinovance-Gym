@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 /**
@@ -248,6 +249,8 @@ class Backend {
   /** Con historial, el plan sale de los registros previos. 'subir' = top set en 8 repeticiones con RIR 3 (el motor sube la carga). */
   history = true;
   historyMode: 'mantener' | 'subir' | 'dolor' = 'mantener';
+  /** El historial cae en las semanas actual y anteriores (lunes a mediodía), no a días fijos atrás: el informe de "esta semana" lo ve siempre. */
+  weekAnchored = false;
   /** Con vínculo de pareja aceptado y una oferta de rutina recibida (pantalla /pareja). */
   partnerOffers = false;
   places = ['gimnasio'];
@@ -284,9 +287,14 @@ class Backend {
   }
 
   private history_() {
-    const w1 = { id: 'w-old-1', started_at: new Date(Date.now() - 10 * DAY_MS).toISOString() };
-    const w2 = { id: 'w-old-2', started_at: new Date(Date.now() - 5 * DAY_MS).toISOString() };
-    const w3 = { id: 'w-old-3', started_at: new Date(Date.now() - 2 * DAY_MS).toISOString() };
+    const monday = new Date();
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    monday.setHours(12, 0, 0, 0);
+    const at = (daysAgo: number, anchored: number) =>
+      new Date(this.weekAnchored ? monday.getTime() + anchored * DAY_MS : Date.now() - daysAgo * DAY_MS).toISOString();
+    const w1 = { id: 'w-old-1', started_at: at(10, -14) };
+    const w2 = { id: 'w-old-2', started_at: at(5, -7) };
+    const w3 = { id: 'w-old-3', started_at: at(2, 0) };
     const up = this.historyMode !== 'mantener';
     const sets = (w: string, load: number) =>
       [
@@ -675,7 +683,7 @@ test('crear rutina por pasos: plan, buscar, series y revisión a 320 px', async 
   const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
   await search.fill('extension de piernas');
   const results = page.getByRole('region', { name: 'Ejercicios' });
-  await expect(results.getByText(/\d+ × \d+-\d+ · descanso/)).toBeVisible();
+  await expect(results.getByText(/\d+ series de \d+ a \d+ · descanso/)).toBeVisible();
   const add = results.getByRole('button', { name: 'Agregar Extensión de piernas' });
   expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await add.click();
@@ -2107,7 +2115,7 @@ test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', 
 
     const row = page.getByRole('link', { name: /Mis ejercicios/ });
     await expect(row).toBeVisible(WAIT);
-    await expect(row).toContainText('Crea los que no están en el catálogo');
+    await expect(row).toContainText('Crea los que faltan');
     await row.click();
     await expect(page).toHaveURL(/\/ejercicios-propios$/);
     await expect(page.getByText('Aún no tienes ejercicios propios')).toBeVisible(WAIT);
@@ -2181,9 +2189,7 @@ test.describe('Fotos e implementos propios', () => {
     await expect(modal.getByText('Más implementos')).toBeVisible(WAIT);
     await expect(modal.getByText('Bosu / tabla de equilibrio')).toBeAttached();
     await expect(modal.getByText('Cuerda para trepar')).toBeAttached();
-    await expect(
-      modal.getByText('El generador automático no los usa; sirven para tus ejercicios propios.'),
-    ).toBeAttached();
+    await expect(modal.getByText('Solo para tus ejercicios propios.')).toBeAttached();
     await modal.getByRole('button', { name: 'Agregar implemento' }).click();
     await modal.getByLabel('Nombre del implemento').fill('Rueda casera');
     await modal.getByRole('button', { name: 'Agregar', exact: true }).click();
@@ -2198,11 +2204,11 @@ test.describe('plantilla, comunidad, autorización y glosario (backend simulado)
   test('plantilla Vuelta al Primer: se ve, tiene compatibilidad y se abre en el creador', async ({ page }) => {
     await boot(page, new Backend());
     await page.goto('/plantilla/vuelta-al-primer');
-    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: 'Usar rutina' })).toBeVisible(WAIT);
     await expect(page.getByText('¿Es recomendable para mí?').first()).toBeVisible(WAIT);
     await axeScan(page, 'plantilla Vuelta al Primer');
     await page.screenshot({ path: shot('plantilla-360-light') });
-    await page.getByRole('button', { name: 'Usar esta rutina' }).click();
+    await page.getByRole('button', { name: 'Usar rutina' }).click();
     await expect(page).toHaveURL(/crear-rutina\?plantilla=vuelta-al-primer/);
   });
 
@@ -2247,7 +2253,7 @@ test.describe('plantilla, comunidad, autorización y glosario (backend simulado)
     await nextBtn(page).click();
     const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
     await search.fill('press de banca');
-    await page.getByRole('button', { name: 'Mi profesional autorizó Press de banca' }).click();
+    await page.getByRole('button', { name: 'Me lo autorizaron: Press de banca' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'embarazada' })).toBeVisible(WAIT);
     const confirm = page.getByRole('button', { name: 'Autorizar', exact: true });
     await expect(confirm).toBeDisabled();
@@ -2382,7 +2388,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
 
     // La sugerencia de carga (presentación del ejercicio) dice de dónde sale y qué porcentaje del máximo es.
     await expect(page.getByText(/Según tu 1RM del/)).toBeVisible(WAIT);
-    await expect(page.getByText(/esta carga es ≈ \d+ % de tu 1RM\./)).toBeVisible();
+    await expect(page.getByText(/esta carga es un \d+ % de tu 1RM\./)).toBeVisible();
   });
 
   test('1RM: sin marca no se muestra "según tu 1RM"', async ({ page }) => {
@@ -2423,7 +2429,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     const backend = new Backend();
     await boot(page, backend);
     await openPrestart(page);
-    await expect(page.getByText(/≈ \d+ min/).first()).toBeVisible();
+    await expect(page.getByText(/unos \d+ min/).first()).toBeVisible();
     await walkMobility(page);
     await page.getByRole('button', { name: /Empezar/ }).click();
     await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
@@ -2553,7 +2559,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await page.goto('/comunidad');
     await expect(page.getByRole('heading', { name: 'Rutina comunitaria 01' })).toBeVisible(WAIT);
     await expect(page.getByRole('button', { name: /^Copiar a mis rutinas/ })).toHaveCount(10);
-    await expect(page.getByText('Pide anotar el esfuerzo de cada serie.')).toBeVisible();
+    await expect(page.getByText('Anota el esfuerzo en cada serie.')).toBeVisible();
     const more = page.getByRole('button', { name: 'Ver más' });
     await expect(more).toBeVisible();
     await more.click();
@@ -2607,7 +2613,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await search.fill('press de banca');
     await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toHaveCount(0);
     await expect(page.getByText(/No recomendado/).first()).toBeAttached();
-    await page.getByRole('button', { name: 'Mi profesional autorizó Press de banca' }).click();
+    await page.getByRole('button', { name: 'Me lo autorizaron: Press de banca' }).click();
     const dialog = page.locator('ion-modal');
     await expect(dialog.getByText('Autorización de tu profesional')).toBeVisible(WAIT);
     // Lesión normal: no hay casilla de embarazo; "Autorizar" está habilitado y la autorización se registra.
@@ -2645,10 +2651,10 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     backend.extraCatalog = templateCatalog();
     await boot(page, backend);
     await page.goto('/plantilla/vuelta-al-primer');
-    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: 'Usar rutina' })).toBeVisible(WAIT);
     await expect(page.getByText(/no están? en el catálogo/)).toHaveCount(0);
     await expect(page.getByText('Día 1 · Pecho y espalda')).toBeVisible();
-    await page.getByRole('button', { name: 'Usar esta rutina' }).click();
+    await page.getByRole('button', { name: 'Usar rutina' }).click();
     await expect(page).toHaveURL(/crear-rutina\?plantilla=vuelta-al-primer/);
     await expect(heading(page, 'Revisar y guardar')).toBeVisible(WAIT);
     await expect(page.getByText(/no está en el catálogo y se omitió/)).toHaveCount(0);
@@ -2724,7 +2730,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await overflow('glosario');
 
     await page.goto('/plantilla/vuelta-al-primer');
-    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: 'Usar rutina' })).toBeVisible(WAIT);
     await darkScan('plantilla');
     await overflow('plantilla');
 
@@ -2762,4 +2768,532 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await page.goto('/plantilla/vuelta-al-primer');
     await expect(page.getByText(/no están en el catálogo y se omitieron/)).toBeVisible(WAIT);
   });
+});
+
+// ------------------------------------------------------------------ desbordes y símbolos (320 a 414 px)
+
+const AUDIT_WIDTHS = [320, 360, 375, 390, 414];
+
+/**
+ * Revisa la pantalla abierta: sin desborde horizontal, ningún elemento visible fuera del ancho y sin símbolos
+ * prohibidos (";" "=" "≈" "~" "→" "≥" "≤") en el texto visible ni en aria-label, title y placeholder.
+ */
+async function auditScreen(page: Page, screen: string, failures: string[], symbols = true) {
+  await page.waitForTimeout(500);
+  const r = await page.evaluate(() => {
+    const W = window.innerWidth;
+    const bad: string[] = [];
+    const describe = (el: Element) => {
+      const t = (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      return `${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''}${t ? ` "${t}"` : ''}`;
+    };
+    const scrollsX = (el: Element) => {
+      const o = getComputedStyle(el).overflowX;
+      return (o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth;
+    };
+    const hidden = (el: Element) =>
+      !(el as HTMLElement).checkVisibility?.({ checkOpacity: false, checkVisibilityCSS: true }) ||
+      !!el.closest('.ion-page-hidden, [hidden], [inert], ion-toast, ion-popover:not(.overlay-hidden), .pz-sr-only') ||
+      el.closest('ion-modal')?.classList.contains('overlay-hidden') === true;
+    const offending: Element[] = [];
+    for (const el of Array.from(document.body.querySelectorAll('*'))) {
+      if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+      if (['SCRIPT', 'STYLE', 'ION-RIPPLE-EFFECT', 'CANVAS'].includes(el.tagName)) continue;
+      if (hidden(el)) continue;
+      let scrollParent = false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        if (scrollsX(p)) {
+          scrollParent = true;
+          break;
+        }
+      }
+      if (scrollParent) continue;
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 || b.height === 0) continue;
+      if (b.right > W + 1 || b.left < -1) offending.push(el);
+    }
+    for (const el of offending) {
+      if (el.parentElement && offending.includes(el.parentElement)) continue;
+      bad.push(`fuera de ancho: ${describe(el)}`);
+    }
+    // iOS hace zoom al enfocar un campo con letra menor de 16 px. Los botones del pie deben medir al menos 44 px.
+    for (const f of Array.from(
+      document.body.querySelectorAll(
+        'input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select',
+      ),
+    )) {
+      if (hidden(f)) continue;
+      const fs = parseFloat(getComputedStyle(f).fontSize);
+      if (fs < 16) bad.push(`letra de ${fs} px (iOS hace zoom): ${describe(f)}`);
+    }
+    for (const t of Array.from(document.querySelectorAll('ion-footer ion-button, ion-footer button'))) {
+      if (hidden(t)) continue;
+      const bx = t.getBoundingClientRect();
+      if (bx.height < 44 || bx.width < 44)
+        bad.push(`objetivo menor de 44 px: ${describe(t)} (${Math.round(bx.width)}x${Math.round(bx.height)})`);
+    }
+    const sw = document.documentElement.scrollWidth;
+    if (sw > W) bad.push(`scrollWidth ${sw} > ${W}`);
+    const syms: string[] = [];
+    const re = /[;≈~→≥≤×]|\s=\s/;
+    const lines = (document.body.innerText ?? '').split('\n');
+    for (const l of lines) if (re.test(l)) syms.push(`texto: ${l.trim().slice(0, 90)}`);
+    for (const el of Array.from(document.body.querySelectorAll('[aria-label],[title],[placeholder]'))) {
+      if (hidden(el)) continue;
+      for (const a of ['aria-label', 'title', 'placeholder']) {
+        const v = el.getAttribute(a);
+        if (v && re.test(v)) syms.push(`${a}: ${v.slice(0, 90)}`);
+      }
+    }
+    return { bad: Array.from(new Set(bad)), syms: Array.from(new Set(syms)), W };
+  });
+  for (const b of r.bad) failures.push(`[${r.W}px] ${screen} · ${b}`);
+  if (symbols) for (const s of r.syms) failures.push(`[${r.W}px] ${screen} · símbolo · ${s}`);
+}
+
+test.describe('desbordes y símbolos en todas las pantallas', () => {
+  test('sin sesión: inicio de sesión, registro y recuperar a 320 y 414 px', async ({ page }) => {
+    const failures: string[] = [];
+    await boot(page, new Backend(), { seedSession: false });
+    for (const width of [320, 414]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const [n, u] of [
+        ['login', '/login'],
+        ['registro', '/registro'],
+        ['recuperar', '/recuperar'],
+      ] as const) {
+        await page.goto(u);
+        await page.waitForLoadState('networkidle').catch(() => undefined);
+        await auditScreen(page, n, failures);
+      }
+    }
+    expect(failures, failures.join('\n')).toEqual([]);
+  });
+
+  for (const width of AUDIT_WIDTHS) {
+    test(`ancho ${width}: rutas y estados clave sin desborde ni símbolos`, async ({ page }) => {
+      test.setTimeout(420_000);
+      const failures: string[] = [];
+      const backend = new Backend();
+      backend.extraCatalog = templateCatalog();
+      backend.partnerOffers = true;
+      backend.pregnancy = 'embarazada';
+      backend.publications.push({
+        id: 'pub-x',
+        name: 'Empuje de la comunidad',
+        description: 'Para empezar',
+        alias: 'Alguien',
+        payload: { goal: 'hipertrofia', days_per_week: 1, place: 'gimnasio', days: [] },
+        creator_snapshot: { edad: '30-34', peso_kg: '80-84' },
+        require_effort: true,
+        published_at: '2026-01-05T00:00:00Z',
+        mine: false,
+      });
+      await boot(page, backend);
+      await page.setViewportSize({ width, height: 700 });
+      const visit = async (name: string, url: string) => {
+        await page.goto(url);
+        await page.waitForLoadState('networkidle').catch(() => undefined);
+        await auditScreen(page, name, failures);
+      };
+      const step = async (name: string, fn: () => Promise<void>) => {
+        try {
+          await fn();
+        } catch (e) {
+          failures.push(`[${width}px] ${name} · no se pudo recorrer: ${(e as Error).message.split('\n')[0]}`);
+        }
+      };
+
+      for (const [n, u] of [
+        ['home', '/home'],
+        ['rutina', '/rutina'],
+        ['rutinas', '/rutinas'],
+        ['plantilla', '/plantilla/vuelta-al-primer'],
+        ['comunidad', '/comunidad'],
+        ['progreso', '/progreso'],
+        ['informe', '/informe'],
+        ['evolucion', '/evolucion'],
+        ['tu', '/tu'],
+        ['perfil', '/perfil'],
+        ['mis-datos', '/mis-datos'],
+        ['pareja', '/pareja'],
+        ['ejercicios-propios', '/ejercicios-propios'],
+        ['mensajes', '/mensajes'],
+        ['ciencia', '/ciencia'],
+        ['glosario', '/glosario'],
+      ] as const)
+        await step(n, () => visit(n, u));
+
+      await step('ejercicio propio (formulario)', async () => {
+        await page.goto('/ejercicios-propios');
+        await page
+          .getByRole('button', { name: /Crear|Nuevo|Agregar/ })
+          .first()
+          .click({ timeout: 8000 });
+        await auditScreen(page, 'formulario de ejercicio propio', failures);
+      });
+
+      await step('equipo', async () => {
+        await page.goto('/tu');
+        await page.getByRole('button', { name: /Equipo de entrenamiento/ }).click({ timeout: 8000 });
+        await auditScreen(page, 'equipo (modal)', failures);
+      });
+
+      await step('creador', async () => {
+        await page.goto('/crear-rutina');
+        await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+        await auditScreen(page, 'crear 1 plan', failures);
+        await nextBtn(page).click();
+        await auditScreen(page, 'crear 2 ejercicios', failures);
+        const search = page.getByRole('searchbox', { name: /Buscar/ });
+        await search.fill('press de banca');
+        await auditScreen(page, 'crear 2 buscar (bloqueado por embarazo)', failures);
+        await page
+          .getByRole('button', { name: /Me lo autorizaron: Press de banca/ })
+          .first()
+          .click({ timeout: 8000 });
+        await auditScreen(page, 'autorización (embarazo)', failures);
+        await page
+          .getByRole('button', { name: /Cancelar/ })
+          .first()
+          .click({ timeout: 4000 })
+          .catch(() => undefined);
+        await page
+          .getByRole('button', { name: /Agregar Extensión/ })
+          .first()
+          .click({ timeout: 3000 })
+          .catch(() => undefined);
+      });
+
+      await step('publicar', async () => {
+        await page.goto('/rutinas');
+        await page
+          .getByRole('button', { name: /^Compartir con todos/ })
+          .first()
+          .click();
+        await expect(
+          page
+            .locator('ion-modal')
+            .getByText(/datos personales|cuentas verán/i)
+            .first(),
+        ).toBeVisible(WAIT);
+        await auditScreen(page, 'publicar (hoja)', failures);
+      });
+
+      await step('entrenamiento', async () => {
+        await page.goto(`/entrenar/${DAY_ID}`);
+        await expect(heading(page, 'Antes de empezar')).toBeVisible(WAIT);
+        await auditScreen(page, 'previa', failures);
+        await page.getByRole('button', { name: 'Hoy tengo menos tiempo' }).click();
+        await auditScreen(page, 'previa menos tiempo', failures);
+        await page.getByRole('button', { name: 'Mejor hago el día completo' }).click();
+        await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+        await auditScreen(page, 'movilidad', failures);
+        await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+        await auditScreen(page, 'omitir movilidad', failures);
+        await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
+        await page.getByRole('button', { name: /Empezar/ }).click();
+        await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
+        await auditScreen(page, 'presentación del ejercicio', failures);
+        await begin(page, 'Calentamiento 1 de 2');
+        await auditScreen(page, 'serie de calentamiento', failures);
+        await main(page).click();
+        await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+        await auditScreen(page, 'descanso', failures);
+        await skipRest(page);
+        await main(page).click();
+        await skipRest(page);
+        await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
+        await auditScreen(page, 'serie principal', failures);
+        await main(page).click();
+        await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
+        await auditScreen(page, 'pregunta de esfuerzo', failures);
+        await page.getByRole('button', { name: /Me quedaba 1/ }).click();
+        await skipRest(page);
+        await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
+        await main(page).click();
+        await page.getByRole('button', { name: /Me quedaban 2/ }).click();
+        await page
+          .getByRole('radio', { name: '8', exact: true })
+          .click({ timeout: 2000 })
+          .catch(() => undefined);
+        await main(page).click();
+        await expect(heading(page, 'Extensión de piernas')).toBeVisible(WAIT);
+        await begin(page, 'Serie 1 de 2');
+        await main(page).click();
+        await page.getByRole('button', { name: /Me quedaban 2/ }).click();
+        await skipRest(page);
+        await main(page).click();
+        await page.getByRole('button', { name: /Me quedaba 1/ }).click();
+        await expect(heading(page, 'Bajada de peso')).toBeVisible(WAIT);
+        await main(page).click();
+        await page.getByRole('button', { name: /No podía ni una más/ }).click();
+        await page
+          .getByRole('radio', { name: '8', exact: true })
+          .click({ timeout: 2000 })
+          .catch(() => undefined);
+        await main(page).click();
+        await expect(heading(page, '¡Terminaste!')).toBeVisible(WAIT);
+        await auditScreen(page, 'fin del día', failures);
+      });
+
+      expect(failures, failures.join('\n')).toEqual([]);
+    });
+  }
+});
+
+// ------------------------------------------------------------------ esta semana, versión y apariencia
+
+const FORBIDDEN = /[;=≈~→≥≤×]/;
+
+test.describe('tarjeta Esta semana', () => {
+  async function openReport(page: Page, width = 360) {
+    const backend = new Backend();
+    backend.historyMode = 'subir';
+    backend.weekAnchored = true;
+    await boot(page, backend);
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto('/informe');
+    await expect(heading(page, 'Esta semana')).toBeVisible(WAIT);
+    return backend;
+  }
+
+  test('muestra frases cortas, abre el motivo y no usa símbolos', async ({ page }) => {
+    await openReport(page);
+    const card = page.locator('app-weekly-card');
+    const lines = card.locator('details.line > summary');
+    await expect(lines.first()).toBeVisible(WAIT);
+    expect(await lines.count()).toBeLessThanOrEqual(6);
+    const first = lines.first();
+    expect(((await first.textContent()) ?? '').trim().split(/\s+/).length).toBeLessThanOrEqual(8);
+    expect(await card.innerText()).not.toMatch(FORBIDDEN);
+    await first.click();
+    await expect(card.locator('details.line[open] .detail')).toBeVisible();
+    await page.screenshot({ path: shot('semana-tarjeta-light'), fullPage: false });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: shot('semana-tarjeta-dark'), fullPage: false });
+    await axeScan(page, 'informe con la tarjeta Esta semana');
+  });
+
+  test('aplicar a la rutina: hoja con casillas, frases del cambio y guardado solo al confirmar', async ({ page }) => {
+    const backend = await openReport(page);
+    await page.getByRole('button', { name: 'Aplicar a mi rutina' }).click();
+    const sheet = page.locator('ion-modal');
+    await expect(sheet.getByText('Nada se guarda aún.')).toBeVisible(WAIT);
+    await page.waitForTimeout(700);
+    await expect(sheet.getByText('El peso nuevo se usa en tu próxima sesión.')).toBeVisible();
+    const box = sheet.getByRole('checkbox').first();
+    await expect(box).toBeChecked();
+    await expect(sheet.getByText(/pasa de 2 a 3 series/)).toBeVisible();
+    expect(await sheet.innerText()).not.toMatch(FORBIDDEN);
+    await page.screenshot({ path: shot('semana-aplicar-light'), fullPage: false });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: shot('semana-aplicar-dark'), fullPage: false });
+    await axeScan(page, 'hoja aplicar a mi rutina');
+    // Nada cambió todavía.
+    expect(backend.updatedRoutines).toHaveLength(0);
+    // Sin casillas marcadas no se puede guardar.
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(sheet.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
+    await box.click();
+    await expect(box).toBeChecked();
+    await sheet.getByRole('button', { name: 'Guardar cambios' }).click();
+    await expect(page.getByText('Rutina actualizada.')).toBeVisible(WAIT);
+    expect(backend.updatedRoutines).toHaveLength(1);
+    const days = backend.updatedRoutines[0].routine['days'] as { exercises: { exercise_id: string; sets: number }[] }[];
+    expect(days[0].exercises.find((e) => e.exercise_id === EX_BENCH)?.sets).toBe(3);
+  });
+
+  test('cancelar la hoja no guarda nada', async ({ page }) => {
+    const backend = await openReport(page);
+    await page.getByRole('button', { name: 'Aplicar a mi rutina' }).click();
+    await page.locator('ion-modal').getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.locator('ion-modal.show-modal')).toHaveCount(0);
+    expect(backend.updatedRoutines).toHaveLength(0);
+  });
+});
+
+test.describe('versión de la app', () => {
+  const route = (page: Page, version: string) =>
+    page.route('**/version.json*', (r) =>
+      r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version, notes: ['Textos más cortos', 'Apariencia clara u oscura'] }),
+      }),
+    );
+
+  test('muestra la versión y dice que estás al día', async ({ page }) => {
+    await boot(page, new Backend());
+    const pkg = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+    await route(page, pkg);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/tu');
+    await expect(page.getByText(`Versión ${pkg}`)).toBeVisible(WAIT);
+    await page.getByRole('button', { name: 'Buscar actualización' }).click();
+    await expect(page.getByText('Estás al día.')).toBeVisible(WAIT);
+  });
+
+  test('con una versión nueva muestra las novedades y el botón Actualizar', async ({ page }) => {
+    await boot(page, new Backend());
+    await route(page, '99.0.0');
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/tu');
+    await page.getByRole('button', { name: 'Buscar actualización' }).click();
+    await expect(page.getByText('Hay una versión nueva: 99.0.0')).toBeVisible(WAIT);
+    await expect(page.getByText('Textos más cortos')).toBeVisible();
+    await page.getByText('Versión de la app').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot('tu-version-light'), fullPage: false });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: shot('tu-version-dark'), fullPage: false });
+    const reload = page.waitForEvent('load');
+    await page.getByRole('button', { name: 'Actualizar' }).click();
+    await reload;
+  });
+
+  test('sin internet no inventa nada', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.route('**/version.json*', (r) => r.abort());
+    await page.goto('/tu');
+    await page.getByRole('button', { name: 'Buscar actualización' }).click();
+    await expect(page.getByText('No pudimos buscar. Revisa tu internet.')).toBeVisible(WAIT);
+  });
+});
+
+test.describe('apariencia', () => {
+  const bg = (page: Page) =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pz-bg').trim());
+
+  test('Oscura se aplica al instante y sigue tras recargar', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/tu');
+    expect(await bg(page)).toBe('#fffdf0');
+    await page.getByRole('radio', { name: /Oscura/ }).check({ force: true });
+    await expect(page.locator('html')).toHaveClass(/dg-dark/);
+    expect(await bg(page)).toBe('#15121c');
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/dg-dark/);
+    expect(await bg(page)).toBe('#15121c');
+    await page.screenshot({ path: shot('tu-apariencia-dark'), fullPage: false });
+  });
+
+  test('Clara gana al teléfono oscuro y Automática lo sigue', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto('/tu');
+    expect(await bg(page)).toBe('#15121c');
+    await page.getByRole('radio', { name: /Clara/ }).check({ force: true });
+    expect(await bg(page)).toBe('#fffdf0');
+    await page.reload();
+    expect(await bg(page)).toBe('#fffdf0');
+    await page.getByRole('radio', { name: /Automática/ }).check({ force: true });
+    expect(await bg(page)).toBe('#15121c');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(() => bg(page)).toBe('#fffdf0');
+    await expect(page.locator('html')).not.toHaveClass(/ion-palette-dark/);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/ion-palette-dark/);
+  });
+});
+
+test.describe('revisión final a 360 px: pantallas nuevas y pendientes', () => {
+  test('previa de movilidad: Anterior y Siguiente en una línea, Cómo se nota tocable', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Antes de empezar')).toBeVisible(WAIT);
+    await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+    await expect(heading(page, 'Movilidad')).toBeVisible(WAIT);
+    const prev = page.getByRole('button', { name: 'Bloque anterior' });
+    const next = page.getByRole('button', { name: 'Siguiente bloque' });
+    await expect(page.locator('.nav ion-button').nth(1)).toHaveText('Siguiente');
+    for (const b of [prev, next]) {
+      const box = await b.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 99).toBeLessThan(60);
+    }
+    await expect(page.locator('.head')).not.toContainText('·');
+    const how = page.locator('.step-note summary').first();
+    await expect(how).toBeVisible();
+    expect((await how.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: shot(`previa-movilidad-${scheme}`), fullPage: false });
+    }
+    await axeScan(page, 'previa: movilidad');
+  });
+
+  test('creador con ejercicios: cabecera con objetivos de 44 px y sin Limpiar todos', async ({ page }) => {
+    const backend = new Backend();
+    backend.places = ['otro_gimnasio'];
+    backend.extraCatalog = templateCatalog();
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/crear-rutina');
+    await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+    await nextBtn(page).click();
+    const search = page.getByRole('searchbox', { name: /Buscar/ });
+    await search.fill('press de banca');
+    await page.getByRole('button', { name: 'Agregar Press de banca', exact: true }).click();
+    await search.fill('remo');
+    await page
+      .getByRole('button', { name: /^Agregar / })
+      .first()
+      .click();
+    await expect(page.locator('ion-toast')).toHaveCount(0, WAIT);
+    await expect(page.getByRole('button', { name: /Limpiar todos/ })).toHaveCount(0);
+    for (const b of await page.locator('ion-header ion-button:visible').all()) {
+      const box = await b.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: shot(`creador-ejercicios-${scheme}`), fullPage: false });
+    }
+    await axeScan(page, 'creador con ejercicios agregados');
+  });
+
+  for (const width of AUDIT_WIDTHS) {
+    test(`ancho ${width}: informe con Esta semana, hoja de aplicar y versión sin desborde ni símbolos`, async ({
+      page,
+    }) => {
+      const failures: string[] = [];
+      const backend = new Backend();
+      backend.historyMode = 'subir';
+      backend.weekAnchored = true;
+      await boot(page, backend);
+      await page.route('**/version.json*', (r) =>
+        r.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ version: '99.0.0', notes: ['Textos más cortos', 'Apariencia clara u oscura'] }),
+        }),
+      );
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto('/informe');
+      await expect(page.locator('app-weekly-card details.line').first()).toBeVisible(WAIT);
+      await page.locator('app-weekly-card details.line > summary').first().click();
+      await auditScreen(page, 'informe: esta semana', failures);
+      await page.getByRole('button', { name: 'Aplicar a mi rutina' }).click();
+      await expect(page.getByText('Nada se guarda aún.')).toBeVisible(WAIT);
+      await auditScreen(page, 'hoja: aplicar a mi rutina', failures);
+      await page.locator('ion-modal').getByRole('button', { name: 'Cancelar' }).click();
+      await page.goto('/tu');
+      await page.getByRole('button', { name: 'Buscar actualización' }).click();
+      await expect(page.getByText('Hay una versión nueva: 99.0.0')).toBeVisible(WAIT);
+      await auditScreen(page, 'tú: versión y apariencia', failures);
+      await page.goto('/home');
+      await expect(page.getByRole('link', { name: 'Ver sugerencias' })).toBeVisible(WAIT);
+      await auditScreen(page, 'home con sugerencias', failures);
+      expect(failures, failures.join('\n')).toEqual([]);
+    });
+  }
 });

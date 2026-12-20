@@ -1,10 +1,11 @@
 import { Component, input, output } from '@angular/core';
+import { PlainPipe } from '../../../shared/plain-symbols';
 import { IonButton } from '@ionic/angular/ion-button';
 
 /** Avisos y explicaciones reales del motor para el ejercicio (nunca texto propio sobre la decisión). */
 @Component({
   selector: 'app-engine-notes',
-  imports: [IonButton],
+  imports: [PlainPipe, IonButton],
   template: `
     @if (progressionBlocked()) {
       <p class="notice" role="note">Hoy no se subirá la carga de este ejercicio.</p>
@@ -20,7 +21,7 @@ import { IonButton } from '@ionic/angular/ion-button';
         <summary>¿Por qué esta prescripción?</summary>
         <ul>
           @for (e of explanation(); track $index) {
-            <li>{{ e }}</li>
+            <li>{{ e | plain }}</li>
           }
         </ul>
       </details>

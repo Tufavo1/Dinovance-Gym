@@ -137,7 +137,7 @@ export const RULES: Record<string, { description: string; evidence: string[] }> 
   },
   A2: {
     description:
-      'Al llegar al tope de repeticiones con repeticiones en reserva suficientes se sube la carga (principiante: 1 sesión; resto: 2).',
+      'Al llegar al tope de repeticiones con repeticiones en reserva suficientes se sube la carga (principiante: 1 sesión, resto: 2).',
     evidence: ['R-06'],
   },
   A3: {

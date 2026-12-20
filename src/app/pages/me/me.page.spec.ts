@@ -166,7 +166,7 @@ describe('MePage: modo de entrenamiento', () => {
     const text = el.textContent ?? '';
     expect(text).toContain('Básico');
     expect(text).toContain('Avanzado');
-    expect(text).toContain('Cambiar de modo no borra ni modifica tus rutinas, tu historial ni tus datos.');
+    expect(text).toContain('Cambiar de modo no borra tus datos.');
   });
 
   it('elegir Avanzado llama a setMode, avisa con un mensaje y no toca rutinas ni historial', async () => {
@@ -245,6 +245,6 @@ describe('MePage: Mis ejercicios', () => {
   it('con uno usa el singular y sin ninguno invita a crear', () => {
     expect(setup([{ id: 'a' }])?.textContent).toContain('1 ejercicio propio');
     TestBed.resetTestingModule();
-    expect(setup([])?.textContent).toContain('Crea los que no están en el catálogo');
+    expect(setup([])?.textContent).toContain('Crea los que faltan');
   });
 });

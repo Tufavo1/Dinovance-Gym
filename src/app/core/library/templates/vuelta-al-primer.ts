@@ -191,7 +191,7 @@ export const VUELTA_AL_PRIMER: RoutineTemplate = {
           reps: [12, 15],
           rest: '1:30',
           rir: [1, 1],
-          drop: '15 → 10 → 5 kg',
+          drop: '15, 10 y 5 kg',
           note: 'Sentadilla completa y sube la pelota sobre la cabeza en un solo movimiento. Es un ejercicio de volumen metabólico, no de fuerza.',
         }),
         ex({

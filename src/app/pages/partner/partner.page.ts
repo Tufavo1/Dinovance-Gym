@@ -284,7 +284,7 @@ interface CompareRow {
                       >Enviar una copia a {{ l.partner_name }}</ion-button
                     >
                   }
-                  <p class="hint">Se envía como oferta: {{ l.partner_name }} decide si la acepta. Va sin cargas.</p>
+                  <p class="hint">Va como oferta y sin cargas. {{ l.partner_name }} decide.</p>
                   <app-explain label="Más detalles">
                     Si la acepta, recibe una copia inactiva con los mismos ejercicios, series y repeticiones, sin
                     ninguna carga. Los ejercicios que no sean compatibles con lo que declaró no se copian.

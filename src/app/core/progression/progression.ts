@@ -254,7 +254,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         last.load,
         'tope_sin_margen',
         `${lastLine} Al límite (te quedaban ${minRir}; el mínimo es ${target.rirMin}): aún no toca ${harder}.`,
-        `Repite la carga hasta lograr ${target.sets} × ${target.repsMax} con ${target.rirMin} o más repeticiones en reserva.`,
+        `Repite la carga hasta lograr ${target.sets} series de ${target.repsMax} con ${target.rirMin} o más repeticiones en reserva.`,
       );
     }
     if (dropped) {
@@ -310,7 +310,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
         last.load,
         'salto_grande_sin_confirmar',
         `${lastLine} Cumpliste el criterio, pero ${size}: repítelo una sesión más.`,
-        `Repite ${show(last.load, unit)} con ${target.sets} × ${target.repsMax}; si lo confirmas, la próxima se propondrá ${show(next, unit)}.`,
+        `Repite ${show(last.load, unit)} con ${target.sets} series de ${target.repsMax}. Si lo confirmas, la próxima se propondrá ${show(next, unit)}.`,
       );
     }
 
@@ -337,7 +337,7 @@ export function recommendProgression(input: ProgressionInput): ProgressionAdvice
           lower,
           'bajo_el_minimo_dos_sesiones',
           `${lastLine} Bajo el mínimo 2 sesiones seguidas: conviene ${easier} a ${show(lower, unit)}.`,
-          `Con ${show(lower, unit)} busca ${target.sets} × ${target.repsMin}-${target.repsMax} con buena técnica.`,
+          `Con ${show(lower, unit)} busca ${target.sets} series de ${target.repsMin} a ${target.repsMax} con buena técnica.`,
         );
       }
     }

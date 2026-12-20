@@ -120,7 +120,7 @@ describe('planWeek: acumulación (M2)', () => {
   it('última semana antes de la descarga: RIR -1, salvo con cautela, y solo desde la 2ª semana del mesociclo', () => {
     const p = planWeek(wk({ week_index: 4 }));
     expect(p.rir_offset).toBe(-1);
-    expect(p.justification).toBe('Semana 4: +1 serie por grupo grande; 1 repetición menos en reserva.');
+    expect(p.justification).toBe('Semana 4: +1 serie por grupo grande y 1 repetición menos en reserva.');
     expect(planWeek(wk({ week_index: 3 })).rir_offset).toBe(0);
     expect(planWeek(wk({ week_index: 4, cautious: true })).rir_offset).toBe(0);
     expect(planWeek(wk({ week_index: 4, cautious: true })).justification).not.toContain('RIR -1');

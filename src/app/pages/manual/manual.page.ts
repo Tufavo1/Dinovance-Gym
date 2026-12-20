@@ -46,7 +46,6 @@ import {
   remove,
   star,
   trash,
-  trashOutline,
   warningOutline,
 } from 'ionicons/icons';
 
@@ -243,9 +242,6 @@ function stripDayPrefix(name: string): string {
         }
         <ion-title>{{ editMode ? 'Editar rutina' : 'Crear mi rutina' }}</ion-title>
         <ion-buttons slot="end">
-          <ion-button [disabled]="totalItems() === 0" (click)="clearAll()" aria-label="Limpiar todos los ejercicios">
-            <ion-icon slot="icon-only" name="trash-outline"></ion-icon>
-          </ion-button>
           <app-help-button></app-help-button>
         </ion-buttons>
       </ion-toolbar>
@@ -282,7 +278,7 @@ function stripDayPrefix(name: string): string {
                   @if (editMode) {
                     Cambia lo que quieras. Tus entrenamientos ya hechos no se tocan.
                   } @else {
-                    Armarás tu rutina en 4 pasos. Puedes volver atrás cuando quieras: no se pierde nada.
+                    Cuatro pasos. Puedes volver sin perder nada.
                   }
                 </p>
 
@@ -325,7 +321,7 @@ function stripDayPrefix(name: string): string {
 
                 <div class="pz-field" role="group" aria-labelledby="names-label">
                   <p class="pz-label" id="names-label">Nombre de cada día (opcional)</p>
-                  <p class="hint">Si lo dejas vacío, le ponemos el nombre según los músculos que trabajes.</p>
+                  <p class="hint">Vacío: lo nombramos por los músculos.</p>
                   @for (d of days(); track $index; let i = $index) {
                     <div class="day-name">
                       <label [for]="'day-name-' + i">Día {{ i + 1 }}</label>
@@ -384,7 +380,7 @@ function stripDayPrefix(name: string): string {
               <!-- ========== PASO 2: Ejercicios, día por día ========== -->
               <section aria-labelledby="step-title">
                 <h2 id="step-title" class="step-title" tabindex="-1">Ejercicios</h2>
-                <p class="lead">Elige un día y agrégale ejercicios. Las series y el descanso van en el paso 3.</p>
+                <p class="lead">Elige un día y agrega ejercicios.</p>
                 <app-day-chips
                   [chips]="dayChips()"
                   [active]="dayIdx()"
@@ -409,7 +405,7 @@ function stripDayPrefix(name: string): string {
                 }
 
                 @if (day().length === 0) {
-                  <p class="empty-note">Este día no tiene ejercicios todavía. Búscalos aquí abajo y toca Agregar.</p>
+                  <p class="empty-note">Sin ejercicios. Búscalos abajo y toca Agregar.</p>
                 } @else {
                   <ol class="added" aria-label="Ejercicios de este día">
                     @for (it of day(); track it.exercise.id; let k = $index; let first = $first; let last = $last) {
@@ -458,10 +454,7 @@ function stripDayPrefix(name: string): string {
                 }
 
                 <h3 class="sec">Agregar ejercicio</h3>
-                <p class="hint">
-                  Aquí están todos los ejercicios. Los que no encajan con tu perfil, tu nivel o tu equipo salen con el
-                  motivo.
-                </p>
+                <p class="hint">Los que no encajan contigo salen con el motivo.</p>
                 <label class="search-label" for="manual-exercise-search">Buscar por nombre o por implemento</label>
                 <div class="search-row">
                   <input
@@ -650,7 +643,7 @@ function stripDayPrefix(name: string): string {
               <section aria-labelledby="step-title">
                 <h2 id="step-title" class="step-title" tabindex="-1">Series y esfuerzo</h2>
                 <p class="lead">
-                  Ya vienen ajustadas para ti. Usa − y + solo si quieres cambiar algo.
+                  Ya vienen ajustadas. Cambia solo si quieres.
                   @if (!tm.manualAdvancedFields()) {
                     El esfuerzo se ajusta solo según tu perfil.
                   }
@@ -750,7 +743,7 @@ function stripDayPrefix(name: string): string {
                             </ion-toggle>
                           </div>
                           <p class="hint">
-                            Tras la última serie bajas el peso (~25 %) y sigues hasta cerca del fallo. Máximo
+                            Tras la última serie bajas el peso (un 25 %) y sigues hasta cerca del fallo. Máximo
                             {{ maxDrops }} por día.
                           </p>
                           <app-term-help term="dropset"></app-term-help>
@@ -866,7 +859,7 @@ function stripDayPrefix(name: string): string {
                     <div>
                       <strong>Día {{ i + 1 }} · {{ d.length ? dayName(i) : 'Vacío' }}</strong>
                       <small>
-                        {{ d.length }} {{ plural(d.length, 'ejercicio', 'ejercicios') }} · ≈
+                        {{ d.length }} {{ plural(d.length, 'ejercicio', 'ejercicios') }} · unos
                         {{ analysis().dayMinutes[i] }} min
                         @if (analysis().dayMinutes[i] > minutes() + 10) {
                           · <ion-icon name="warning-outline" aria-hidden="true"></ion-icon> más que tus
@@ -962,7 +955,7 @@ function stripDayPrefix(name: string): string {
           }
         </div>
         <span
-          >≈ {{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
+          >{{ dayMinutesNow() }} de {{ minutes() }} min · {{ day().length }} de {{ maxPerDay }}
           {{ plural(maxPerDay, 'ejercicio', 'ejercicios') }}</span
         >
       </div>
@@ -1023,7 +1016,7 @@ function stripDayPrefix(name: string): string {
           }
           @if (o.item) {
             <small
-              >{{ o.item.sets }} × {{ o.item.reps_min }}-{{ o.item.reps_max }} · descanso
+              >{{ o.item.sets }} series de {{ o.item.reps_min }} a {{ o.item.reps_max }} · descanso
               {{ clock(o.item.rest_seconds) }}</small
             >
           }
@@ -1052,9 +1045,9 @@ function stripDayPrefix(name: string): string {
           } @else if (o.availability?.status === 'bloqueado') {
             <ion-button
               fill="outline"
-              [attr.aria-label]="'Mi profesional autorizó ' + name(o.exercise)"
+              [attr.aria-label]="'Me lo autorizaron: ' + name(o.exercise)"
               (click)="authorize(o)"
-              >Mi entrenador o profesional lo autorizó</ion-button
+              >Me lo autorizaron</ion-button
             >
           } @else {
             <ion-button (click)="addOption(o)" [attr.aria-label]="'Agregar ' + name(o.exercise)">Agregar</ion-button>
@@ -1428,7 +1421,7 @@ export class ManualPage implements OnInit {
     const m = pt.muscles.find((x) => neighborConflict(this.days(), this.dayIdx(), x) !== null);
     if (!m) return null;
     const n = neighborConflict(this.days(), this.dayIdx(), m)!;
-    return `Ojo: ya entrenas ${MUSCLE_ES[m] ?? m} el Día ${n + 1}, pegado a este. Necesita ~48 h para recuperarse.`;
+    return `Ojo: ya entrenas ${MUSCLE_ES[m] ?? m} el Día ${n + 1}, pegado a este. Necesita unas 48 h para recuperarse.`;
   });
 
   /** Foto del plan (ejercicios, series y nombres) para detectar cambios. */
@@ -1469,7 +1462,6 @@ export class ManualPage implements OnInit {
       refresh,
       remove,
       trash,
-      trashOutline,
     });
     // Tesler: borrador automático; si sale y vuelve, sigue donde quedó. Al editar una rutina guardada no
     // se escribe: el borrador es solo de la rutina nueva y editar no debe pisarlo.
@@ -2128,7 +2120,7 @@ export class ManualPage implements OnInit {
       const alt = suggestDay(this.days(), m, [target]);
       const choice = await this.ask(
         'Mismo músculo en días seguidos',
-        `${this.muscleLabel(m)} necesita ~48 h para recuperarse y ya lo entrenas en un día pegado a este.` +
+        `${this.muscleLabel(m)} necesita unas 48 h para recuperarse y ya lo entrenas en un día pegado a este.` +
           (alt !== null ? ` Te sugerimos el Día ${alt + 1}.` : ''),
         [
           ...(alt !== null ? [{ text: `Agregar al Día ${alt + 1}`, role: 'alt' }] : []),

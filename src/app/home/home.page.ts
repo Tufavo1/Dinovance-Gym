@@ -191,7 +191,7 @@ export class HomePage implements ViewWillEnter {
   readonly todayDetail = computed(() => {
     const t = this.today();
     if (t)
-      return `${t.exercises} ${plural(t.exercises, 'ejercicio', 'ejercicios')}${t.minutes ? ` · ≈ ${t.minutes} min` : ''}`;
+      return `${t.exercises} ${plural(t.exercises, 'ejercicio', 'ejercicios')}${t.minutes ? ` · unos ${t.minutes} min` : ''}`;
     return this.loading() ? '' : 'La armamos en segundos con tus respuestas.';
   });
 

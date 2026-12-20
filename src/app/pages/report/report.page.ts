@@ -17,13 +17,13 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ToastController } from '@ionic/angular/toast-controller';
 import type { ViewDidEnter } from '@ionic/angular';
 
-import type { WeeklyReport } from '../../core/analysis/weekly-report';
+import { mondayOfWeek, type WeeklyReport } from '../../core/analysis/weekly-report';
 import { ExerciseService } from '../../core/exercise.service';
 import { BODY_AREA_OPTIONS, labelOf } from '../../core/models';
 import { ProgressionService, type StoredRecommendation } from '../../core/progression.service';
 import { formatLoad } from '../../core/progression/load-units';
 import type { ProgressionAction } from '../../core/progression/progression';
-import { ReportService, type ReportSummary } from '../../core/report.service';
+import { ReportService, type ReportSummary, type WeeklyPlan } from '../../core/report.service';
 import { TrainingModeService } from '../../core/training-mode.service';
 import { LOAD_CUE_LABELS, loadCue } from '../../core/training/training-mode';
 import { exerciseName } from '../../core/routine/exercise-names';
@@ -33,6 +33,8 @@ import { ProgressSwitcherComponent } from '../../shared/plan-switcher.component'
 import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { ExplainComponent } from '../workout/parts/explain.component';
+import { WeeklyCardComponent } from './parts/weekly-card.component';
+import { PlainPipe } from '../../shared/plain-symbols';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 
 const ACTION_LABEL: Record<string, string> = {
@@ -63,6 +65,7 @@ const TREND_LABEL: Record<string, string> = {
 @Component({
   selector: 'app-report',
   imports: [
+    PlainPipe,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -81,6 +84,7 @@ const TREND_LABEL: Record<string, string> = {
     NgTemplateOutlet,
     SkeletonComponent,
     StateMessageComponent,
+    WeeklyCardComponent,
   ],
   template: `
     <ion-header>
@@ -119,12 +123,17 @@ const TREND_LABEL: Record<string, string> = {
             }
           </ion-select>
 
+          <app-weekly-card
+            [plan]="weekPlan()"
+            [loading]="planLoading()"
+            [failed]="planFailed()"
+            (applied)="loadPlan()"
+          ></app-weekly-card>
+
           <section class="decisions" aria-labelledby="t-dec">
             <h2 id="t-dec">Decisiones de carga</h2>
-            <p class="hint">Tu decisión queda registrada. La próxima sesión se ajusta con tus datos recientes.</p>
             <app-explain label="¿Qué pasa si mantengo?">
-              Guardas tu preferencia de mantener la carga. Si tus últimos registros indican que conviene ajustarla, la
-              app vuelve a calcular la sugerencia.
+              Se guarda tu decisión. Si tus registros piden ajustar la carga, la app recalcula.
             </app-explain>
             @if (notice(); as n) {
               <p class="notice" [class.err]="n.kind === 'error'" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
@@ -132,7 +141,7 @@ const TREND_LABEL: Record<string, string> = {
               </p>
             }
             @if (recs().length === 0) {
-              <p class="empty">Aún no hay decisiones. Aparecen al cerrar cada semana.</p>
+              <p class="empty">Sin decisiones aún. Salen al cerrar la semana.</p>
             }
             @for (x of recs(); track x.id) {
               <article class="rec" [class.pz-fill-section]="x.status === 'pendiente'">
@@ -142,7 +151,7 @@ const TREND_LABEL: Record<string, string> = {
                 </p>
                 <p class="proposal">{{ proposal(x) }}</p>
                 <p class="small">Semana del {{ day(x.week_start) }}</p>
-                <app-explain label="¿Por qué?">{{ x.reason }}</app-explain>
+                <app-explain label="¿Por qué?">{{ x.reason | plain }}</app-explain>
                 @if (x.status === 'pendiente') {
                   <div class="row">
                     <ion-button [disabled]="busy()" (click)="decide(x, true)">Aceptar</ion-button>
@@ -157,12 +166,12 @@ const TREND_LABEL: Record<string, string> = {
 
           @if (report(); as r) {
             @if (selected() === 'actual') {
-              <p class="hint">Avance de esta semana. El informe final se guarda al terminar.</p>
+              <p class="hint">Avance parcial de la semana.</p>
             }
             <ion-card class="pz-fill-section">
               <ion-card-header><ion-card-title>Resumen</ion-card-title></ion-card-header>
               <ion-card-content>
-                <p class="summary">{{ r.summary }}</p>
+                <p class="summary">{{ r.summary | plain }}</p>
                 @if (r.hasData) {
                   <dl class="facts">
                     <dt>Entrenamientos</dt>
@@ -182,7 +191,7 @@ const TREND_LABEL: Record<string, string> = {
                   <p class="sub">Lo que no se pudo analizar</p>
                   <ul>
                     @for (n of r.dataNotes; track n) {
-                      <li>{{ n }}</li>
+                      <li>{{ n | plain }}</li>
                     }
                   </ul>
                 }
@@ -194,7 +203,7 @@ const TREND_LABEL: Record<string, string> = {
               <ion-card-content>
                 <ul>
                   @for (x of r.recommendations; track x) {
-                    <li>{{ x }}</li>
+                    <li>{{ x | plain }}</li>
                   }
                 </ul>
                 @if (r.routineChanges.length) {
@@ -202,11 +211,11 @@ const TREND_LABEL: Record<string, string> = {
                   <ul>
                     @for (c of r.routineChanges; track c.change) {
                       <li>
-                        {{ c.change }} <small>Motivo: {{ c.reason }}</small>
+                        {{ c.change | plain }} <small>Motivo: {{ c.reason | plain }}</small>
                       </li>
                     }
                   </ul>
-                  <p class="hint">Son sugerencias: la rutina solo cambia si tú la editas.</p>
+                  <p class="hint">La rutina solo cambia si tú la editas.</p>
                 }
               </ion-card-content>
             </ion-card>
@@ -601,6 +610,11 @@ export class ReportPage implements ViewDidEnter {
       const week = this.selected();
       if (week !== 'actual' && !this.fullReports()[week]) void this.openStored(week);
     });
+    // «Esta semana» se calcula aparte para la semana elegida y no frena el resto del informe.
+    effect(() => {
+      const week = this.selected();
+      if (!this.loading() && !this.error()) void this.loadPlan(week);
+    });
   }
 
   readonly tm = inject(TrainingModeService);
@@ -621,6 +635,10 @@ export class ReportPage implements ViewDidEnter {
   /** Informes completos de semanas cerradas, pedidos al abrirlos (la lista solo trae el resumen). */
   private readonly fullReports = signal<Record<string, WeeklyReport>>({});
 
+  readonly weekPlan = signal<WeeklyPlan | null>(null);
+  readonly planLoading = signal(false);
+  readonly planFailed = signal(false);
+
   readonly options = computed(() => [
     { value: 'actual', label: 'Semana en curso' },
     ...this.stored().map((s) => ({
@@ -638,6 +656,23 @@ export class ReportPage implements ViewDidEnter {
   }
 
   private readonly requested = new Set<string>();
+
+  async loadPlan(week: string = this.selected()): Promise<void> {
+    this.planLoading.set(true);
+    this.planFailed.set(false);
+    try {
+      const start = week === 'actual' ? mondayOfWeek(new Date()) : new Date(week + 'T00:00:00');
+      const plan = await this.reports.weeklyPlan(start);
+      if (week === this.selected()) this.weekPlan.set(plan);
+    } catch {
+      if (week === this.selected()) {
+        this.weekPlan.set(null);
+        this.planFailed.set(true);
+      }
+    } finally {
+      if (week === this.selected()) this.planLoading.set(false);
+    }
+  }
 
   private async openStored(week: string): Promise<void> {
     if (this.requested.has(week)) return;
@@ -703,7 +738,7 @@ export class ReportPage implements ViewDidEnter {
   proposal(x: StoredRecommendation): string {
     const head = this.action(x.action);
     if (x.suggested_value === null || x.suggested_value === x.current_value) return head;
-    return `${head}: ${this.loadText(x.current_value, x.load_unit)} → ${this.loadText(x.suggested_value, x.load_unit)}`;
+    return `${head}: ${this.loadText(x.current_value, x.load_unit)} a ${this.loadText(x.suggested_value, x.load_unit)}`;
   }
   day = (iso: string) => formatDay(iso);
   statusText = (st: string) => STATUS_LABEL[st] ?? st;
