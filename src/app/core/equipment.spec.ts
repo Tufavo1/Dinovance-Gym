@@ -218,3 +218,66 @@ describe('implementos propios y gearGroupsFor', () => {
     expect(availableGear(['barra', CODE]).has(CODE)).toBe(true);
   });
 });
+
+describe('regresión: "with a twist" ya no se descarta por nombre', () => {
+  it('Incline Dumbbell Flyes - With A Twist exige solo mancuernas y banco', () => {
+    expect([...(requiredGear(ex('Incline Dumbbell Flyes - With A Twist', 'dumbbell')) ?? [])].sort()).toEqual([
+      'banco',
+      'mancuernas',
+    ]);
+  });
+  it('los movimientos realmente exóticos siguen descartados', () => {
+    expect(requiredGear(ex('Zercher Squats', 'barbell'))).toBeNull();
+    expect(requiredGear(ex('Speed Squats', 'barbell'))).toBeNull();
+  });
+});
+
+describe('ejercicios con discos exigen discos (implemento "barra": Barra olímpica y discos)', () => {
+  const sorted = (e: Exercise) => [...(requiredGear(e) ?? [])].sort();
+
+  it('Front Plate Raise y Plate Twist (equipo "other") exigen barra/discos y ya no se descartan', () => {
+    expect(sorted(ex('Front Plate Raise', 'other'))).toEqual(['barra']);
+    expect(sorted(ex('Plate Twist', 'other'))).toEqual(['barra']);
+    expect(sorted(ex('Plate Pinch', 'other'))).toEqual(['barra']);
+  });
+  it('quien solo tiene mancuernas no los ve; quien tiene barra sí', () => {
+    const e = ex('Front Plate Raise', 'other');
+    const need = requiredGear(e) ?? [];
+    expect(need.every((g) => availableGear(['mancuernas']).has(g))).toBe(false);
+    expect(need.every((g) => availableGear(['barra']).has(g))).toBe(true);
+  });
+  it('los ejercicios de disco del catálogo completo ya no se descartan y se cuentan con la barra', () => {
+    const plates = (DATASET as { id: string; name: string; equipment: string | null; category: string }[]).filter((d) =>
+      /\bplates?\b/i.test(d.name),
+    );
+    expect(plates.length).toBeGreaterThan(0);
+    const have = availableGear(['barra', 'rack']);
+    for (const d of plates) {
+      const need = requiredGear(d as unknown as Exercise);
+      expect(need, d.name).not.toBeNull();
+      expect(
+        (need ?? []).every((g) => have.has(g)),
+        d.name,
+      ).toBe(true);
+    }
+  });
+});
+
+describe('implementos nuevos: barra romana, arms blaster, abs mat y accesorios de polea', () => {
+  const codes = ['barra_romana', 'arms_blaster', 'abs_mat', 'accesorios_polea'];
+  it('existen, son marcables y no se repiten', () => {
+    const all = ALL_GEAR.map((g) => g.value);
+    for (const c of codes) expect(all.filter((v) => v === c)).toHaveLength(1);
+    expect(new Set(all).size).toBe(all.length);
+  });
+  it('un ejercicio de barra romana exige solo la barra romana (no la olímpica) y respeta required_gear', () => {
+    const e = { ...ex('Football Bar Row', 'barbell'), required_gear: ['barra_romana'] };
+    expect(requiredGear(e)).toEqual(['barra_romana']);
+  });
+  it('las fichas curadas nuevas declaran su implemento', () => {
+    const gear = (id: string) => CURATED.find((c) => c.id === id)?.gear ?? [];
+    expect(gear('DV_Wall_Ball_Thruster')).toContain('balon_medicinal');
+    expect(gear('DV_Football_Bar_Overhead_Press')).toContain('barra_romana');
+    expect(gear('DV_Football_Bar_Row')).toContain('barra_romana');
+  });
+});

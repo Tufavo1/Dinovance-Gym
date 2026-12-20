@@ -1,6 +1,8 @@
 import type { LoadKind } from '../progression/load-units';
 import type { ExerciseSession, RecordedSet } from '../progression/progression';
 import { e1rm, pctOf1RM, rpeFromRir } from '../training/strength-math';
+import { percentOfOneRm, resolveOneRm, type ManualOneRm, type OneRmSource } from '../training/one-rm';
+import { toKg } from '../progression/load-units';
 
 export interface ExerciseEffortMetrics {
   ratedSets: number;
@@ -11,6 +13,8 @@ export interface ExerciseEffortMetrics {
     unit: 'kg' | 'lb';
     estimatedMax: number;
     estimateSessions: number;
+    /** 1RM de referencia (manual reciente o el estimado) y qué % de él fue la carga más alta de la última sesión. */
+    oneRm: { kg: number; source: OneRmSource; percentOfLoad: number | null } | null;
     reference: {
       sessions: number;
       recentLoad: number;
@@ -64,6 +68,7 @@ export function exerciseEffortMetrics(
   previous: readonly ExerciseSession[],
   loadKind: LoadKind,
   excludedStrengthWorkoutIds: ReadonlySet<string> = new Set(),
+  manualOneRm: { exerciseId: string; map: ReadonlyMap<string, ManualOneRm> } | null = null,
 ): ExerciseEffortMetrics {
   const reserves = current
     .flatMap((session) => session.sets)
@@ -106,8 +111,24 @@ export function exerciseEffortMetrics(
     unit,
     estimatedMax: round(Math.max(...currentEstimates.map((estimate) => estimate.estimatedMax))),
     estimateSessions: currentEstimates.length,
+    oneRm: null,
     reference: null,
   };
+  {
+    const estimatedKg = toKg(result.strength.estimatedMax, unit);
+    const lastRecent = latest && comparable(latest) ? sessionEstimate(latest) : null;
+    const resolved = manualOneRm
+      ? resolveOneRm(manualOneRm.exerciseId, manualOneRm.map, estimatedKg, latest?.date ?? new Date())
+      : null;
+    if (resolved) {
+      const loadKg = lastRecent ? toKg(lastRecent.highestLoad, unit) : null;
+      result.strength.oneRm = {
+        kg: resolved.kg,
+        source: resolved.source,
+        percentOfLoad: loadKg === null ? null : percentOfOneRm(loadKg, resolved.kg),
+      };
+    }
+  }
   const recent = latest && comparable(latest) ? sessionEstimate(latest) : null;
   if (previousEstimates.length < 2 || !recent) return result;
 

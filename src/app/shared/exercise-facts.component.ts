@@ -1,4 +1,5 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { IonButton } from '@ionic/angular/ion-button';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { addIcons } from 'ionicons';
 import { alertCircleOutline, checkmarkCircleOutline, fitnessOutline } from 'ionicons/icons';
@@ -6,6 +7,9 @@ import { alertCircleOutline, checkmarkCircleOutline, fitnessOutline } from 'ioni
 import { muscleName, patternName } from '../core/anatomy/muscles';
 import type { Exercise } from '../core/models';
 import { factsFor } from '../core/training/exercise-facts';
+import { ExerciseClearanceService } from '../core/exercise-clearance.service';
+import { ClearanceUi } from './clearance-ui.service';
+import { OneRmCardComponent } from './one-rm-card.component';
 import { OwnExerciseUi } from './own-exercise-ui.service';
 import { ExplainComponent } from '../pages/workout/parts/explain.component';
 
@@ -16,7 +20,7 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
  */
 @Component({
   selector: 'app-exercise-facts',
-  imports: [IonIcon, ExplainComponent],
+  imports: [IonButton, IonIcon, ExplainComponent, OneRmCardComponent],
   template: `
     @if (tags().length > 0) {
       <p class="own-tags">
@@ -40,6 +44,16 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
           <span>{{ x.contras.join(' · ') }}</span>
         </li>
       </ul>
+    }
+    @if (cleared()) {
+      <p class="cleared" role="status">
+        Autorizado por tu profesional (lo declaraste tú). Las rutinas con este ejercicio no se podrán guardar con
+        cambios si retiras la autorización.
+        <ion-button fill="outline" size="small" (click)="revoke()">Retirar autorización</ion-button>
+      </p>
+    }
+    @if (strength() && exercise(); as ex) {
+      <app-one-rm-card [exerciseId]="ex.id" (changed)="oneRmChanged.emit()"></app-one-rm-card>
     }
     @if (sheet(); as d) {
       <details class="sheet pz-fold">
@@ -146,6 +160,18 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
     dd {
       margin: 0;
     }
+    .cleared {
+      margin: var(--pz-space-2) 0;
+      padding: var(--pz-space-2) var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      font-size: var(--pz-text-sm);
+    }
+    .cleared ion-button {
+      display: block;
+      min-height: var(--pz-target);
+      margin-top: var(--pz-space-2);
+    }
     .pending {
       margin: 0 0 var(--pz-space-1);
       font-weight: 700;
@@ -154,7 +180,16 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
 })
 export class ExerciseFactsComponent {
   readonly exercise = input<Exercise | null | undefined>(null);
+  /** Cambió el 1RM de este ejercicio (para recalcular la sugerencia de carga). */
+  readonly oneRmChanged = output();
   private readonly ownUi = inject(OwnExerciseUi);
+  private readonly clearances = inject(ExerciseClearanceService);
+  private readonly clearanceUi = inject(ClearanceUi);
+  readonly cleared = signal(false);
+  readonly strength = computed(() => {
+    const e = this.exercise();
+    return !!e && e.category !== 'stretching' && e.category !== 'cardio' && !e.owner_id;
+  });
   /** "Propio" / "De tu pareja" y "Sin revisar" (vacío en el catálogo). */
   readonly tags = computed(() => this.ownUi.tags(this.exercise() ?? undefined));
   readonly f = computed(() => {
@@ -188,5 +223,22 @@ export class ExerciseFactsComponent {
 
   constructor() {
     addIcons({ alertCircleOutline, checkmarkCircleOutline, fitnessOutline });
+    effect(() => {
+      const id = this.exercise()?.id;
+      untracked(() => {
+        this.cleared.set(false);
+        if (id)
+          void this.clearances
+            .list()
+            .then((s) => this.cleared.set(s.has(id)))
+            .catch(() => undefined);
+      });
+    });
+  }
+
+  async revoke() {
+    const e = this.exercise();
+    if (!e) return;
+    if (await this.clearanceUi.revoke(e.id, e.name_es ?? e.name)) this.cleared.set(false);
   }
 }

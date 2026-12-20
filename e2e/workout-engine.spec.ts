@@ -79,7 +79,80 @@ const catalog = [
   },
 ];
 
-function buildRoutine() {
+/** Los 37 ejercicios que usa la plantilla "Vuelta al Primer" (datos mínimos y coherentes, sin fotos). */
+const TEMPLATE_EXERCISES: [id: string, es: string, muscle: string, equipment: string, level?: string][] = [
+  ['Barbell_Bench_Press_-_Medium_Grip', 'Press de banca plano', 'chest', 'barbell'],
+  ['Weighted_Pull_Ups', 'Dominadas con lastre', 'lats', 'body only', 'intermediate'],
+  ['Incline_Dumbbell_Press', 'Press inclinado con mancuernas', 'chest', 'dumbbell'],
+  ['Bent_Over_Barbell_Row', 'Remo con barra', 'middle back', 'barbell'],
+  ['Ring_Dips', 'Fondos en anillas', 'triceps', 'body only', 'intermediate'],
+  ['V-Bar_Pulldown', 'Jalón con agarre en V', 'lats', 'cable'],
+  ['DV_Safety_Bar_Squat', 'Sentadilla con barra de seguridad', 'quadriceps', 'barbell'],
+  ['Front_Barbell_Squat', 'Sentadilla frontal', 'quadriceps', 'barbell'],
+  ['Dumbbell_Step_Ups', 'Subidas al cajón con mancuernas', 'quadriceps', 'dumbbell'],
+  ['DV_Wall_Ball_Thruster', 'Thruster con balón medicinal', 'quadriceps', 'medicine ball'],
+  ['Leg_Extensions', 'Extensión de cuádriceps', 'quadriceps', 'machine'],
+  ['Standing_Barbell_Calf_Raise', 'Elevación de talones con barra', 'calves', 'barbell'],
+  ['Crunches', 'Abdominales crunch', 'abdominals', 'body only'],
+  ['DV_Football_Bar_Overhead_Press', 'Press militar con barra de fútbol', 'shoulders', 'barbell'],
+  ['Side_Lateral_Raise', 'Elevaciones laterales', 'shoulders', 'dumbbell'],
+  ['Face_Pull', 'Face pull', 'shoulders', 'cable'],
+  ['Preacher_Curl', 'Curl predicador', 'biceps', 'e-z curl bar'],
+  ['EZ-Bar_Skullcrusher', 'Press francés con barra Z', 'triceps', 'e-z curl bar'],
+  ['Triceps_Pushdown_-_V-Bar_Attachment', 'Extensión de tríceps en polea', 'triceps', 'cable'],
+  ['Standing_Biceps_Cable_Curl', 'Curl de bíceps en polea', 'biceps', 'cable'],
+  ['Hanging_Leg_Raise', 'Elevación de piernas colgado', 'abdominals', 'body only', 'intermediate'],
+  ['DV_Football_Bar_Row', 'Remo con barra de fútbol', 'middle back', 'barbell'],
+  ['Seated_Cable_Rows', 'Remo sentado en polea', 'middle back', 'cable'],
+  ['Suspended_Row', 'Remo suspendido', 'middle back', 'other'],
+  ['Barbell_Incline_Bench_Press_-_Medium_Grip', 'Press inclinado con barra', 'chest', 'barbell'],
+  ['Dumbbell_Flyes', 'Aperturas con mancuernas', 'chest', 'dumbbell'],
+  ['Bent-Arm_Dumbbell_Pullover', 'Pullover con mancuerna', 'chest', 'dumbbell'],
+  ['Rope_Climb', 'Trepar la cuerda', 'lats', 'other', 'intermediate'],
+  ['Romanian_Deadlift', 'Peso muerto rumano', 'hamstrings', 'barbell'],
+  ['Barbell_Hip_Thrust', 'Empuje de cadera con barra', 'glutes', 'barbell'],
+  ['Split_Squat_with_Dumbbells', 'Sentadilla dividida con mancuernas', 'quadriceps', 'dumbbell'],
+  ['Natural_Glute_Ham_Raise', 'Curl nórdico', 'hamstrings', 'body only', 'intermediate'],
+  ['One-Arm_Kettlebell_Swings', 'Swing con kettlebell a una mano', 'glutes', 'kettlebells'],
+  ['Arnold_Dumbbell_Press', 'Press Arnold', 'shoulders', 'dumbbell'],
+  ['Hammer_Curls', 'Curl martillo', 'biceps', 'dumbbell'],
+  ['Standing_Dumbbell_Triceps_Extension', 'Extensión de tríceps con mancuerna', 'triceps', 'dumbbell'],
+  ['Barbell_Ab_Rollout', 'Rueda abdominal con barra', 'abdominals', 'barbell', 'intermediate'],
+];
+
+const catalogEntry = (id: string, es: string, muscle: string, equipment: string, level = 'beginner') => ({
+  id,
+  name: id.replace(/_/g, ' '),
+  name_es: es,
+  category: 'strength',
+  level,
+  force_type: 'push',
+  mechanic: 'compound',
+  equipment,
+  primary_muscles: [muscle],
+  secondary_muscles: [],
+  instructions: ['Ejecuta con control.'],
+  images: [],
+});
+const templateCatalog = () => TEMPLATE_EXERCISES.map((t) => catalogEntry(...t));
+
+/** `longDay`: segundo ejercicio con 4 series y descansos largos, para que "menos tiempo" tenga algo que recortar. */
+function buildRoutine(longDay = false) {
+  const r = buildRoutineBase();
+  if (!longDay) return r;
+  const ex2 = r.routine_days[0].routine_exercises[1];
+  ex2.sets = 4;
+  ex2.rest_seconds = 150;
+  ex2.prescription.set_plan = [
+    spec('efectiva', [10, 12], 2, 5),
+    spec('efectiva', [10, 12], 2, 5),
+    spec('efectiva', [10, 12], 1, 5),
+    spec('drop', [8, 12], 0, 0, 0.7),
+  ];
+  return r;
+}
+
+function buildRoutineBase() {
   return {
     id: 'routine-sint-1',
     name: 'Rutina sintética',
@@ -185,6 +258,23 @@ class Backend {
   /** Rutinas enviadas con save_routine (crear) y update_routine (editar). */
   ownGear: { id: string; name: string }[] = [];
   savedRoutines: Record<string, unknown>[] = [];
+  /** Biblioteca: publicaciones de otras cuentas simuladas y las que se publican con publish_routine. */
+  publications: Record<string, unknown>[] = [];
+  publishCalls: Record<string, unknown>[] = [];
+  copyCalls: string[] = [];
+  /** Autorizaciones de ejercicios (exercise_clearances) y 1RM anotados (exercise_one_rm). */
+  clearances = new Set<string>();
+  grantCalls: Record<string, unknown>[] = [];
+  oneRms: Record<string, unknown>[] = [];
+  injuries: Record<string, unknown>[] = [];
+  /** Ejercicios extra del catálogo para las pruebas de "ver todos". */
+  extraCatalog: Record<string, unknown>[] = [];
+  /** Rutina con require_effort. */
+  requireEffort = false;
+  pregnancy = 'no';
+  /** Escala de esfuerzo del perfil (health_profiles.effort_scale). */
+  effortScale: 'rir' | 'rpe' = 'rir';
+  longDay = false;
   updatedRoutines: { id: string; routine: Record<string, unknown> }[] = [];
 
   constructor(opts: BackendOptions = {}) {
@@ -255,22 +345,29 @@ class Backend {
             place_equipment: {},
             last_trained: 'esta_semana',
             past_activities: [],
-            pregnancy_status: 'no',
+            pregnancy_status: this.pregnancy,
             has_medical_condition: false,
             medical_notes: null,
             consent_health_data: true,
             consent_at: '2026-01-01T00:00:00Z',
             training_mode: this.trainingMode,
+            effort_scale: this.effortScale,
           },
         ];
       case 'exercises':
-        return [...catalog, ...this.ownExercises];
+        return [...catalog, ...this.extraCatalog, ...this.ownExercises];
       case 'area_muscles':
         return [{ area: 'pecho', muscle: 'chest', risk: 'alto' }];
       case 'routines':
-        return [buildRoutine()];
+        return [{ ...buildRoutine(this.longDay), require_effort: this.requireEffort }];
       case 'own_gear':
         return this.ownGear;
+      case 'injury_records':
+        return this.injuries;
+      case 'exercise_clearances':
+        return [...this.clearances].map((exercise_id) => ({ exercise_id }));
+      case 'exercise_one_rm':
+        return this.oneRms;
       case 'set_history':
         return h.sets;
       case 'workout_logs':
@@ -419,6 +516,53 @@ class Backend {
       });
       return this.json(route, id);
     }
+    if (path === '/rest/v1/rpc/list_routine_publications') {
+      const b = (req.postDataJSON() ?? {}) as { p_limit?: number; p_offset?: number };
+      const off = b.p_offset ?? 0;
+      return this.json(route, this.publications.slice(off, off + (b.p_limit ?? 50)));
+    }
+    if (path === '/rest/v1/rpc/publish_routine') {
+      const b = req.postDataJSON() as { p_fields: string[]; p_description: string; p_alias: string | null };
+      this.publishCalls.push(b);
+      const snap: Record<string, unknown> = {};
+      if (b.p_fields.includes('peso')) snap['peso_kg'] = '70-74';
+      if (b.p_fields.includes('nivel')) snap['nivel'] = 'intermedio';
+      this.publications.push({
+        id: `pub-${this.publications.length + 1}`,
+        name: 'Rutina sintética',
+        description: b.p_description,
+        alias: b.p_alias ?? 'Anónimo',
+        payload: { goal: 'hipertrofia', days_per_week: 1, place: 'gimnasio', days: [] },
+        creator_snapshot: snap,
+        require_effort: false,
+        published_at: '2026-01-05T00:00:00Z',
+        mine: true,
+      });
+      return this.json(route, `pub-${this.publications.length}`);
+    }
+    if (path === '/rest/v1/rpc/unpublish_routine') {
+      const id = (req.postDataJSON() as { p_id: string }).p_id;
+      this.publications = this.publications.filter((p) => p['id'] !== id);
+      return this.json(route, null);
+    }
+    if (path === '/rest/v1/rpc/copy_published_routine') {
+      this.copyCalls.push((req.postDataJSON() as { p_publication_id: string }).p_publication_id);
+      return this.json(route, {
+        routine_id: 'copied-1',
+        omitted: [EX_BENCH],
+        omitted_codes: [{ exercise_id: EX_BENCH, code: 'CONTRA_LESION' }],
+      });
+    }
+    if (path === '/rest/v1/rpc/grant_exercise_clearance') {
+      const b = req.postDataJSON() as { p_exercise_id: string; p_note: string | null };
+      this.grantCalls.push(b);
+      this.clearances.add(b.p_exercise_id);
+      return this.json(route, null);
+    }
+    if (path === '/rest/v1/rpc/revoke_exercise_clearance') {
+      this.clearances.delete((req.postDataJSON() as { p_exercise_id: string }).p_exercise_id);
+      return this.json(route, null);
+    }
     if (path.startsWith('/rest/v1/rpc/')) {
       this.unhandled.push(`${method} ${path}`);
       return this.json(route, null);
@@ -428,6 +572,12 @@ class Backend {
       const created = { id: `00000000-0000-4000-8000-00000000000${this.ownGear.length + 1}`, name: body.name };
       this.ownGear.push(created);
       return this.json(route, created, 201);
+    }
+    if (path === '/rest/v1/exercise_one_rm' && method === 'POST') {
+      const b = req.postDataJSON() as { exercise_id: string; kg: number; measured_on: string };
+      const row = { id: `rm-${this.oneRms.length + 1}`, created_at: new Date().toISOString(), ...b };
+      this.oneRms.unshift(row);
+      return this.json(route, row, 201);
     }
     if (path.startsWith('/rest/v1/')) {
       const table = path.slice('/rest/v1/'.length);
@@ -470,6 +620,28 @@ async function boot(page: Page, backend: Backend, opts: { seedSession?: boolean 
   }
 }
 
+/**
+ * Abre el entrenamiento y pasa la pantalla previa (resumen, movilidad omitida bajo responsabilidad y ▶ Empezar).
+ * Si se restauró un borrador no hay pantalla previa y sigue de largo.
+ */
+async function openWorkout(page: Page) {
+  await page.goto(`/entrenar/${DAY_ID}`);
+  const prep = page.getByRole('heading', { name: 'Antes de empezar' });
+  const exercise = page.locator('app-set-entry, ion-footer .main');
+  await prep.or(exercise.first()).first().waitFor({ timeout: 15_000 });
+  if (!(await prep.isVisible())) return;
+  await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+  await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+  await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
+  await page.getByRole('button', { name: /Empezar/ }).click();
+}
+
+/** Elige una opción de un desplegable (ion-select con ventana emergente). */
+async function pickSelect(page: Page, label: string | RegExp, option: string | RegExp) {
+  await page.locator('ion-select').filter({ hasText: label }).first().click();
+  await page.getByRole('radio', { name: option }).click();
+}
+
 const main = (page: Page) => page.locator('ion-footer .main');
 const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
 const WAIT = { timeout: 15_000 };
@@ -497,17 +669,17 @@ test('crear rutina por pasos: plan, buscar, series y revisión a 320 px', async 
   await expect(nextBtn(page)).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByText('Agrega al menos un ejercicio para seguir.')).toBeVisible();
   await expect(page.locator('app-body-map')).toHaveCount(0);
-  await page.getByRole('button', { name: /Día 2/ }).click();
+  await pickSelect(page, 'Día', /Día 2/);
   await expect(heading(page, 'Día 2 · Vacío')).toBeVisible();
 
-  const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+  const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
   await search.fill('extension de piernas');
-  const results = page.getByRole('region', { name: 'Resultados de búsqueda' });
+  const results = page.getByRole('region', { name: 'Ejercicios' });
   await expect(results.getByText(/\d+ × \d+-\d+ · descanso/)).toBeVisible();
   const add = results.getByRole('button', { name: 'Agregar Extensión de piernas' });
   expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await add.click();
-  await expect(results.getByRole('button', { name: 'Quitar Extensión de piernas' })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Quitar Extensión de piernas', exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Extensión de piernas');
   await page.getByRole('button', { name: 'Borrar búsqueda' }).click();
   await expect(search).toBeFocused();
@@ -555,10 +727,7 @@ test('crear rutina: ofrece la lista de zonas cuando el mapa 3D no carga', async 
   await expect(
     page.getByText('El mapa 3D no está disponible en este dispositivo. Usa la lista de zonas.'),
   ).toBeVisible();
-  await page
-    .getByRole('group', { name: 'Filtrar por zona del cuerpo' })
-    .getByRole('button', { name: 'Pecho', exact: true })
-    .click();
+  await pickSelect(page, 'Zona del cuerpo', /^Pecho/);
   await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible();
 });
 
@@ -568,9 +737,8 @@ test('crear rutina: un filtro de zona muestra ejercicios sin escribir nada', asy
   await boot(page, backend);
   await page.goto('/crear-rutina');
   await nextBtn(page).click();
-  await page.getByRole('button', { name: 'Pecho', exact: true }).click();
+  await pickSelect(page, 'Zona del cuerpo', /^Pecho/);
   await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible(WAIT);
-  await expect(page.getByRole('button', { name: 'Pecho', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('editar una rutina desde Mis rutinas: precarga, cambia y guarda con "Rutina actualizada"', async ({ page }) => {
@@ -734,7 +902,7 @@ test.describe('modos de entrenamiento (backend simulado)', () => {
     const backend = new Backend();
     backend.trainingMode = 'basico';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await noJargon(page);
     await axeScan(page, 'básico: presentación del ejercicio');
@@ -819,15 +987,15 @@ test.describe('modos de entrenamiento (backend simulado)', () => {
     const backend = new Backend();
     backend.trainingMode = 'avanzado';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
 
     await playWholeDayUntilEffort(page);
     await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
     const options = page.getByRole('group', { name: 'Cuántas más podías hacer' }).getByRole('button');
     await expect(options).toHaveCount(5);
-    await expect(page.getByText('RIR 2 · RPE 8')).toBeVisible();
-    await expect(page.getByText('RIR 0 · RPE 10')).toBeVisible();
+    await expect(page.getByText('Duro · RIR 2')).toBeVisible();
+    await expect(page.getByText('Al máximo · RIR 0')).toBeVisible();
     await axeScan(page, 'avanzado: selector de esfuerzo con RIR y RPE');
     await page.getByRole('button', { name: /Me quedaba 1/ }).click();
     await skipRest(page);
@@ -882,7 +1050,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     const backend = new Backend();
     backend.historyMode = 'subir';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
 
     // --- Presentación: explicaciones en lista
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
@@ -1004,7 +1172,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('sin molestia marcada no se envía discomfort_score', async ({ page }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
     await answerClosing(page);
@@ -1020,7 +1188,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
     const counter = page.getByTestId('answer-counter');
@@ -1065,7 +1233,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('la serie corta exige elegir un motivo: no hay "Omitir" y no se sigue sin responder', async ({ page }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     await main(page).click();
@@ -1089,7 +1257,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     // Historial: top 62,5 kg + back-off 56,25 kg (90 %). El motor dice "se mantiene la carga 62,5" pero propone 56,25.
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('section.load')).toContainText('Mantén la carga 62,5');
     expect(await loadValue(page)).toBe('62.5');
@@ -1098,7 +1266,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('carga: se puede teclear decimales y miles tecla a tecla sin que el campo se vacíe', async ({ page }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     const input = page.getByLabel('Carga', { exact: true });
     for (const [typed, shown] of [
@@ -1117,7 +1285,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('carga inválida: avisa, no vacía la serie y al salir conserva el último valor válido', async ({ page }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     const input = page.getByLabel('Carga', { exact: true });
     await input.fill('');
@@ -1134,7 +1302,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     const backend = new Backend();
     backend.historyMode = 'dolor';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await expect(
       page.getByRole('note').filter({ hasText: 'Hoy no se subirá la carga de este ejercicio.' }),
@@ -1149,7 +1317,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     await main(page).click(); // aproximación 1 hecha -> descanso
@@ -1178,7 +1346,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page, { stopBefore: 'top-rir' });
     await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible();
@@ -1212,7 +1380,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
         }),
       ],
     );
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/Ya hiciste/)).toHaveCount(0);
     await expect(page.getByText('Ejercicio 1 de 2')).toBeVisible();
@@ -1223,7 +1391,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend({ offline: true });
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
     await answerClosing(page);
@@ -1255,7 +1423,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend({ loseResponse: true });
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
     await answerClosing(page);
@@ -1272,7 +1440,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('doble toque en Guardar envía un solo entrenamiento', async ({ page }) => {
     const backend = new Backend({ logDelay: 1500 });
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await playWholeDay(page);
     await answerClosing(page);
@@ -1287,7 +1455,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await main(page).dblclick(); // Empezar
     await expect(heading(page, 'Calentamiento 1 de 2')).toBeVisible(WAIT);
@@ -1300,7 +1468,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
   test('doble toque en "Empezar" no se salta la cuenta regresiva ni duplica nada', async ({ page }) => {
     const backend = new Backend();
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await main(page).dblclick();
     await expect(heading(page, 'Calentamiento 1 de 2')).toBeVisible(WAIT);
@@ -1313,7 +1481,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     const backend = new Backend();
     backend.historyMode = 'subir';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     await main(page).click();
@@ -1351,7 +1519,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
       expect(r.over, `${label}: elementos fuera de pantalla`).toEqual([]);
     };
 
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [vp, size] of [
         ['pixel7', { width: 412, height: 915 }],
@@ -1368,7 +1536,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     await page.getByRole('button', { name: 'Cansancio' }).click();
     await pickRir(page, /Me quedaba 1/);
     await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [vp, size] of [
         ['pixel7', { width: 412, height: 915 }],
@@ -1389,7 +1557,7 @@ test.describe('entrenamiento guiado con el motor adaptativo (backend simulado)',
     const backend = new Backend();
     backend.historyMode = 'subir';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     const report: string[] = [];
@@ -1501,7 +1669,7 @@ test.describe('accesibilidad (axe) con backend simulado', () => {
     const backend = new Backend();
     backend.historyMode = 'subir';
     await boot(page, backend);
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     const failures: string[] = [];
     const scan = async (name: string) => {
@@ -1583,12 +1751,12 @@ async function openManual(page: Page, size = { width: 360, height: 640 }) {
   await page.goto('/crear-rutina');
   await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
   await nextBtn(page).click();
-  await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
+  await expect(page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' })).toBeVisible(WAIT);
   return backend;
 }
 
 async function openOwnForm(page: Page, query: string) {
-  await page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' }).fill(query);
+  await page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' }).fill(query);
   await page.getByRole('button', { name: 'Crear ejercicio' }).click();
   const nameInput = page.getByLabel('Nombre del ejercicio');
   await expect(nameInput).toBeVisible(WAIT);
@@ -1604,7 +1772,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     // Dos barras fijas: título y "Paso X de 4".
     await expect(page.locator('ion-header ion-toolbar')).toHaveCount(2);
     await expect(page.getByText('Paso 2 de 4')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Día 1/ }).first()).toBeVisible();
+    await expect(page.locator('ion-select').filter({ hasText: 'Día' }).first()).toBeVisible();
     const first = page.locator('ion-content #step-title').first();
     await expect(first).toBeVisible();
     const fb = await first.boundingBox();
@@ -1636,7 +1804,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
 
   test('diálogo de salida del entrenamiento: "Seguir entrenando" es el primer botón', async ({ page }) => {
     await boot(page, new Backend());
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Salir del entrenamiento' }).click();
     const alert = page.locator('ion-alert');
@@ -1651,7 +1819,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
 
   async function openLoadSettings(page: Page) {
     await boot(page, new Backend());
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     await page.getByRole('button', { name: /Ajustar kg \/ lb/ }).click();
@@ -1669,7 +1837,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     test('creador manual, los 4 pasos', async ({ page }) => {
       await openManual(page);
       await axeScan(page, 'manual: ejercicios');
-      await page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' }).fill('press de banca');
+      await page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' }).fill('press de banca');
       await page.getByRole('button', { name: 'Agregar Press de banca' }).click();
       // El aviso "Agregado" tapa la cabecera unos segundos: se mide cuando ya se fue.
       await expect(page.locator('ion-toast')).toHaveCount(0, WAIT);
@@ -1698,7 +1866,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
   test('capturas 360x640 claro/oscuro y manual a 768 y 1280', async ({ page }) => {
     test.setTimeout(120_000);
     await openManual(page);
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 360, height: 640 });
       await page.waitForTimeout(400);
@@ -1715,7 +1883,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     }
     await page.setViewportSize({ width: 360, height: 640 });
     await openOwnForm(page, 'press de prueba');
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: shot(`ejercicio-propio-360-${scheme}`) });
@@ -1729,7 +1897,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     await page.goto('/crear-rutina');
     await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
     const snap = async (name: string) => {
-      for (const scheme of ['light', 'dark'] as const) {
+      for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.waitForTimeout(300);
         await page.screenshot({ path: shot(`creador-${name}-${scheme}`) });
@@ -1746,7 +1914,7 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     await snap('1-plan');
     await lastVisibleAboveBar(page.getByRole('link', { name: 'Editar mis respuestas' }));
     await nextBtn(page).click();
-    const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+    const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
     for (const [q, add] of [
       ['press de banca', 'Agregar Press de banca'],
       ['extension de piernas', 'Agregar Extensión de piernas'],
@@ -1801,25 +1969,25 @@ test.describe('UX: creador manual, ejercicio propio, salida y ajustes de carga',
     await page.getByRole('button', { name: '12 semanas' }).click();
     await expect(page.getByRole('button', { name: '12 semanas' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '4 semanas' })).toHaveAttribute('aria-pressed', 'false');
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: shot(`evolucion-chips-360-${scheme}`) });
     }
     await page.locator('summary', { hasText: 'Metas' }).click();
     await page.locator('summary', { hasText: 'Metas' }).scrollIntoViewIfNeeded();
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: shot(`evolucion-metas-360-${scheme}`) });
     }
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto(`/entrenar/${DAY_ID}`);
+    await openWorkout(page);
     await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
     await begin(page, 'Calentamiento 1 de 2');
     await page.getByRole('button', { name: /Ajustar kg \/ lb/ }).click();
     await expect(page.getByText('Ajustar carga')).toBeVisible(WAIT);
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(500);
       await page.screenshot({ path: shot(`ajustes-carga-360-${scheme}`) });
@@ -1888,7 +2056,7 @@ test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportaci
 
     await page.waitForTimeout(700);
     await axeScan(page, 'modal eliminar cuenta');
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${QA_SHOTS}/eliminar-cuenta-360-${scheme}.png` });
@@ -1900,7 +2068,7 @@ test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportaci
     await page.goto('/recuperar');
     await expect(page.locator('#rec-email')).toBeVisible(WAIT);
     await axeScan(page, 'recuperar');
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${QA_SHOTS}/recuperar-360-${scheme}.png` });
@@ -1908,7 +2076,7 @@ test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportaci
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/login');
     await expect(page.getByText('Bienvenido/a')).toBeVisible(WAIT);
-    for (const scheme of ['light', 'dark'] as const) {
+    for (const scheme of [process.env['SCHEME'] === 'dark' ? 'dark' : 'light'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${QA_SHOTS}/login-360-${scheme}.png` });
@@ -1958,11 +2126,11 @@ test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', 
 
     await page.goto('/crear-rutina');
     await nextBtn(page).click();
-    const search = page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' });
+    const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
     await expect(search).toBeVisible(WAIT);
     await search.fill('press sueco');
     await expect(
-      page.getByRole('region', { name: 'Resultados de búsqueda' }).getByRole('button', {
+      page.getByRole('region', { name: 'Ejercicios' }).getByRole('button', {
         name: 'Agregar Press sueco propio',
       }),
     ).toBeVisible(WAIT);
@@ -1975,7 +2143,7 @@ test.describe('Mis ejercicios y crear ejercicio sin buscar (backend simulado)', 
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto('/crear-rutina');
     await nextBtn(page).click();
-    await expect(page.getByRole('searchbox', { name: 'Buscar ejercicio por nombre' })).toBeVisible(WAIT);
+    await expect(page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' })).toBeVisible(WAIT);
     await page.getByRole('button', { name: 'Crear ejercicio' }).click();
     await fillAndSave(page, 'Aperturas propias');
     await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Aperturas propias', WAIT);
@@ -2023,5 +2191,575 @@ test.describe('Fotos e implementos propios', () => {
     expect(backend.ownGear).toHaveLength(1);
     await expect(modal.getByRole('button', { name: 'Renombrar Rueda casera' })).toBeAttached();
     await axeScan(page, 'equipo con implementos propios');
+  });
+});
+
+test.describe('plantilla, comunidad, autorización y glosario (backend simulado)', () => {
+  test('plantilla Vuelta al Primer: se ve, tiene compatibilidad y se abre en el creador', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.goto('/plantilla/vuelta-al-primer');
+    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await expect(page.getByText('¿Es recomendable para mí?').first()).toBeVisible(WAIT);
+    await axeScan(page, 'plantilla Vuelta al Primer');
+    await page.screenshot({ path: shot('plantilla-360-light') });
+    await page.getByRole('button', { name: 'Usar esta rutina' }).click();
+    await expect(page).toHaveURL(/crear-rutina\?plantilla=vuelta-al-primer/);
+  });
+
+  test('glosario: explica RIR y drop set', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.goto('/glosario');
+    await expect(page.getByText(/RIR/).first()).toBeVisible(WAIT);
+    await expect(page.getByText(/drop set/i).first()).toBeVisible();
+    await axeScan(page, 'glosario');
+  });
+
+  test('comunidad: publicación de otra persona con compatibilidad, copia y aviso de lo omitido', async ({ page }) => {
+    const backend = new Backend();
+    backend.publications.push({
+      id: 'pub-x',
+      name: 'Empuje de la comunidad',
+      description: 'Para empezar',
+      alias: 'Alguien',
+      payload: { goal: 'hipertrofia', days_per_week: 1, place: 'gimnasio', days: [] },
+      creator_snapshot: { edad: '30-34', peso_kg: '80-84' },
+      require_effort: false,
+      published_at: '2026-01-05T00:00:00Z',
+      mine: false,
+    });
+    await boot(page, backend);
+    await page.goto('/comunidad');
+    await expect(page.getByText('Empuje de la comunidad')).toBeVisible(WAIT);
+    await expect(page.getByText(/no verificada/).first()).toBeVisible();
+    await expect(page.getByText(/30-34/).first()).toBeVisible();
+    await axeScan(page, 'comunidad');
+    await page.screenshot({ path: shot('comunidad-360-light') });
+    await page.getByRole('button', { name: 'Copiar a mis rutinas' }).click();
+    await expect.poll(() => backend.copyCalls).toEqual(['pub-x']);
+  });
+
+  test('ejercicio bloqueado por embarazo: aviso fuerte y casilla obligatoria antes de autorizar', async ({ page }) => {
+    const backend = new Backend();
+    backend.pregnancy = 'embarazada';
+    await boot(page, backend);
+    await page.goto('/crear-rutina');
+    await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+    await nextBtn(page).click();
+    const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
+    await search.fill('press de banca');
+    await page.getByRole('button', { name: 'Mi profesional autorizó Press de banca' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'embarazada' })).toBeVisible(WAIT);
+    const confirm = page.getByRole('button', { name: 'Autorizar', exact: true });
+    await expect(confirm).toBeDisabled();
+    await page.getByRole('checkbox', { name: /Lo conversé con mi profesional de salud/ }).click();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect.poll(() => backend.grantCalls.length).toBe(1);
+  });
+
+  test('compartir con todos: todo sin marcar, vista previa completa, nada sale sin elegirlo', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await page.goto('/rutinas');
+    await page
+      .getByRole('button', { name: /^Compartir con todos/ })
+      .first()
+      .click();
+    const sheet = page.locator('ion-modal');
+    await expect(sheet.getByText(/datos personales/i).first()).toBeVisible(WAIT);
+    for (const box of await sheet.getByRole('checkbox').all()) {
+      await expect(box).toHaveAttribute('aria-checked', 'false');
+    }
+    await axeScan(page, 'hoja de compartir');
+    await page.screenshot({ path: shot('compartir-360-light') });
+    await sheet.getByRole('button', { name: 'Publicar para todos' }).click();
+    await expect.poll(() => backend.publishCalls.length).toBe(1);
+    expect(backend.publishCalls[0]['p_fields']).toEqual([]);
+  });
+});
+
+/** Abre el entrenamiento y deja la pantalla previa ("Antes de empezar") a la vista, sin avanzar. */
+async function openPrestart(page: Page) {
+  await page.goto(`/entrenar/${DAY_ID}`);
+  await expect(heading(page, 'Antes de empezar')).toBeVisible({ timeout: 20_000 });
+}
+
+/** Juega la serie principal del primer ejercicio hasta dejar el selector de esfuerzo a la vista. */
+async function reachTopSetEffort(page: Page) {
+  await begin(page, 'Calentamiento 1 de 2');
+  await main(page).click();
+  await skipRest(page);
+  await expect(heading(page, 'Calentamiento 2 de 2')).toBeVisible(WAIT);
+  await main(page).click();
+  await skipRest(page);
+  await expect(heading(page, 'Serie principal')).toBeVisible(WAIT);
+  await main(page).click();
+}
+
+test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend simulado)', () => {
+  test('esfuerzo obligatorio: sin RIR no se confirma la serie y el aviso es accesible', async ({ page }) => {
+    test.setTimeout(90_000);
+    const backend = new Backend();
+    backend.requireEffort = true;
+    await boot(page, backend);
+    await openWorkout(page);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await reachTopSetEffort(page);
+
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
+    const note = page.getByRole('note').filter({ hasText: 'Esta rutina pide anotar el esfuerzo de cada serie' });
+    await expect(note).toBeVisible();
+    // No hay forma de saltarse la pregunta: ni "Omitir" ni botón de avance, y se sigue en la pregunta.
+    await expect(page.getByRole('button', { name: /omitir|saltar|después|no sé/i })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Cuántas más podías hacer' }).getByRole('button')).toHaveCount(5);
+    await expect(heading(page, 'Descansa')).toHaveCount(0);
+    // Sin elegir nada el avance principal no registra la serie (no aparece descanso ni la serie siguiente).
+    if (await main(page).isVisible())
+      await main(page)
+        .click({ force: true })
+        .catch(() => undefined);
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible();
+    await expect(heading(page, 'Descansa')).toHaveCount(0);
+    expect(backend.logCalls).toHaveLength(0);
+    await axeScan(page, 'esfuerzo obligatorio');
+    // Con una opción sí avanza.
+    await page.getByRole('button', { name: /Me quedaba 1/ }).click();
+    await expect(heading(page, 'Descansa')).toBeVisible(WAIT);
+  });
+
+  test('sin require_effort el aviso de esfuerzo obligatorio no aparece', async ({ page }) => {
+    test.setTimeout(90_000);
+    const backend = new Backend();
+    await boot(page, backend);
+    await openWorkout(page);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await reachTopSetEffort(page);
+    await expect(heading(page, '¿Cuántas más podías hacer?')).toBeVisible(WAIT);
+    await expect(page.getByText('Esta rutina pide anotar el esfuerzo')).toHaveCount(0);
+  });
+
+  test('escala RPE: las opciones se muestran como RPE y se guarda el RIR equivalente', async ({ page }) => {
+    test.setTimeout(90_000);
+    const backend = new Backend();
+    backend.requireEffort = true;
+    backend.effortScale = 'rpe';
+    await boot(page, backend);
+    await openWorkout(page);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await reachTopSetEffort(page);
+
+    await expect(heading(page, '¿Qué tan duro fue?')).toBeVisible(WAIT);
+    const group = page.getByRole('group', { name: 'Cuántas más podías hacer' });
+    await expect(group.getByRole('button')).toHaveCount(5);
+    await expect(group.getByText('Máximo esfuerzo')).toBeVisible();
+    await expect(group.getByText('Liviano')).toBeVisible();
+    await expect(page.getByText('Esta rutina pide anotar el esfuerzo de cada serie')).toBeVisible();
+    await axeScan(page, 'esfuerzo RPE');
+    await group.getByRole('button', { name: /Muy duro/ }).click(); // RPE 9 = RIR 1
+    await skipRest(page);
+    await expect(heading(page, 'Serie más liviana')).toBeVisible(WAIT);
+    await main(page).click();
+    await expect(heading(page, '¿Qué tan duro fue?')).toBeVisible(WAIT);
+  });
+
+  test('1RM: anotar kg y fecha, y la sugerencia de carga dice "según tu 1RM"', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await openWorkout(page);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+
+    const card = page.locator('app-one-rm-card').first();
+    await card.locator('summary').click();
+    await card.getByLabel('Kilos de tu 1RM').fill('100');
+    const d = new Date(Date.now() - 14 * DAY_MS);
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    const iso = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    await card.getByLabel('Fecha de la medición').fill(iso);
+    await card.getByRole('button', { name: 'Guardar' }).click();
+    await expect(card.getByText('Vigente:')).toBeVisible(WAIT);
+    expect(backend.oneRms).toHaveLength(1);
+    expect(backend.oneRms[0]).toMatchObject({ exercise_id: EX_BENCH, kg: 100, measured_on: iso });
+
+    // La sugerencia de carga (presentación del ejercicio) dice de dónde sale y qué porcentaje del máximo es.
+    await expect(page.getByText(/Según tu 1RM del/)).toBeVisible(WAIT);
+    await expect(page.getByText(/esta carga es ≈ \d+ % de tu 1RM\./)).toBeVisible();
+  });
+
+  test('1RM: sin marca no se muestra "según tu 1RM"', async ({ page }) => {
+    await boot(page, new Backend());
+    await openWorkout(page);
+    await expect(heading(page, 'Press de banca')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Propuesta:/).first()).toBeVisible(WAIT);
+    await expect(page.getByText(/Según tu 1RM/)).toHaveCount(0);
+  });
+
+  /** Recorre todos los bloques de movilidad (Siguiente bloque ... Terminé la movilidad). */
+  async function walkMobility(page: Page) {
+    await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+    await expect(heading(page, 'Movilidad')).toBeVisible(WAIT);
+    const total = Number(
+      /de (\d+)/.exec(
+        await page
+          .getByText(/Bloque \d+ de \d+/)
+          .first()
+          .innerText(),
+      )![1],
+    );
+    expect(total).toBeGreaterThan(1);
+    for (let n = 1; n < total; n++) {
+      await expect(page.getByText(`Bloque ${n} de ${total}`)).toBeVisible();
+      await page.getByRole('button', { name: 'Siguiente bloque' }).click();
+    }
+    await expect(page.getByText(`Bloque ${total} de ${total}`)).toBeVisible();
+    await page.getByRole('button', { name: 'Terminé la movilidad' }).click();
+    await expect(heading(page, 'Todo listo')).toBeVisible();
+    await expect(page.getByText('Movilidad hecha.')).toBeVisible();
+  }
+
+  test('previa al Play: movilidad hecha de punta a punta y el entrenamiento guarda mobility_status "hecha"', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    await boot(page, backend);
+    await openPrestart(page);
+    await expect(page.getByText(/≈ \d+ min/).first()).toBeVisible();
+    await walkMobility(page);
+    await page.getByRole('button', { name: /Empezar/ }).click();
+    await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
+    await begin(page, 'Calentamiento 1 de 2');
+    await autoplay(page);
+    await answerClosing(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls).toHaveLength(1);
+    expect(backend.logCalls[0]['mobility_status']).toBe('hecha');
+    expect(backend.logCalls[0]).not.toHaveProperty('available_minutes');
+  });
+
+  test('previa al Play: omitir la movilidad pide confirmación y guarda "omitida"', async ({ page }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    await boot(page, backend);
+    await openPrestart(page);
+    await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+    await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+    await expect(heading(page, '¿Omitir la movilidad?')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'bajo tu responsabilidad' })).toBeVisible();
+    // "Volver" no omite: regresa a la movilidad sin avanzar al Play.
+    await page.getByRole('button', { name: 'Volver a la movilidad' }).click();
+    await expect(heading(page, 'Movilidad')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Empezar/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+    await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
+    await expect(page.getByText('Movilidad omitida bajo tu responsabilidad.')).toBeVisible();
+    await page.getByRole('button', { name: /Empezar/ }).click();
+    await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
+    await begin(page, 'Calentamiento 1 de 2');
+    await autoplay(page);
+    await answerClosing(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls[0]['mobility_status']).toBe('omitida');
+  });
+
+  test('previa al Play: sin tocar "menos tiempo" no se recorta ni se guarda available_minutes', async ({ page }) => {
+    const backend = new Backend();
+    await boot(page, backend);
+    await openPrestart(page);
+    await expect(page.getByText(/Lo que harás hoy \(2\)/)).toBeVisible();
+    await expect(page.getByText('Ajustado para')).toHaveCount(0);
+    // Abrir y cerrar el panel sin aplicar tampoco recorta.
+    await page.getByRole('button', { name: 'Hoy tengo menos tiempo' }).click();
+    await page.getByRole('button', { name: 'Mejor hago el día completo' }).click();
+    await expect(page.getByText(/Lo que harás hoy \(2\)/)).toBeVisible();
+    await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+    await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+    await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
+    await page.getByRole('button', { name: /Empezar/ }).click();
+    await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
+    await begin(page, 'Calentamiento 1 de 2');
+    await autoplay(page);
+    await answerClosing(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls[0]).not.toHaveProperty('available_minutes');
+    expect((backend.logCalls[0]['sets'] as unknown[]).length).toBe(7);
+  });
+
+  test('previa al Play: "Hoy tengo menos tiempo" explica el recorte, se aplica y guarda available_minutes', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    backend.longDay = true;
+    await boot(page, backend);
+    await openPrestart(page);
+    await page.getByRole('button', { name: 'Hoy tengo menos tiempo' }).click();
+    await pickSelect(page, 'Minutos disponibles', /^30 min/);
+    const preview = page.getByRole('status').filter({ hasText: /Qué se recorta|te alcanza el día completo/ });
+    await expect(preview).toBeVisible(WAIT);
+    // Con un día de 40 min y la movilidad, 30 min obliga a recortar y lo explica (no se recorta en silencio).
+    await expect(preview.getByText('Qué se recorta:')).toBeVisible();
+    await expect(preview.getByRole('listitem').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Aplicar este ajuste' }).click();
+    await expect(heading(page, 'Ajustado para 30 min')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Volver al día completo' })).toBeVisible();
+    await walkMobility(page);
+    await page.getByRole('button', { name: /Empezar/ }).click();
+    await expect(heading(page, 'Press de banca')).toBeVisible(WAIT);
+    await begin(page, 'Calentamiento 1 de 2');
+    await autoplay(page);
+    await answerClosing(page);
+    await main(page).click();
+    await expect(heading(page, '¡Buen trabajo!')).toBeVisible(WAIT);
+    expect(backend.logCalls[0]['available_minutes']).toBe(30);
+    expect(backend.logCalls[0]['mobility_status']).toBe('hecha');
+    // El recorte quitó series: hay menos de las 7 del día completo.
+    expect((backend.logCalls[0]['sets'] as unknown[]).length).toBeLessThan(7);
+  });
+
+  test('previa al Play: "Volver al día completo" deshace el recorte y no guarda available_minutes', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    backend.longDay = true;
+    await boot(page, backend);
+    await openPrestart(page);
+    await page.getByRole('button', { name: 'Hoy tengo menos tiempo' }).click();
+    await pickSelect(page, 'Minutos disponibles', /^30 min/);
+    await page.getByRole('button', { name: 'Aplicar este ajuste' }).click();
+    await page.getByRole('button', { name: 'Volver al día completo' }).click();
+    await expect(page.getByText('Ajustado para')).toHaveCount(0);
+    await expect(page.getByText(/Lo que harás hoy \(2\)/)).toBeVisible();
+  });
+
+  test('comunidad: paginación con "Ver más" trae la página siguiente y desaparece al terminar', async ({ page }) => {
+    const backend = new Backend();
+    for (let n = 1; n <= 13; n++) {
+      backend.publications.push({
+        id: `pub-${n}`,
+        name: `Rutina comunitaria ${String(n).padStart(2, '0')}`,
+        description: 'Sintética',
+        alias: 'Alguien',
+        payload: { goal: 'hipertrofia', days_per_week: 1, place: 'gimnasio', days: [] },
+        creator_snapshot: {},
+        require_effort: n === 2,
+        published_at: '2026-01-05T00:00:00Z',
+        mine: false,
+      });
+    }
+    await boot(page, backend);
+    await page.goto('/comunidad');
+    await expect(page.getByRole('heading', { name: 'Rutina comunitaria 01' })).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: /^Copiar a mis rutinas/ })).toHaveCount(10);
+    await expect(page.getByText('Pide anotar el esfuerzo de cada serie.')).toBeVisible();
+    const more = page.getByRole('button', { name: 'Ver más' });
+    await expect(more).toBeVisible();
+    await more.click();
+    await expect(page.getByRole('heading', { name: 'Rutina comunitaria 13' })).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: /^Copiar a mis rutinas/ })).toHaveCount(13);
+    await expect(more).toHaveCount(0);
+  });
+
+  /** Abre el creador en el paso de ejercicios (360x640) con el catálogo de la prueba. */
+  async function openCreatorStep2(page: Page, backend: Backend) {
+    await boot(page, backend);
+    await page.goto('/crear-rutina');
+    await expect(heading(page, 'Tu plan')).toBeVisible(WAIT);
+    await nextBtn(page).click();
+    const search = page.getByRole('searchbox', { name: 'Buscar por nombre o por implemento' });
+    await expect(search).toBeVisible(WAIT);
+    return search;
+  }
+
+  test('creador: muestra todos los ejercicios con aviso de nivel o equipo y se pueden agregar', async ({ page }) => {
+    const backend = new Backend();
+    backend.extraCatalog = [
+      catalogEntry('ex-adv', 'Arrancada de potencia', 'shoulders', 'barbell', 'expert'),
+      catalogEntry('ex-kb', 'Swing con kettlebell', 'glutes', 'kettlebells'),
+    ];
+    const search = await openCreatorStep2(page, backend);
+    await search.fill('arrancada');
+    const adv = page.getByRole('button', { name: 'Agregar Arrancada de potencia' });
+    await expect(adv).toBeVisible(WAIT);
+    await expect(page.getByText(/Nivel/).first()).toBeVisible();
+    await search.fill('swing');
+    const kb = page.getByRole('button', { name: 'Agregar Swing con kettlebell' });
+    await expect(kb).toBeVisible();
+    await expect(page.getByText(/Falta: kettlebells/)).toBeVisible();
+    await kb.click();
+    await expect(page.getByRole('button', { name: 'Quitar Swing con kettlebell', exact: true })).toBeVisible();
+    await search.fill('arrancada');
+    await adv.click();
+    await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Arrancada de potencia');
+    await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Swing con kettlebell');
+  });
+
+  test('creador: lesión activa bloquea el ejercicio y "Mi profesional lo autorizó" lo habilita y se puede guardar', async ({
+    page,
+  }) => {
+    const backend = new Backend();
+    backend.injuries = [
+      { id: 'inj-1', body_area: 'pecho', kind: 'lesion', year: 2025, status: 'activa', description: null },
+    ];
+    const search = await openCreatorStep2(page, backend);
+    await search.fill('press de banca');
+    await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toHaveCount(0);
+    await expect(page.getByText(/No recomendado/).first()).toBeAttached();
+    await page.getByRole('button', { name: 'Mi profesional autorizó Press de banca' }).click();
+    const dialog = page.locator('ion-modal');
+    await expect(dialog.getByText('Autorización de tu profesional')).toBeVisible(WAIT);
+    // Lesión normal: no hay casilla de embarazo; "Autorizar" está habilitado y la autorización se registra.
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Autorizar', exact: true }).click();
+    await expect.poll(() => backend.grantCalls.length).toBe(1);
+    expect(backend.grantCalls[0]['p_exercise_id']).toBe(EX_BENCH);
+    const add = page.getByRole('button', { name: 'Agregar Press de banca' });
+    await expect(add).toBeVisible(WAIT);
+    await add.click();
+    await expect(page.getByRole('list', { name: 'Ejercicios de este día' })).toContainText('Press de banca');
+    await expect(page.getByText(/Autorizado por tu profesional/).first()).toBeVisible();
+    // Guardar la rutina con el ejercicio autorizado.
+    await nextBtn(page).click();
+    await nextBtn(page).click();
+    await expect(heading(page, 'Revisar y guardar')).toBeVisible(WAIT);
+    await nextBtn(page).click();
+    // Los días 2 y 3 quedaron vacíos: avisa y pide confirmar.
+    await page.locator('ion-alert').getByRole('button', { name: 'Guardar igual' }).click(WAIT);
+    await expect(page).toHaveURL(/\/rutina$/, WAIT);
+    expect(backend.savedRoutines).toHaveLength(1);
+    expect(JSON.stringify(backend.savedRoutines[0])).toContain(EX_BENCH);
+  });
+
+  test('creador: buscar "barra" muestra la sección "Por implemento"', async ({ page }) => {
+    const search = await openCreatorStep2(page, new Backend());
+    await search.fill('barra');
+    await expect(page.getByRole('heading', { name: /Por implemento/ }).first()).toBeVisible(WAIT);
+    await expect(page.getByRole('button', { name: 'Agregar Press de banca' })).toBeVisible();
+  });
+
+  test('plantilla: con todos los ids en el catálogo no avisa de faltantes, se usa y se guarda', async ({ page }) => {
+    test.setTimeout(90_000);
+    const backend = new Backend();
+    backend.extraCatalog = templateCatalog();
+    await boot(page, backend);
+    await page.goto('/plantilla/vuelta-al-primer');
+    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await expect(page.getByText(/no están? en el catálogo/)).toHaveCount(0);
+    await expect(page.getByText('Día 1 · Pecho y espalda')).toBeVisible();
+    await page.getByRole('button', { name: 'Usar esta rutina' }).click();
+    await expect(page).toHaveURL(/crear-rutina\?plantilla=vuelta-al-primer/);
+    await expect(heading(page, 'Revisar y guardar')).toBeVisible(WAIT);
+    await expect(page.getByText(/no está en el catálogo y se omitió/)).toHaveCount(0);
+    await nextBtn(page).click();
+    const confirm = page.locator('ion-alert').getByRole('button', { name: /Guardar igual|Guardar/ });
+    if (
+      await confirm
+        .first()
+        .isVisible({ timeout: 2000 })
+        .catch(() => false)
+    )
+      await confirm.first().click();
+    await expect(page).toHaveURL(/\/rutina$/, WAIT);
+    expect(backend.savedRoutines).toHaveLength(1);
+    const saved = backend.savedRoutines[0] as {
+      name: string;
+      require_effort?: boolean;
+      days: { exercises?: unknown[] }[];
+    };
+    expect(saved.name).toBe('Vuelta al Primer');
+    expect(saved.days).toHaveLength(5);
+    expect(saved.require_effort).toBe(true);
+    expect(JSON.stringify(saved)).toContain('Barbell_Bench_Press_-_Medium_Grip');
+  });
+
+  test('modo oscuro 360x640: axe (serious/critical) y capturas de comunidad, glosario, plantilla, compartir y previa', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const backend = new Backend();
+    backend.extraCatalog = templateCatalog();
+    backend.publications.push({
+      id: 'pub-x',
+      name: 'Empuje de la comunidad',
+      description: 'Para empezar',
+      alias: 'Alguien',
+      payload: { goal: 'hipertrofia', days_per_week: 1, place: 'gimnasio', days: [] },
+      creator_snapshot: { edad: '30-34', peso_kg: '80-84' },
+      require_effort: true,
+      published_at: '2026-01-05T00:00:00Z',
+      mine: false,
+    });
+    await boot(page, backend);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const failures: string[] = [];
+    const darkScan = async (name: string) => {
+      await page.waitForTimeout(700);
+      const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+      const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+      for (const v of bad)
+        failures.push(
+          `${name} · ${v.id} (${v.impact}): ${v.nodes
+            .map((n) => n.target.join(' '))
+            .slice(0, 4)
+            .join(' | ')}`,
+        );
+      await page.screenshot({ path: shot(`oscuro-${name}`), fullPage: false });
+    };
+    const overflow = async (name: string) => {
+      const w = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (w > 360) failures.push(`${name}: desborde horizontal (scrollWidth ${w})`);
+    };
+
+    await page.goto('/comunidad');
+    await expect(page.getByText('Empuje de la comunidad')).toBeVisible(WAIT);
+    await darkScan('comunidad');
+    await overflow('comunidad');
+
+    await page.goto('/glosario');
+    await expect(page.getByText(/RIR/).first()).toBeVisible(WAIT);
+    await darkScan('glosario');
+    await overflow('glosario');
+
+    await page.goto('/plantilla/vuelta-al-primer');
+    await expect(page.getByRole('button', { name: 'Usar esta rutina' })).toBeVisible(WAIT);
+    await darkScan('plantilla');
+    await overflow('plantilla');
+
+    await page.goto('/rutinas');
+    await page
+      .getByRole('button', { name: /^Compartir con todos/ })
+      .first()
+      .click();
+    await expect(
+      page
+        .locator('ion-modal')
+        .getByText(/datos personales/i)
+        .first(),
+    ).toBeVisible(WAIT);
+    await darkScan('compartir');
+
+    await page.goto(`/entrenar/${DAY_ID}`);
+    await expect(heading(page, 'Antes de empezar')).toBeVisible(WAIT);
+    await darkScan('previa-resumen');
+    await page.getByRole('button', { name: 'Hoy tengo menos tiempo' }).click();
+    await darkScan('previa-menos-tiempo');
+    await page.getByRole('button', { name: 'Mejor hago el día completo' }).click();
+    await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
+    await darkScan('previa-movilidad');
+    await overflow('previa-movilidad');
+    await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
+    await darkScan('previa-omitir');
+    await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
+    await darkScan('previa-listo');
+    expect(failures, failures.join('\n')).toEqual([]);
+  });
+
+  test('plantilla: sin los ejercicios en el catálogo lo dice (omitidos)', async ({ page }) => {
+    await boot(page, new Backend());
+    await page.goto('/plantilla/vuelta-al-primer');
+    await expect(page.getByText(/no están en el catálogo y se omitieron/)).toBeVisible(WAIT);
   });
 });

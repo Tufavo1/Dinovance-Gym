@@ -17,7 +17,7 @@ import { MePage } from './me.page';
 describe('MePage: cerrar sesión', () => {
   const modeProvider = {
     provide: TrainingModeService,
-    useValue: { loaded: () => true, mode: () => 'avanzado', setMode: vi.fn() },
+    useValue: { loaded: () => true, mode: () => 'avanzado', isBasic: () => false, setMode: vi.fn() },
   };
   let pending: number;
   let roles: string[];
@@ -215,7 +215,10 @@ describe('MePage: Mis ejercicios', () => {
         provideRouter([]),
         { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined } },
         { provide: OwnExerciseService, useValue: { mine: () => mine } },
-        { provide: TrainingModeService, useValue: { loaded: () => true, mode: () => 'basico', setMode: vi.fn() } },
+        {
+          provide: TrainingModeService,
+          useValue: { loaded: () => true, mode: () => 'basico', isBasic: () => true, setMode: vi.fn() },
+        },
         { provide: AuthService, useValue: { signOut: vi.fn() } },
         { provide: ProfileService, useValue: { profile: () => null, health: () => null, reset: vi.fn() } },
         { provide: MessageService, useValue: { unread: () => 0, refresh: async () => undefined, reset: vi.fn() } },

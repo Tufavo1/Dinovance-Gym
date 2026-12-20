@@ -3,6 +3,7 @@ import { patternOf } from '../routine/rules';
 import type { StrengthMarks } from '../models';
 import { LIFT_GROUPS, markE1rm } from './benchmarks';
 import { loadFor, pctOf1RM } from './strength-math';
+import { isRecentManualOneRm, type ManualOneRm, type OneRmSource } from './one-rm';
 
 /**
  * Carga de PARTIDA para ENTRENAR (no para competir): la primera vez que se hace un ejercicio. Siempre
@@ -22,7 +23,9 @@ export interface LoadAdvice {
   /**
    * De dónde sale el número: de una marca de fuerza que la persona declaró, o de una estimación poblacional por peso corporal (que NO es un dato suyo).
    */
-  basis?: 'marca' | 'estimacion';
+  basis?: 'marca' | 'estimacion' | 'manual';
+  /** Origen del 1RM de referencia: el que anotó la persona o el estimado. Solo en cargas con peso. */
+  source?: OneRmSource;
 }
 
 export interface LoadAthlete {
@@ -114,7 +117,13 @@ export function adviseLoad(
   ex: Exercise,
   target: LoadTarget,
   athlete: LoadAthlete,
-  opts: { timed?: boolean; assisted?: boolean } = {},
+  opts: {
+    timed?: boolean;
+    assisted?: boolean;
+    /** 1RM manual de ESTE ejercicio; se usa si tiene 12 semanas o menos respecto de `today`. */
+    manualOneRm?: ManualOneRm | null;
+    today?: Date | string;
+  } = {},
 ): LoadAdvice {
   const mode = loadModeOf(ex, !!opts.timed, !!opts.assisted);
   const bw = athlete.bodyweightKg ?? (athlete.gender === 'femenino' ? 60 : 70);
@@ -136,6 +145,22 @@ export function adviseLoad(
       mode,
       step: 5,
       reason: 'Asistencia de partida. Si te sobran repeticiones, bájala.',
+    };
+  }
+
+  // ---- 1RM manual reciente: es la referencia, antes que cualquier estimación ----
+  if (isRecentManualOneRm(opts.manualOneRm, opts.today ?? new Date())) {
+    const manual = opts.manualOneRm;
+    const step = loadStep(mode, manual.kg);
+    let kg = roundTo(loadFor(manual.kg, target.reps_max, rirLow) * 0.95, step); // mismo margen que con una marca propia
+    if (ex.equipment === 'barbell' && !/smith/i.test(ex.name)) kg = Math.max(20, kg);
+    return {
+      kg,
+      mode,
+      step,
+      reason: 'Calculado con tu 1RM manual. Ajústalo tras la 1.ª serie.',
+      basis: 'manual',
+      source: 'manual',
     };
   }
 
@@ -183,6 +208,7 @@ export function adviseLoad(
       ? 'Calculado con tu marca de fuerza. Ajústalo tras la 1.ª serie.'
       : 'Es un peso de partida: si la 1.ª serie se siente muy fácil o muy difícil, ajústalo.',
     basis: personal ? 'marca' : 'estimacion',
+    source: 'estimado',
   };
 }
 

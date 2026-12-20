@@ -3,6 +3,11 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { ActionSheetController, AlertController, ModalController, ToastController } from '@ionic/angular';
 import { signal } from '@angular/core';
 
+import { ExerciseClearanceService } from '../../core/exercise-clearance.service';
+import { OwnGearService } from '../../core/own-gear.service';
+import type { GeneratorInput } from '../../core/routine/generator';
+import { VUELTA_AL_PRIMER } from '../../core/library/templates';
+import { ClearanceUi } from '../../shared/clearance-ui.service';
 import { DraftService } from '../../core/drafts.service';
 import { ExerciseService } from '../../core/exercise.service';
 import type { Exercise, TrainingMode } from '../../core/models';
@@ -44,6 +49,7 @@ describe('ManualPage', () => {
   let navigateByUrl: ReturnType<typeof vi.fn>;
   let ownCreate: ReturnType<typeof vi.fn>;
   let draftSet: ReturnType<typeof vi.fn>;
+  let authorizeFn: ReturnType<typeof vi.fn>;
 
   async function setup(
     opts: {
@@ -53,6 +59,10 @@ describe('ManualPage', () => {
       editId?: string;
       stored?: StoredRoutine | null;
       alertRole?: string;
+      query?: Record<string, string>;
+      input?: GeneratorInput;
+      clearances?: string[];
+      injuries?: unknown[];
     } = {},
   ) {
     draftSet = vi.fn();
@@ -84,9 +94,23 @@ describe('ManualPage', () => {
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { paramMap: convertToParamMap(opts.editId ? { id: opts.editId } : {}) } },
+          useValue: {
+            snapshot: {
+              paramMap: convertToParamMap(opts.editId ? { id: opts.editId } : {}),
+              queryParamMap: convertToParamMap(opts.query ?? {}),
+            },
+          },
         },
         trainingModeProvider(opts.mode ?? 'avanzado'),
+        {
+          provide: ExerciseClearanceService,
+          useValue: { list: async () => new Set(opts.clearances ?? []), grant: vi.fn(), revoke: vi.fn() },
+        },
+        { provide: OwnGearService, useValue: { load: async () => undefined, options: () => [] } },
+        {
+          provide: ClearanceUi,
+          useValue: { authorize: (authorizeFn = vi.fn(async () => true)), revoke: vi.fn(async () => true) },
+        },
         {
           provide: DraftService,
           useValue: {
@@ -116,7 +140,7 @@ describe('ManualPage', () => {
             updateRoutine,
             loadById,
             toEditable: storedToEditable,
-            generatorInput: vi.fn(async () => Promise.reject(new Error('sin red'))),
+            generatorInput: vi.fn(async () => (opts.input ? opts.input : Promise.reject(new Error('sin red')))),
           },
         },
         {
@@ -129,7 +153,7 @@ describe('ManualPage', () => {
             load: async () => undefined,
             health: () => health,
             profile: () => null,
-            injuries: () => [],
+            injuries: () => opts.injuries ?? [],
           },
         },
         {
@@ -151,7 +175,7 @@ describe('ManualPage', () => {
     fixture.detectChanges();
     await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
     const page = fixture.componentInstance;
-    if (!opts.draft && !opts.editId) page.days.set([[item('a'), item('b'), item('c')]]);
+    if (!opts.draft && !opts.editId && !opts.query) page.days.set([[item('a'), item('b'), item('c')]]);
     return { fixture, page };
   }
 
@@ -187,12 +211,14 @@ describe('ManualPage', () => {
     expect(ids()).toEqual(['b', 'c', 'a']);
   });
 
-  it('A10: cada día es un chip de una línea con nombre accesible completo', async () => {
+  it('A10: el día se elige en un desplegable (sin fila que se desliza) con nombre accesible completo', async () => {
     const { fixture, page } = await setup();
     page.step.set(2);
     fixture.detectChanges();
-    const chip = (fixture.nativeElement as HTMLElement).querySelector('.day-card')!;
-    expect(chip.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Día 1 · 3/);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.day-card')).toBeNull();
+    const option = root.querySelector('app-day-chips ion-select-option')!;
+    expect(option.textContent?.replace(/\s+/g, ' ').trim()).toMatch(/^Día 1 · 3/);
     expect(page.dayLabel(0)).toMatch(/^Día 1 · 3 ejercicios/);
   });
 
@@ -773,6 +799,194 @@ describe('ManualPage', () => {
       await page.save();
       expect(page.saveBlock()).toContain('No es seguro.');
       expect(navigateByUrl).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('plantilla "Vuelta al Primer"', () => {
+    const catalog = VUELTA_AL_PRIMER.days.flatMap((d) => d.exercises.map((e) => ex(e.exercise_id)));
+
+    it('?plantilla= abre el asistente en la revisión con los 5 días y el nombre precargados', async () => {
+      const { page } = await setup({ query: { plantilla: 'vuelta-al-primer' }, catalog });
+      expect(page.step()).toBe(4);
+      expect(page.planName()).toBe('Vuelta al Primer');
+      expect(page.days()).toHaveLength(5);
+      expect(page.days()[0].length).toBeGreaterThan(0);
+      expect(page.dayNames()[0]).toBe(VUELTA_AL_PRIMER.days[0].name);
+    });
+
+    const tplDraft = {
+      place: 'smartfit',
+      days: [
+        [{ exercise_id: 'a', sets: 3, reps_min: 8, reps_max: 12, rest_seconds: 90, notes: null, recommended: null }],
+      ],
+    };
+
+    it('con un borrador en curso pregunta y, si cancela, conserva el borrador', async () => {
+      const { page } = await setup({
+        query: { plantilla: 'vuelta-al-primer' },
+        catalog: [...catalog, ex('a')],
+        draft: tplDraft,
+        alertRole: 'cancel',
+      });
+      expect(page.planName()).not.toBe('Vuelta al Primer');
+      expect(page.days()[0].map((i) => i.exercise.id)).toEqual(['a']);
+    });
+
+    it('con un borrador en curso y "Reemplazar" abre la plantilla', async () => {
+      const { page } = await setup({
+        query: { plantilla: 'vuelta-al-primer' },
+        catalog: [...catalog, ex('a')],
+        draft: tplDraft,
+        alertRole: 'confirm',
+      });
+      expect(page.planName()).toBe('Vuelta al Primer');
+      expect(page.days()).toHaveLength(5);
+    });
+
+    it('al guardar conserva require_effort y el rango de RIR de la plantilla', async () => {
+      const { page } = await setup({ query: { plantilla: 'vuelta-al-primer' }, catalog });
+      await page.save();
+      expect(saveManual).toHaveBeenCalledTimes(1);
+      const saved = saveManual.mock.calls[0][0] as GeneratedRoutine & { require_effort?: boolean };
+      expect(saved.require_effort).toBe(true);
+      expect(saved.goal).toBe(VUELTA_AL_PRIMER.goal);
+      expect(saved.days).toHaveLength(5);
+    });
+  });
+
+  describe('ver todos los ejercicios', () => {
+    const shoulder = {
+      ...ex('Shoulder_Press'),
+      primary_muscles: ['shoulders'],
+      equipment: 'barbell',
+      name: 'Shoulder Press',
+    } as Exercise;
+    const rows = { ...ex('Cable_Row'), primary_muscles: ['lats'], equipment: 'cable', name: 'Cable Row' } as Exercise;
+    const romana = {
+      ...ex('Football_Bar_Row'),
+      primary_muscles: ['lats'],
+      equipment: 'barbell',
+      required_gear: ['barra_romana'],
+      name: 'Football Bar Row',
+    } as Exercise;
+    const input = {
+      exercises: [shoulder, rows, romana],
+      includeOwnExercises: true,
+      areaMuscles: [{ area: 'hombro', muscle: 'shoulders', risk: 'alto' }],
+      manualContra: [],
+      health: {
+        experience: 'intermedio',
+        goal: 'hipertrofia',
+        days_per_week: 3,
+        session_minutes: 60,
+        places: ['smartfit'],
+        pregnancy_status: 'no',
+        has_medical_condition: false,
+        secondary_goals: [],
+        focus_areas: [],
+        sports: [],
+        training_styles: [],
+        place_equipment: {},
+        past_activities: [],
+      },
+      injuries: [{ id: 'i1', body_area: 'hombro', kind: 'lesion', year: null, status: 'activa', description: null }],
+      place: 'smartfit',
+      gear: ['barra', 'poleas', 'barra_romana'],
+      age: 30,
+      gender: null,
+      avoid: [],
+      weightKg: 70,
+      seed: 'x',
+    } as unknown as GeneratorInput;
+    const all = (page: ManualPage) => page.resultGroups().flatMap((g) => g.items);
+
+    async function ready(opts: Parameters<typeof setup>[0] = {}) {
+      const r = await setup({ ...opts, catalog: [shoulder, rows, romana], input });
+      await vi.waitFor(() => expect(all(r.page).length).toBe(3));
+      return r;
+    }
+
+    it('lista todo el catálogo: el ejercicio bloqueado por salud sale visible, con su motivo', async () => {
+      const { page } = await ready();
+      const blocked = all(page).find((o) => o.exercise.id === 'Shoulder_Press')!;
+      expect(blocked.availability?.status).toBe('bloqueado');
+      expect(blocked.availability?.reasons[0].text).toMatch(/lesión de hombro/i);
+    });
+
+    it('"Solo los que me convienen" oculta los bloqueados y vuelve a mostrarlos al quitarlo', async () => {
+      const { page } = await ready();
+      page.setOnlyFit(true);
+      expect(all(page).map((o) => o.exercise.id)).not.toContain('Shoulder_Press');
+      page.setOnlyFit(false);
+      expect(all(page).map((o) => o.exercise.id)).toContain('Shoulder_Press');
+    });
+
+    it('paso 4: un ejercicio bloqueado por lesión pero autorizado deja guardar y se muestra como aviso', async () => {
+      const injuries = input.injuries;
+      const draft = {
+        place: 'smartfit',
+        days: [
+          [
+            {
+              exercise_id: 'Shoulder_Press',
+              sets: 3,
+              reps_min: 8,
+              reps_max: 12,
+              rest_seconds: 90,
+              notes: null,
+              recommended: null,
+            },
+          ],
+        ],
+      };
+      const blockedRun = await setup({ draft, catalog: [shoulder, rows, romana], input, injuries });
+      expect(blockedRun.page.blockers().length).toBeGreaterThan(0);
+      TestBed.resetTestingModule();
+      const { page } = await setup({
+        draft,
+        catalog: [shoulder, rows, romana],
+        input,
+        injuries,
+        clearances: ['Shoulder_Press'],
+      });
+      await vi.waitFor(() => expect(page.clearances().has('Shoulder_Press')).toBe(true));
+      expect(page.blockers().filter((b) => b.kind === 'bloqueo' && b.id !== 'bloqueo-vacio')).toHaveLength(0);
+      expect(page.authorizedNotes().length).toBeGreaterThan(0);
+      expect(page.nextDisabled()).toBe(false);
+    });
+
+    it('autorizar un ejercicio bloqueado lo pasa a aviso y se puede agregar', async () => {
+      const { page } = await ready();
+      const blocked = all(page).find((o) => o.exercise.id === 'Shoulder_Press')!;
+      await page.authorize(blocked);
+      expect(authorizeFn).toHaveBeenCalledWith('Shoulder_Press', expect.any(String), expect.any(Array));
+      const after = all(page).find((o) => o.exercise.id === 'Shoulder_Press')!;
+      expect(after.availability?.status).toBe('aviso');
+      expect(after.availability?.reasons[0].text).toMatch(/autorizado por tu profesional/i);
+    });
+
+    it('buscar "barra" agrupa por implemento (con la barra romana) y luego por nombre', async () => {
+      const { page } = await ready();
+      page.updateSearch('barra');
+      const headings = page.resultGroups().map((g) => g.heading);
+      expect(headings[0]).toMatch(/^Por implemento: Barra/);
+      expect(page.resultGroups().flatMap((g) => g.items.map((o) => o.exercise.id))).toContain('Football_Bar_Row');
+    });
+
+    it('buscar por nombre en inglés o español encuentra el ejercicio', async () => {
+      const { page } = await ready();
+      page.updateSearch('cable row');
+      expect(all(page).map((o) => o.exercise.id)).toEqual(['Cable_Row']);
+    });
+
+    it('con 0 resultados explica por qué y cómo cambiarlo (sin el mensaje de "no hay ejercicios para tu perfil")', async () => {
+      const { page } = await ready();
+      page.updateSearch('zzzz');
+      expect(all(page)).toHaveLength(0);
+      expect(page.emptyHelp()?.why).toMatch(/Nada coincide con "zzzz"/);
+      expect(page.emptyHelp()?.action).toBeTruthy();
+      page.resetFilters();
+      expect(all(page).length).toBe(3);
     });
   });
 });

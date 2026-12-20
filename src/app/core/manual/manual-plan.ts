@@ -3,7 +3,7 @@ import { bigGroupRange } from '../evidence/programming';
 import type { AthleteProfile } from '../routine/athlete-profile';
 import { estimateMinutes } from '../routine/prescription';
 import { MAIN_LIFTS, MUSCLE_ES, patternOf } from '../routine/rules';
-import { validatePlan, type SafetyFinding } from '../safety/validate';
+import { AUTHORIZED_CODE, validatePlan, type SafetyFinding } from '../safety/validate';
 import { withDropRoom } from './manual-prescription';
 
 /**
@@ -106,6 +106,11 @@ export interface PlanAnalysis {
   intensity: { level: 1 | 2 | 3 | 4; label: string; text: string };
   /** Bloqueos del núcleo de seguridad (los mismos que valida la base): impiden guardar. */
   blocks: SafetyFinding[];
+  /**
+   * Ejercicios que su salud bloquearía pero un profesional autorizó (`AUTORIZADO_PROFESIONAL`, con el motivo original
+   * en `message`): no impiden guardar; la pantalla los muestra como "Autorizado por tu profesional".
+   */
+  authorized?: SafetyFinding[];
 }
 
 /** Músculos que se recuperan rápido: se pueden entrenar días seguidos. */
@@ -215,6 +220,26 @@ export function planBlocks(
   days: PlanDay[],
   p: AthleteProfile,
   contra: ExerciseContraindication[] = [],
+  clearances: ReadonlySet<string> = new Set(),
+): SafetyFinding[] {
+  return planFindings(days, p, contra, clearances).filter((f) => f.level === 'bloqueo');
+}
+
+/** Ejercicios del plan autorizados por un profesional pese a su salud (advertencia, no bloqueo). */
+export function planAuthorized(
+  days: PlanDay[],
+  p: AthleteProfile,
+  contra: ExerciseContraindication[] = [],
+  clearances: ReadonlySet<string> = new Set(),
+): SafetyFinding[] {
+  return planFindings(days, p, contra, clearances).filter((f) => f.code === AUTHORIZED_CODE);
+}
+
+function planFindings(
+  days: PlanDay[],
+  p: AthleteProfile,
+  contra: ExerciseContraindication[],
+  clearances: ReadonlySet<string>,
 ): SafetyFinding[] {
   const catalog = new Map<string, Exercise>();
   for (const it of days.flat()) catalog.set(it.exercise.id, it.exercise);
@@ -238,9 +263,10 @@ export function planBlocks(
       level: p.rank >= 2 ? 2 : p.rank === 1 ? 1 : 0,
       session_minutes: p.minutes,
       exercise_contraindications: contra,
+      clearances,
     },
     catalog,
-  ).filter((f) => f.level === 'bloqueo');
+  );
 }
 
 /**
@@ -251,6 +277,7 @@ export function analyzePlan(
   p: AthleteProfile,
   blocked: Set<string> = new Set(),
   contra: ExerciseContraindication[] = [],
+  clearances: ReadonlySet<string> = new Set(),
 ): PlanAnalysis {
   const warnings: PlanWarning[] = [];
   const perDay = days.map(daySets);
@@ -432,6 +459,8 @@ export function analyzePlan(
 
   const order: Record<WarningLevel, number> = { alto: 0, medio: 1, info: 2 };
   warnings.sort((a, b) => order[a.level] - order[b.level]);
-  const blocks = planBlocks(days, p, contra);
-  return { warnings, weekly, dayMinutes: minutes, totalSets, intensity, blocks };
+  const findings = planFindings(days, p, contra, clearances);
+  const blocks = findings.filter((f) => f.level === 'bloqueo');
+  const authorized = findings.filter((f) => f.code === AUTHORIZED_CODE);
+  return { warnings, weekly, dayMinutes: minutes, totalSets, intensity, blocks, authorized };
 }

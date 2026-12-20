@@ -23,6 +23,7 @@ export function storedToEditable(stored: StoredRoutine): GeneratedRoutine {
     days_per_week: days.length,
     place: stored.place ?? '',
     notes: stored.notes ? stored.notes.split('\n') : [],
+    ...(stored.require_effort ? { require_effort: true } : {}),
     days: days.map(storedDayToEditable),
   };
 }

@@ -55,6 +55,14 @@ snapshot_fns() {
 }
 PRE026=""
 PRE028=""
+PRE031=""
+# Funciones que la reversa de la 031 debe dejar idénticas a como estaban antes de aplicarla.
+SNAP_FNS_031="'_exercise_restrictions_for','save_routine','update_routine','log_workout','share_routine_with_partner','accept_routine_share','export_my_data','import_my_workouts'"
+snapshot_fns_031() {
+  psqlc -d "$DB" -At -c "select p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ($SNAP_FNS_031) order by 1"
+}
 
 apply_migrations() {
   local tag="$1" f
@@ -62,6 +70,7 @@ apply_migrations() {
     # Antes de la 026 (primera pasada) se toma la huella para comprobar que su reversa no regresa funciones.
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 026_* ]] && PRE026="$(snapshot_fns)"
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 028_* ]] && PRE028="$(snapshot_fns)"
+    [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 031_* ]] && PRE031="$(snapshot_fns_031)"
     run_step "$tag $(basename "$f")" --single-transaction -o /dev/null < "$f"
   done
 }
@@ -137,6 +146,26 @@ for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
       diff <(echo "$PRE028") <(echo "$post") >&2
       FAILED+=("reversa 028 conserva funciones")
     fi
+  fi
+  # La reversa de la 031 debe dejar las funciones que redefine idénticas a como estaban antes (030) y quitar sus 3 fichas.
+  if [[ "$(basename "$down")" == 031_* ]]; then
+    post="$(snapshot_fns_031)"
+    if [[ -n "$PRE031" && "$PRE031" == "$post" ]]; then
+      echo "   ok  la reversa 031 restauró las funciones (md5 de $(wc -l <<< "$post") definiciones iguales)"
+    else
+      echo "   FALLA  la reversa 031 cambió funciones respecto a antes de la 031" >&2
+      diff <(echo "$PRE031") <(echo "$post") >&2
+      FAILED+=("reversa 031 conserva funciones")
+    fi
+    n="$(psqlc -d "$DB" -At -c "select count(*) from public.exercises where id in ('DV_Wall_Ball_Thruster','DV_Football_Bar_Overhead_Press','DV_Football_Bar_Row')")"
+    if [[ "$n" == 0 ]]; then echo "   ok  la reversa 031 quitó sus 3 ejercicios"
+    else echo "   FALLA  reversa 031: quedaron $n ejercicios" >&2; FAILED+=("reversa 031 quita sus fichas"); fi
+    n="$(psqlc -d "$DB" -At -c "select count(*) from public.exercises where id in ('Weighted_Pull_Ups','Ring_Dips','V-Bar_Pulldown','Front_Barbell_Squat','Rope_Climb','Natural_Glute_Ham_Raise','Barbell_Ab_Rollout') and review_status = 'verificado'")"
+    if [[ "$n" == 0 ]]; then echo "   ok  la reversa 031 devolvió las fichas del dataset a pendiente_revision"
+    else echo "   FALLA  reversa 031: $n fichas siguen verificadas" >&2; FAILED+=("reversa 031 des-cura fichas"); fi
+    n="$(psqlc -d "$DB" -At -c "select (select count(*) from public.safety_rules where value like '%rope climb%') + (select count(*) from pg_proc where proname in ('audit_insert','_band','list_routine_publications')) + (select count(*) from pg_constraint where conname = 'audit_log_action_check' and pg_get_constraintdef(oid) like '%INSERT%')")"
+    if [[ "$n" == 0 ]]; then echo "   ok  la reversa 031 quitó reglas de seguridad, funciones de auditoría y el CHECK ampliado"
+    else echo "   FALLA  reversa 031: quedaron $n restos (safety_rules, audit_insert, _band, list_routine_publications, CHECK)" >&2; FAILED+=("reversa 031 restos"); fi
   fi
   if [[ "$(basename "$down")" == 026_* ]]; then
     post="$(snapshot_fns)"

@@ -12,6 +12,7 @@ import { ProgressionService } from '../../core/progression.service';
 import { RoutineService, type StoredDay, type StoredRoutine } from '../../core/routine.service';
 import type { PlannedExercise } from '../../core/engine/session-plan';
 import type { SetSpec } from '../../core/prescription/set-plan';
+import { OneRmService } from '../../core/one-rm.service';
 import { WorkoutService, type SessionPayload } from '../../core/workout.service';
 import { trainingModeProvider } from '../../shared/testing/training-mode.fake';
 import { WorkoutPage } from './workout.page';
@@ -70,7 +71,7 @@ describe('WorkoutPage: modos de entrenamiento', () => {
   let saveSession: ReturnType<typeof vi.fn>;
   let plans: Map<string, PlannedExercise>;
 
-  async function setup(mode: TrainingMode) {
+  async function setup(mode: TrainingMode, opts: { keepPrep?: boolean } = {}) {
     const store = new Map<string, unknown>();
     const drafts: UserDrafts = {
       owner: 'u1',
@@ -102,6 +103,7 @@ describe('WorkoutPage: modos de entrenamiento', () => {
           },
         },
         { provide: WorkoutService, useValue: { saveSession } },
+        { provide: OneRmService, useValue: { latestMap: async () => new Map() } },
         {
           provide: AdaptationService,
           useValue: { syncDecisions: async () => undefined, planFor: async () => plans },
@@ -131,6 +133,12 @@ describe('WorkoutPage: modos de entrenamiento', () => {
     fixture.componentRef.setInput('dayId', 'day-1');
     fixture.detectChanges();
     await settle(fixture);
+    // La pantalla previa (resumen, movilidad y ▶ Empezar) tiene sus propias pruebas: aquí se salta.
+    if (!opts.keepPrep && fixture.componentInstance.phase() === 'prep') {
+      fixture.componentInstance.onPrestartReady({ mobility: 'hecha', availableMinutes: null });
+      fixture.detectChanges();
+      await settle(fixture);
+    }
     return { fixture, page: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
   }
 
@@ -294,14 +302,15 @@ describe('WorkoutPage: modos de entrenamiento', () => {
   });
 
   describe('avanzado', () => {
-    it('muestra el selector de 5 opciones con su RIR y el RPE equivalente (10 - RIR)', async () => {
+    it('muestra el selector de 5 opciones en la escala elegida (RIR por defecto)', async () => {
       const { fixture, page, el } = await setup('avanzado');
       await toEffort(fixture);
       expect(page.phase()).toBe('rir');
       const buttons = [...el.querySelectorAll<HTMLElement>('.rir-list button')];
       expect(buttons).toHaveLength(5);
-      const tags = buttons.map((b) => b.querySelector('.rpe')?.textContent?.trim());
-      expect(tags).toEqual(['RIR 0 · RPE 10', 'RIR 1 · RPE 9', 'RIR 2 · RPE 8', 'RIR 3 · RPE 7', 'RIR 4 · RPE 6']);
+      // Con la escala por defecto (RIR) cada opción dice su RIR; con RPE diría su RPE (10 - RIR).
+      const hints = buttons.map((b) => b.querySelector('.rir-hint')?.textContent?.replace(/\s+/g, ' ').trim());
+      expect(hints.map((h) => /RIR (\d)/.exec(h ?? '')?.[1])).toEqual(['0', '1', '2', '3', '4']);
       buttons[2].click();
       fixture.detectChanges();
       expect(page.sets()[0].rir).toBe(2);

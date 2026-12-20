@@ -104,15 +104,24 @@
     appearance: none;
   }
 }
-// Chips de zona: una fila que se desliza (se ve que hay más al cortar el último).
-.zones {
-  display: flex;
-  gap: var(--pz-space-2);
-  overflow-x: auto;
-  padding: var(--pz-space-3) var(--pz-space-1) var(--pz-space-2) 0;
-  button {
-    flex: none;
-    white-space: nowrap;
+// Filtros como desplegables (Hick: una opción visible a la vez; sin filas que se deslizan de lado).
+.filters {
+  display: grid;
+  gap: var(--pz-space-3);
+  margin: var(--pz-space-3) 0;
+}
+.filter {
+  min-height: var(--pz-target);
+}
+.empty-help {
+  padding: var(--pz-space-3);
+  margin: var(--pz-space-2) 0;
+  p {
+    margin: 0 0 var(--pz-space-2);
+  }
+  ion-button {
+    min-height: var(--pz-target);
+    margin: 0;
   }
 }
 .map-toggle ion-button {
@@ -359,7 +368,7 @@
   min-height: 72px;
   padding: 8px;
   margin: 8px var(--pz-space-1) 8px 0;
-  span {
+  .opt-text {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -369,7 +378,6 @@
   }
   // El nombre usa todo el ancho; la acción va en su propia fila, grande.
   ion-button {
-    flex: 1 0 100%;
     min-height: var(--pz-target);
     margin: 0;
   }
@@ -391,6 +399,32 @@
   background: var(--pz-paper);
   border-radius: 8px;
   flex: none;
+}
+.opt-actions {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pz-space-2);
+  ion-button {
+    flex: 1 1 100%;
+  }
+}
+.opt.blocked {
+  border-style: dashed;
+}
+.opt .reason {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pz-space-1);
+  margin-top: 2px;
+  ion-icon {
+    flex: none;
+    margin-top: 2px;
+  }
+  &.reason-block {
+    color: var(--pz-danger);
+    font-weight: 700;
+  }
 }
 .opt small,
 .added-name small {

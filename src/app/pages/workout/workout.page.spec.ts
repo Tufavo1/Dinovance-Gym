@@ -1,3 +1,4 @@
+import { OneRmService } from '../../core/one-rm.service';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -118,7 +119,7 @@ describe('WorkoutPage: caracterización', () => {
     why: 'mismo patrón',
   } as unknown as Alternative;
 
-  async function setup(draft?: unknown) {
+  async function setup(draft?: unknown, opts: { keepPrep?: boolean } = {}) {
     store = new Map(draft === undefined ? [] : [['session.day-1', draft]]);
     drafts = {
       owner: 'u1',
@@ -160,6 +161,7 @@ describe('WorkoutPage: caracterización', () => {
           },
         },
         { provide: WorkoutService, useValue: { saveSession } },
+        { provide: OneRmService, useValue: { latestMap: async () => new Map() } },
         {
           provide: AdaptationService,
           useValue: {
@@ -198,6 +200,12 @@ describe('WorkoutPage: caracterización', () => {
     fixture.componentRef.setInput('dayId', 'day-1');
     fixture.detectChanges();
     await settle(fixture);
+    // La pantalla previa (resumen, movilidad y ▶ Empezar) tiene sus propias pruebas: aquí se salta.
+    if (!opts.keepPrep && fixture.componentInstance.phase() === 'prep') {
+      fixture.componentInstance.onPrestartReady({ mobility: 'hecha', availableMinutes: null });
+      fixture.detectChanges();
+      await settle(fixture);
+    }
     fixtureRef = fixture;
     return { fixture, page: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
   }
@@ -457,6 +465,7 @@ describe('WorkoutPage: caracterización', () => {
         fatigue: 2,
         discomfort_areas: [],
         discomfort_note: null,
+        mobility_status: 'hecha',
         sets: p.sets,
       });
       expect(typeof p.inol === 'number' || p.inol === null).toBe(true);

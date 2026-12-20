@@ -65,7 +65,9 @@ insert into personal_tables values
   ('weekly_reports',         $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
   ('partner_links',          $$requester_id = '00000000-0000-4000-a000-0000000000a1'$$),
   ('audit_log',              $$owner_id = '00000000-0000-4000-a000-0000000000a1'$$),
-  ('own_gear',               $$user_id = '00000000-0000-4000-a000-0000000000a1'$$);
+  ('own_gear',               $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
+  ('exercise_one_rm',        $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
+  ('exercise_clearances',    $$user_id = '00000000-0000-4000-a000-0000000000a1'$$);
 create temp table fingerprints (tbl text primary key, n bigint not null, digest text);
 grant select on personal_tables to authenticated, anon;
 
@@ -84,6 +86,8 @@ insert into public.health_profiles (user_id, has_medical_condition, medical_note
   values ('00000000-0000-4000-a000-0000000000a1', true, 'NOTA-SINTETICA-DE-ANA', true);
 insert into public.body_metrics (weight_kg) values (77.7);
 insert into public.own_gear (name) values ('Implemento propio de Ana');
+insert into public.exercise_one_rm (exercise_id, kg) values ('Leg_Press', 100);
+select public.grant_exercise_clearance('Leg_Press', 'Visto bueno de mi kinesiólogo');
 insert into public.body_measurements (kind, value) values ('cintura', 88.8);
 insert into public.routines (id, name, is_active) values ('00000000-0000-4000-a000-00000000aaa1', 'Rutina de Ana', true);
 insert into public.routine_days (id, routine_id, day_index, name)

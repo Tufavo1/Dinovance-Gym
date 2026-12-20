@@ -1,0 +1,374 @@
+import { Component, Input, computed, inject, signal, type OnInit } from '@angular/core';
+import { Router } from '@angular/router';
+import { IonButton } from '@ionic/angular/ion-button';
+import { IonButtons } from '@ionic/angular/ion-buttons';
+import { IonCheckbox } from '@ionic/angular/ion-checkbox';
+import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
+import { IonHeader } from '@ionic/angular/ion-header';
+import { IonTitle } from '@ionic/angular/ion-title';
+import { IonToolbar } from '@ionic/angular/ion-toolbar';
+import { ModalController } from '@ionic/angular/modal-controller';
+
+import { ExerciseService } from '../core/exercise.service';
+import { ProfileService } from '../core/profile.service';
+import { exerciseName } from '../core/routine/exercise-names';
+import { RoutineService, type StoredRoutine } from '../core/routine.service';
+import {
+  DEFAULT_ALIAS,
+  LIBRARY_LIMITS,
+  LibraryError,
+  PUBLISH_FIELDS,
+  RoutineLibraryService,
+  toLibraryError,
+  type PublishField,
+} from '../core/routine-library.service';
+import { CreatorFactsComponent } from './creator-facts.component';
+import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
+
+/**
+ * Hoja "Compartir con todos". Todos los datos personales empiezan DESMARCADOS: compartir es una decisión explícita,
+ * dato por dato (privacidad por defecto). Muestra el aviso de alcance y una vista previa exacta de lo que se verá.
+ */
+@Component({
+  selector: 'app-publish-sheet',
+  imports: [
+    IonButton,
+    IonButtons,
+    IonCheckbox,
+    IonContent,
+    IonFooter,
+    IonHeader,
+    IonTitle,
+    IonToolbar,
+    CreatorFactsComponent,
+  ],
+  template: `
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Compartir con todos</ion-title>
+        <ion-buttons slot="end"><ion-button (click)="cancel()">Cancelar</ion-button></ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <div class="sheet">
+        <p class="notice" role="note">
+          <strong>Todas las cuentas de la app verán esta rutina, sus notas y los datos que marques.</strong> Puedes
+          retirarla cuando quieras.
+        </p>
+        <p class="routine">
+          Rutina: <strong>{{ routineName }}</strong>
+        </p>
+
+        <div class="pz-field">
+          <label class="pz-label" for="pub-alias">Nombre público <small>(opcional)</small></label>
+          <input
+            id="pub-alias"
+            class="pz-input"
+            type="text"
+            autocomplete="off"
+            [maxLength]="limits.aliasMax"
+            [placeholder]="defaultAlias"
+            [value]="alias()"
+            (input)="alias.set($any($event.target).value)"
+          />
+          <p class="hint">
+            Si lo dejas vacío, se verá como "{{ defaultAlias }}". No uses tu nombre completo si no quieres.
+          </p>
+        </div>
+
+        <div class="pz-field">
+          <label class="pz-label" for="pub-desc">Descripción <small>(opcional)</small></label>
+          <textarea
+            id="pub-desc"
+            class="pz-input"
+            rows="3"
+            [maxLength]="limits.descriptionMax"
+            placeholder="Para quién es y cómo conviene usarla"
+            [value]="description()"
+            (input)="description.set($any($event.target).value)"
+          ></textarea>
+          <p class="hint">{{ description().length }} de {{ limits.descriptionMax }} caracteres.</p>
+        </div>
+
+        <fieldset class="fields">
+          <legend>Datos tuyos que quieres mostrar</legend>
+          <p class="hint">
+            Sirven para que otra persona vea si la rutina le acomoda. Ninguno es obligatorio; todos empiezan sin marcar.
+          </p>
+          @for (f of fieldList; track f) {
+            <div class="check">
+              <ion-checkbox
+                labelPlacement="end"
+                justify="start"
+                [checked]="fields().includes(f)"
+                (ionChange)="toggle(f, $event.detail.checked)"
+              >
+                <span class="check-label">{{ info[f].label }}</span>
+                <span class="check-help">{{ info[f].help }}</span>
+              </ion-checkbox>
+            </div>
+          }
+        </fieldset>
+
+        <section class="preview" aria-labelledby="pub-preview">
+          <h2 id="pub-preview">Así se verá</h2>
+          <p class="warn-pii" role="note">
+            <strong>Revisa que no haya datos personales (correo, teléfono, dirección) en las notas.</strong> Todo lo que
+            ves aquí lo leerán las demás cuentas.
+          </p>
+          <p class="preview-name">
+            <strong>{{ routineName }}</strong>
+          </p>
+          @if (description().trim()) {
+            <p class="preview-desc">{{ description().trim() }}</p>
+          }
+          <app-creator-facts [creator]="preview()"></app-creator-facts>
+          @if (stored(); as r) {
+            @for (d of r.routine_days; track d.id) {
+              <h3 class="p-day">{{ d.name }}</h3>
+              @if (d.objective) {
+                <p class="p-text">Objetivo: {{ d.objective }}</p>
+              }
+              <ol class="p-ex">
+                @for (e of d.routine_exercises; track e.id) {
+                  <li>
+                    <strong>{{ nameOf(e.exercise_id) }}</strong> · {{ e.sets }} × {{ e.reps_min }}-{{ e.reps_max }}
+                    @if (e.notes) {
+                      <span class="p-text">Nota: {{ e.notes }}</span>
+                    }
+                    @if (e.rationale) {
+                      <span class="p-text">Por qué: {{ e.rationale }}</span>
+                    }
+                  </li>
+                }
+              </ol>
+            }
+          } @else if (storedError()) {
+            <p class="err" role="alert">
+              No pudimos mostrar el contenido completo. Revisa tu internet y vuelve a abrir esta hoja.
+            </p>
+          } @else {
+            <p class="hint" role="status">Cargando el contenido de la rutina…</p>
+          }
+          <p class="hint">Nunca se publican tus cargas ni tu historial.</p>
+        </section>
+
+        @if (consentMissing()) {
+          <div class="err-box" role="alert">
+            <p>
+              <strong>Falta tu consentimiento para datos de salud.</strong> Para compartir datos como lesiones o
+              condiciones, primero tienes que darlo en tu Perfil. Sin marcar esos datos, también puedes publicar.
+            </p>
+            <ion-button fill="outline" (click)="goProfile()">Ir a mi Perfil</ion-button>
+          </div>
+        } @else if (error()) {
+          <p class="err" role="alert">{{ error() }}</p>
+        }
+      </div>
+    </ion-content>
+    <ion-footer>
+      <ion-toolbar>
+        <div class="foot">
+          <ion-button expand="block" [disabled]="busy()" (click)="publish()">
+            {{ busy() ? 'Publicando…' : 'Publicar para todos' }}
+          </ion-button>
+        </div>
+      </ion-toolbar>
+    </ion-footer>
+  `,
+  styles: `
+    .sheet {
+      padding: var(--pz-space-4);
+      display: grid;
+      gap: var(--pz-space-4);
+    }
+    .notice {
+      margin: 0;
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+      background: var(--pz-surface);
+    }
+    .routine {
+      margin: 0;
+    }
+    .fields {
+      border: var(--pz-border-card) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+      padding: var(--pz-space-3) var(--pz-space-4);
+      margin: 0;
+    }
+    legend {
+      padding: 0 var(--pz-space-2);
+      font-weight: 700;
+    }
+    .check {
+      min-height: var(--pz-target);
+      padding: var(--pz-space-2) 0;
+      border-top: 1px solid var(--pz-line);
+    }
+    .check-label {
+      display: block;
+      font-weight: 700;
+      white-space: normal;
+    }
+    .check-help {
+      display: block;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+      white-space: normal;
+    }
+    .preview {
+      padding: var(--pz-space-4);
+      border: var(--pz-border-card) dashed var(--pz-line-strong);
+      border-radius: var(--pz-radius-card);
+    }
+    .preview h2 {
+      margin: 0 0 var(--pz-space-2);
+      font-size: var(--pz-display-1);
+    }
+    .preview-name,
+    .preview-desc {
+      margin: 0 0 var(--pz-space-2);
+    }
+    .warn-pii {
+      margin: 0 0 var(--pz-space-3);
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+      border-radius: var(--pz-radius-control);
+    }
+    .who {
+      margin: 0 0 var(--pz-space-2);
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    .p-day {
+      margin: var(--pz-space-3) 0 var(--pz-space-1);
+      font-size: var(--pz-text-md);
+    }
+    .p-ex {
+      margin: 0;
+      padding-left: 1.4em;
+    }
+    .p-ex li {
+      margin-bottom: var(--pz-space-2);
+    }
+    .p-text {
+      display: block;
+      color: var(--pz-text-2);
+      font-size: var(--pz-text-sm);
+    }
+    .err-box {
+      padding: var(--pz-space-3);
+      border: var(--pz-border-control) dashed var(--pz-danger);
+      border-radius: var(--pz-radius-control);
+    }
+    .err-box ion-button {
+      min-height: var(--pz-target);
+    }
+    .err {
+      margin: 0;
+      color: var(--pz-danger);
+      font-weight: 700;
+    }
+    .foot {
+      padding: var(--pz-space-2) var(--pz-space-4);
+    }
+  `,
+})
+export class PublishSheetComponent implements OnInit {
+  private readonly modalCtrl = inject(ModalController);
+  private readonly profiles = inject(ProfileService);
+  private readonly library = inject(RoutineLibraryService);
+  private readonly routines = inject(RoutineService);
+  private readonly router = inject(Router);
+  private readonly catalog = inject(ExerciseService);
+
+  @Input({ required: true }) routineId!: string;
+  @Input({ required: true }) routineName!: string;
+
+  readonly limits = LIBRARY_LIMITS;
+  readonly defaultAlias = DEFAULT_ALIAS;
+  readonly fieldList = PUBLISH_FIELDS;
+  readonly info = PUBLISH_FIELD_INFO;
+
+  /** Nada marcado al abrir: la persona elige. */
+  readonly fields = signal<PublishField[]>([]);
+  readonly alias = signal('');
+  readonly description = signal('');
+  readonly busy = signal(false);
+  readonly error = signal('');
+  readonly consentMissing = signal(false);
+  /** La rutina completa tal como se publicará (todo su texto). */
+  readonly stored = signal<StoredRoutine | null>(null);
+  readonly storedError = signal(false);
+
+  async ngOnInit() {
+    try {
+      await this.catalog.ensureLoaded();
+      this.stored.set(await this.routines.loadById(this.routineId));
+      if (!this.stored()) this.storedError.set(true);
+    } catch {
+      this.storedError.set(true);
+    }
+  }
+
+  nameOf(id: string): string {
+    const ex = this.catalog.byId().get(id);
+    return ex ? exerciseName(ex) : 'Ejercicio';
+  }
+
+  goProfile() {
+    void this.modalCtrl.dismiss(null, 'cancel');
+    void this.router.navigateByUrl('/perfil');
+  }
+
+  readonly preview = computed(() =>
+    previewCreator(
+      this.fields(),
+      this.alias(),
+      this.profiles.profile(),
+      this.profiles.health(),
+      this.profiles.injuries(),
+    ),
+  );
+
+  toggle(f: PublishField, checked: boolean) {
+    this.fields.update((list) => (checked ? [...new Set([...list, f])] : list.filter((x) => x !== f)));
+  }
+
+  cancel() {
+    void this.modalCtrl.dismiss(null, 'cancel');
+  }
+
+  async publish() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.consentMissing.set(false);
+    try {
+      const id = await this.library.publish(this.routineId, this.fields(), this.description(), this.alias());
+      await this.modalCtrl.dismiss({ id }, 'confirm');
+    } catch (e) {
+      const err = e instanceof LibraryError ? e : toLibraryError(e);
+      if (/consentimiento/i.test(err.message) || err.errorCode === 'sin_consentimiento') {
+        this.consentMissing.set(true);
+      }
+      this.error.set(err.message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
+
+export async function askPublish(modal: ModalController, routineId: string, routineName: string): Promise<boolean> {
+  const m = await modal.create({
+    component: PublishSheetComponent,
+    componentProps: { routineId, routineName },
+    backdropDismiss: false,
+    htmlAttributes: { 'aria-label': 'Compartir con todos' },
+  });
+  await m.present();
+  return (await m.onDidDismiss()).role === 'confirm';
+}

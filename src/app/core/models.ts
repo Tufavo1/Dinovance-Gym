@@ -1,3 +1,5 @@
+import type { EffortScale } from './training/effort-scale';
+
 /** Modo de la interfaz de entrenamiento (ver `training/training-mode.ts`). */
 export type TrainingMode = 'basico' | 'avanzado';
 
@@ -358,6 +360,8 @@ export interface HealthProfile {
   consent_at: string | null;
   /** Modo de la interfaz de entrenamiento. El motor es el mismo en ambos. Solo lo lee y cambia su dueña. */
   training_mode: TrainingMode;
+  /** Escala con la que la persona ve y registra el esfuerzo por serie (migración 031). Se guarda siempre el RIR. */
+  effort_scale?: EffortScale;
 }
 
 export interface InjuryRecord {
@@ -433,6 +437,7 @@ export interface InjuryDraft {
 }
 
 /** `training_mode` solo se envía al crear el perfil (el servidor lo ignora si ya existe). */
-export type HealthInput = Omit<HealthProfile, 'user_id' | 'consent_at' | 'training_mode'> & {
+/** `effort_scale` tampoco: se cambia con `ProfileService.setEffortScale`, no con el cuestionario. */
+export type HealthInput = Omit<HealthProfile, 'user_id' | 'consent_at' | 'training_mode' | 'effort_scale'> & {
   training_mode?: TrainingMode;
 };

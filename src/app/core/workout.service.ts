@@ -48,6 +48,8 @@ export interface SessionSetPayload {
   shortfall_reason?: IncompleteReason;
 }
 
+export type MobilityStatus = 'hecha' | 'omitida';
+
 /** Entrenamiento completo que se guarda de una vez al terminar (función log_workout). */
 export interface SessionPayload {
   routine_day_id: string;
@@ -83,6 +85,10 @@ export interface SessionPayload {
   discomfort_note?: string | null;
   /** Molestia o dolor general de la sesión (0 = ninguna, 10 = máxima). */
   discomfort_score?: number | null;
+  /** Movilidad previa al entrenamiento: hecha u omitida bajo su responsabilidad (migración 031). */
+  mobility_status?: MobilityStatus | null;
+  /** Minutos que la persona tenía para esta sesión (10-240; migración 031). */
+  available_minutes?: number | null;
   sets: SessionSetPayload[];
   /**
    * Solo local: nombre del día, para mostrarlo si el servidor lo rechaza. NO se envía al servidor

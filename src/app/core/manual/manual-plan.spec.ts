@@ -5,6 +5,8 @@ import {
   MAX_EXERCISES_PER_DAY,
   analyzePlan,
   canAdd,
+  planAuthorized,
+  planBlocks,
   minutesWith,
   moveMuscle,
   neighborConflict,
@@ -213,5 +215,33 @@ describe('rutina manual: bloqueos del núcleo de seguridad', () => {
     const a = analyzePlan(days, kneeProfile());
     expect(a.warnings.length).toBeGreaterThan(0);
     expect(blocksOf(a), 'analyzePlan debe exponer `blocks`').toEqual([]);
+  });
+});
+
+describe('rutina manual con autorización de un profesional', () => {
+  const rope = ex('Rope Climb', ['lats'], { force_type: 'pull' });
+  const days: PlanDay[] = [[item(rope, 3)]];
+  const pregnant = profile({ pregnancy_status: 'embarazada' });
+
+  it('sin autorización: bloqueo y nada autorizado', () => {
+    const a = analyzePlan(days, pregnant);
+    expect(a.blocks.map((b) => b.code)).toContain('CONTRA_EMBARAZO');
+    expect(a.authorized).toEqual([]);
+  });
+
+  it('con autorización: sin bloqueo y el ejercicio sale en authorized con el motivo original', () => {
+    const a = analyzePlan(days, pregnant, new Set(), [], new Set(['Rope Climb']));
+    expect(a.blocks).toEqual([]);
+    expect(a.authorized).toHaveLength(1);
+    expect(a.authorized![0]).toMatchObject({ code: 'AUTORIZADO_PROFESIONAL', exercise_id: 'Rope Climb', day: 1 });
+    expect(a.authorized![0].message).toContain('embarazo');
+  });
+
+  it('planBlocks y planAuthorized son coherentes con analyzePlan', () => {
+    const c = new Set(['Rope Climb']);
+    expect(planBlocks(days, pregnant, [], c)).toEqual([]);
+    expect(planAuthorized(days, pregnant, [], c)).toHaveLength(1);
+    expect(planBlocks(days, pregnant).length).toBeGreaterThan(0);
+    expect(planAuthorized(days, pregnant)).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { AuthService } from './auth.service';
+import { ExerciseClearanceService } from './exercise-clearance.service';
 import { ExerciseService } from './exercise.service';
 import { localStore } from './local-store';
 import type { Exercise, HealthProfile } from './models';
@@ -214,5 +215,102 @@ describe('RoutineService.updateRoutine / toEditable', () => {
   it('propaga el error de la base', async () => {
     rpc.mockResolvedValue({ error: { code: 'P0002', message: 'Rutina no encontrada' } });
     await expect(service.updateRoutine('r1', service.toEditable(STORED))).rejects.toMatchObject({ code: 'P0002' });
+  });
+
+  it('require_effort viaja por saveManual y updateRoutine y vuelve en toEditable (ida y vuelta)', async () => {
+    const stored = { ...STORED, require_effort: true };
+    const editable = service.toEditable(stored);
+    expect(editable.require_effort).toBe(true);
+    expect(service.toEditable(STORED).require_effort).toBeUndefined();
+
+    await service.saveManual(editable);
+    expect(rpc.mock.calls[0][0]).toBe('save_routine');
+    expect(rpc.mock.calls[0][1].p_routine.require_effort).toBe(true);
+    await service.updateRoutine('r1', editable);
+    expect(rpc.mock.calls[1][0]).toBe('update_routine');
+    expect(rpc.mock.calls[1][1].p_routine.require_effort).toBe(true);
+  });
+
+  it('las notas largas de una plantilla (hasta 300 caracteres) viajan completas', async () => {
+    const long = 'n'.repeat(300);
+    const r = service.toEditable(STORED);
+    const withNote = { ...r, days: [{ ...r.days[0], exercises: [{ ...r.days[0].exercises[0], notes: long }] }] };
+    await service.saveManual(withNote);
+    expect(rpc.mock.calls[0][1].p_routine.days[0].exercises[0].notes).toBe(long);
+  });
+});
+
+describe('RoutineService.assertSafe con autorizaciones de un profesional', () => {
+  const rpc = vi.fn();
+  const list = vi.fn();
+  let service: RoutineService;
+
+  const rope: Exercise = { ...ex('rope'), name: 'Rope Climb' };
+  const routineWith = (id: string) => {
+    const r = service.toEditable(STORED);
+    return { ...r, days: [{ ...r.days[0], exercises: [{ ...r.days[0].exercises[0], exercise_id: id }] }] };
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    rpc.mockResolvedValue({ error: null });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: AuthService, useValue: { user: () => ({ id: 'u1' }) } },
+        {
+          provide: ExerciseService,
+          useValue: {
+            ensureLoaded: async () => undefined,
+            exercises: () => [ex('press'), rope],
+            contraindications: () => [],
+            seed: vi.fn(),
+          },
+        },
+        {
+          provide: ProfileService,
+          useValue: {
+            health: () => ({
+              pregnancy_status: 'embarazada',
+              has_medical_condition: false,
+              experience: 'principiante',
+            }),
+            injuries: () => [],
+            profile: () => null,
+          },
+        },
+        { provide: ProgressionService, useValue: {} },
+        { provide: ExerciseClearanceService, useValue: { list } },
+        { provide: SupabaseService, useValue: { client: { rpc } } },
+      ],
+    });
+    service = TestBed.inject(RoutineService);
+  });
+
+  it('sin autorización el ejercicio bloqueado por embarazo no se guarda (y no se consulta nada si no hay bloqueo)', async () => {
+    list.mockResolvedValue(new Set<string>());
+    await expect(service.saveManual(routineWith('rope'))).rejects.toBeInstanceOf(SafetyBlockError);
+    expect(rpc).not.toHaveBeenCalled();
+    list.mockClear();
+    await service.saveManual(routineWith('press'));
+    expect(list).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledWith('save_routine', expect.anything());
+  });
+
+  it('con autorización activa saveManual y updateRoutine guardan (la base vuelve a comprobar)', async () => {
+    list.mockResolvedValue(new Set(['rope']));
+    await service.saveManual(routineWith('rope'));
+    await service.updateRoutine('r1', routineWith('rope'));
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['save_routine', 'update_routine']);
+  });
+
+  it('la autorización de otro ejercicio no levanta el bloqueo', async () => {
+    list.mockResolvedValue(new Set(['press']));
+    await expect(service.saveManual(routineWith('rope'))).rejects.toBeInstanceOf(SafetyBlockError);
+  });
+
+  it('si no se pueden leer las autorizaciones se conserva el bloqueo', async () => {
+    list.mockRejectedValue(new Error('sin red'));
+    await expect(service.saveManual(routineWith('rope'))).rejects.toBeInstanceOf(SafetyBlockError);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

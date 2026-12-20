@@ -271,6 +271,27 @@ export const REFERENCES: Reference[] = [
       'Base del enfoque de "alta intensidad": pocas series, al fallo y con mucho descanso. La evidencia respalda que funciona, pero rinde menos que una cantidad moderada de series (Krieger 2010).',
   },
   {
+    id: 'behm2016-stretching',
+    authors: 'Behm DG, Blazevich AJ, Kay AD, McHugh M',
+    year: 2016,
+    title:
+      'Acute effects of muscle stretching on physical performance, range of motion, and injury incidence in healthy active individuals: a systematic review',
+    journal: 'Applied Physiology, Nutrition, and Metabolism',
+    source: 'PubMed',
+    takeaway:
+      'Estirar de forma estática más de 60 s antes de entrenar puede bajar un poco la fuerza; en menos de 60 s casi no hay efecto, y el estiramiento dinámico no la perjudica. Por eso la movilidad previa es dinámica.',
+  },
+  {
+    id: 'simic2013-static',
+    authors: 'Simic L, Sarabon N, Markovic G',
+    year: 2013,
+    title: 'Does pre-exercise static stretching inhibit maximal muscular performance? A meta-analytical review',
+    journal: 'Scandinavian Journal of Medicine & Science in Sports',
+    source: 'PubMed',
+    takeaway:
+      'El estiramiento estático previo reduce algo la fuerza máxima, sobre todo con tiempos largos (60 s o más por músculo). Conviene dejarlo para el final de la sesión.',
+  },
+  {
     id: 'nippard-programs',
     authors: 'Nippard J',
     year: 2022,

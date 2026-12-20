@@ -1,5 +1,6 @@
 import type { Exercise } from '../models';
 import { adviseLoad, loadModeOf, type LoadAthlete, type LoadMode } from '../training/load-advisor';
+import type { ManualOneRm } from '../training/one-rm';
 import { DEFAULT_LOAD_SETTINGS, formatLoad, incrementFor, type LoadKind, type LoadSettings } from './load-units';
 import { adviceFromEngine, engineLevel, type PlanLike } from '../engine/advice';
 import type { ExerciseSession, ProgressionAdvice, ProgressionTarget } from './progression';
@@ -25,7 +26,7 @@ export interface SessionAdvice {
   mode: LoadMode;
   /** Valor con el que se rellena el campo (en la unidad de `settings`). Null = campo vacío. */
   suggested: number | null;
-  basis: 'registros' | 'carga_inicial' | 'marca' | 'ninguna';
+  basis: 'registros' | 'carga_inicial' | 'marca' | 'manual' | 'ninguna';
   /** Referencia poblacional, solo informativa. */
   reference: string | null;
   /** Salto de los botones + y −. Null = sin salto definido (solo escritura libre). */
@@ -61,6 +62,10 @@ export function adviseSession(
     planned?: PlanLike | null;
     /** Áreas corporales que trabaja el ejercicio (regla de dolor). */
     exerciseAreas?: readonly string[];
+    /** 1RM manual de este ejercicio (de `OneRmService.latestMap()`); se usa si es reciente. */
+    manualOneRm?: ManualOneRm | null;
+    /** Fecha de referencia para la vigencia del 1RM manual (por defecto, hoy). */
+    today?: Date | string;
   } = {},
 ): SessionAdvice {
   const mode = loadModeOf(ex, !!opts.timed, !!opts.assisted);
@@ -145,6 +150,17 @@ export function adviseSession(
     (settings.kind === 'total' || settings.kind === 'por_lado' || settings.kind === 'asistido')
   ) {
     const legacy = adviseLoad(ex, { reps_min: target.repsMin, reps_max: target.repsMax }, athlete, opts);
+    if (legacy.kg !== null && legacy.basis === 'manual') {
+      return {
+        ...base,
+        loadable: true,
+        suggested: legacy.kg,
+        basis: 'manual',
+        reason: `Aún no hay registros tuyos de este ejercicio. ${formatLoad(legacy.kg, 'kg')} se calculó con el 1RM que anotaste.`,
+        nextGoal: progression.nextGoal,
+        progression,
+      };
+    }
     if (legacy.kg !== null && legacy.basis === 'marca') {
       return {
         ...base,
