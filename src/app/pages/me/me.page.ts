@@ -27,6 +27,8 @@ import { MessageService } from '../../core/message.service';
 import { PLACE_OPTIONS, labelOf } from '../../core/models';
 import { OwnExerciseService } from '../../core/own-exercise.service';
 import { ProfileService } from '../../core/profile.service';
+import type { EffortScale } from '../../core/training/effort-scale';
+import { TermHelpComponent } from '../../shared/term-help.component';
 import { TrainingModeService } from '../../core/training-mode.service';
 import { TRAINING_MODES, TRAINING_MODE_LABELS, type TrainingMode } from '../../core/training/training-mode';
 import { WorkoutService } from '../../core/workout.service';
@@ -58,7 +60,7 @@ interface MeGroup {
 /** Pestaña "Tú": tu nombre y tu objetivo arriba y, debajo, tus ajustes agrupados por tema. */
 @Component({
   selector: 'app-me',
-  imports: [RouterLink, IonHeader, IonToolbar, IonTitle, IonContent, IonIcon, TabBarComponent],
+  imports: [RouterLink, IonHeader, IonToolbar, IonTitle, IonContent, IonIcon, TabBarComponent, TermHelpComponent],
   template: `
     <ion-header>
       <ion-toolbar>
@@ -135,6 +137,32 @@ interface MeGroup {
             }
           </fieldset>
           <p class="hint">Cambiar de modo no borra ni modifica tus rutinas, tu historial ni tus datos.</p>
+        </section>
+
+        <section class="grp" aria-labelledby="g-esfuerzo">
+          <h2 id="g-esfuerzo">Cómo medir el esfuerzo</h2>
+          <p class="hint">
+            Después de cada serie anotas qué tan cerca del límite quedaste. Elige la forma que te resulte más natural:
+            es lo mismo contado al revés.
+          </p>
+          <fieldset class="modes" [disabled]="!tm.loaded() || savingScale()">
+            <legend class="pz-sr-only">Cómo medir el esfuerzo</legend>
+            @for (c of scaleChoices; track c.value) {
+              <label class="mode" [class.on]="c.value === shownScale()">
+                <input
+                  type="radio"
+                  name="effort-scale"
+                  [value]="c.value"
+                  [checked]="c.value === shownScale()"
+                  (change)="chooseScale(c.value)"
+                />
+                <span class="t">{{ c.label }}</span>
+                <span class="d">{{ c.detail }}</span>
+              </label>
+            }
+          </fieldset>
+          <app-term-help term="rir"></app-term-help>
+          <app-term-help term="rpe"></app-term-help>
         </section>
 
         @for (g of groups; track g.title) {
@@ -398,7 +426,10 @@ export class MePage implements OnInit {
     },
     {
       title: 'Cómo funciona la app',
-      links: [{ url: '/ciencia', icon: 'school-outline', title: 'La ciencia', detail: 'Estudios detrás de tu rutina' }],
+      links: [
+        { url: '/glosario', icon: 'school-outline', title: 'Glosario', detail: 'Qué significa cada palabra técnica' },
+        { url: '/ciencia', icon: 'school-outline', title: 'La ciencia', detail: 'Estudios detrás de tu rutina' },
+      ],
     },
   ];
 
@@ -414,6 +445,30 @@ export class MePage implements OnInit {
   private readonly pendingMode = signal<TrainingMode | null>(null);
   readonly shownMode = computed(() => this.pendingMode() ?? this.tm.mode());
   readonly savingMode = computed(() => this.pendingMode() !== null);
+
+  readonly scaleChoices: readonly { value: EffortScale; label: string; detail: string }[] = [
+    { value: 'rir', label: 'RIR', detail: 'Cuántas repeticiones te quedaban en el tanque. 0 = no podías más.' },
+    { value: 'rpe', label: 'RPE', detail: 'Qué tan duro fue, del 1 al 10. 10 = no podías más.' },
+  ];
+  private readonly pendingScale = signal<EffortScale | null>(null);
+  readonly shownScale = computed(() => this.pendingScale() ?? this.profiles.health()?.effort_scale ?? 'rir');
+  readonly savingScale = computed(() => this.pendingScale() !== null);
+
+  async chooseScale(scale: EffortScale) {
+    if (this.savingScale() || scale === this.shownScale()) return;
+    this.pendingScale.set(scale);
+    try {
+      await this.profiles.setEffortScale(scale);
+      this.pendingScale.set(null);
+      await presentFeedbackToast(this.toasts, `Ahora medirás el esfuerzo con ${scale.toUpperCase()}.`);
+    } catch {
+      this.pendingScale.set(null);
+      for (const r of this.host.nativeElement.querySelectorAll<HTMLInputElement>('input[name="effort-scale"]')) {
+        r.checked = r.value === this.shownScale();
+      }
+      await presentFeedbackToast(this.toasts, 'No pudimos cambiarlo. Inténtalo de nuevo.', 'warning');
+    }
+  }
 
   /** Cuántos ejercicios propios tengo (los de mi pareja no cuentan). */
   readonly ownDetail = computed(() => {

@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 
 import { rpeOf } from '../../../core/prescription/set-plan';
 import { EFFORT_OPTIONS } from '../../../core/training/training-mode';
+import { TermHelpComponent } from '../../../shared/term-help.component';
 import { ExplainComponent } from './explain.component';
 
 const EFFORT_HINTS: Record<number, string> = {
@@ -34,7 +35,7 @@ export interface RirOption {
 /** Esfuerzo de la serie recién hecha: tarjetas grandes apiladas, una frase llana por opción. */
 @Component({
   selector: 'app-rir-picker',
-  imports: [ExplainComponent],
+  imports: [ExplainComponent, TermHelpComponent],
   template: `
     @if (context()) {
       <h3 class="ctx">{{ context() }}</h3>
@@ -43,8 +44,19 @@ export interface RirOption {
       <h2 class="big">¿Cómo te resultó la serie?</h2>
       <p class="hint center-text">Lo ideal hoy: {{ ideal() }}.</p>
     } @else {
-      <h2 class="big">¿Cuántas más podías hacer?</h2>
-      <p class="hint center-text">Lo ideal hoy: {{ target()[0] }} o {{ target()[1] }} más.</p>
+      <h2 class="big">{{ scale() === 'rpe' ? '¿Qué tan duro fue?' : '¿Cuántas más podías hacer?' }}</h2>
+      <p class="hint center-text">
+        @if (idealText()) {
+          Lo ideal hoy: {{ idealText() }}.
+        } @else {
+          Lo ideal hoy: {{ target()[0] }} o {{ target()[1] }} más.
+        }
+      </p>
+    }
+    @if (required()) {
+      <p class="required center-text" role="note">
+        Esta rutina pide anotar el esfuerzo de cada serie: elige una opción para continuar.
+      </p>
     }
     <div
       class="rir-list"
@@ -66,6 +78,7 @@ export interface RirOption {
         </button>
       }
     </div>
+    <app-term-help [term]="scale() === 'rpe' ? 'rpe' : 'rir'"></app-term-help>
     <app-explain label="¿Por qué?">
       Piensa en cuántas repeticiones más te salían con buena técnica. Eso nos dice qué tan cerca del límite trabajaste y
       con eso ajustamos tu peso: si te sobraba mucho, sube; si no podías más, baja o se mantiene.
@@ -81,6 +94,10 @@ export interface RirOption {
       font-weight: 400;
       margin: var(--pz-space-3) 0 0;
       color: var(--pz-text-2);
+    }
+    .required {
+      margin: var(--pz-space-2) 0 0;
+      font-weight: 700;
     }
     .rir-list {
       display: flex;
@@ -136,6 +153,12 @@ export class RirPickerComponent {
   readonly target = input.required<readonly [number, number]>();
   /** Serie a la que se refiere (útil al retomar tras recargar). */
   readonly context = input('');
+  /** Escala en que la persona piensa el esfuerzo (RIR o RPE). */
+  readonly scale = input<'rir' | 'rpe'>('rir');
+  /** Objetivo de hoy en la escala elegida ("RPE 8-9"); vacío = el texto por defecto. */
+  readonly idealText = input('');
+  /** La rutina exige anotar el esfuerzo en cada serie. */
+  readonly required = input(false);
   readonly chosen = output<number>();
 
   protected readonly rpeOf = rpeOf;

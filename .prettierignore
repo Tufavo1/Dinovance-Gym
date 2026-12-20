@@ -3,3 +3,4 @@
 # Gradle's build output.
 android/
 ios/
+src/app/core/testing/free-exercise-db.fixture.json

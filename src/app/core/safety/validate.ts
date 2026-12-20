@@ -50,6 +50,12 @@ export interface SafetyContext {
    * como las reglas generales: con una lesión ACTIVA en esa zona el ejercicio se bloquea.
    */
   exercise_contraindications?: ExerciseContraindication[];
+  /**
+   * Ejercicios que un profesional autorizó a ESTA persona (`public.exercise_clearances`). Solo lo envía el creador
+   * manual: un bloqueo de salud o embarazo de un ejercicio autorizado pasa a la advertencia `AUTORIZADO_PROFESIONAL`
+   * (la base hace lo mismo en `_exercise_restrictions_for`). El generador nunca lo recibe.
+   */
+  clearances?: ReadonlySet<string>;
 }
 
 export interface PlanItemLite {
@@ -73,6 +79,8 @@ export interface BlockReason {
 /** Límites de las tablas (`routine_exercises`): sets 1-20, reps 1-100, descanso 0-600 s. */
 export const LIMITS = { sets: [1, 20], reps: [1, 100], rest: [0, 600] } as const;
 const MAX_ALTERNATIVES = 5;
+/** Código de la advertencia que sustituye a un bloqueo de salud cuando un profesional autorizó el ejercicio. */
+export const AUTHORIZED_CODE = 'AUTORIZADO_PROFESIONAL';
 /** Sin `session_minutes` se avisa a partir de este tiempo por sesión. */
 const DEFAULT_MAX_MINUTES = 120;
 const CARDIO_MINUTES = 20;
@@ -185,7 +193,15 @@ export function validatePlan(days: PlanDayLite[], ctx: SafetyContext, catalog: M
       }
       if (!ex) continue;
       const reasons = exerciseBlockReasons(ex, ctx);
-      if (reasons.length) {
+      if (reasons.length && ctx.clearances?.has(ex.id)) {
+        out.push({
+          level: 'advertencia',
+          code: AUTHORIZED_CODE,
+          message: `Autorizado por tu profesional. Motivo original: ${reasons.map((r) => r.message).join(' ')}`,
+          day: d.day,
+          exercise_id: it.exercise_id,
+        });
+      } else if (reasons.length) {
         const alternatives = alternativesFor(ex, ctx, catalog);
         for (const r of reasons) {
           out.push({

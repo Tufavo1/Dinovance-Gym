@@ -169,11 +169,12 @@ $$;
 -- Una función DEFINER nueva y no listada debe hacer fallar esta prueba (revisión de seguridad obligatoria).
 do $$
 declare
-  v_found text[]; v_expected text[] := array[
-    '_are_partners', 'accept_routine_share', 'audit_row', 'create_own_exercise', 'decline_routine_share',
+  v_found text[]; v_expected text[] := (select array_agg(x order by x) from unnest(array[
+    '_are_partners', 'accept_routine_share', 'audit_insert', 'audit_row', 'create_own_exercise', 'decline_routine_share',
     'delete_my_account', 'delete_own_exercise', 'delete_own_gear', 'exercise_block_reasons', 'exercise_is_visible', 'handle_new_user',
     'invite_partner', 'my_partner', 'own_exercise_image_count', 'partner_weekly_summary', 'record_import_usage', 'respond_partner', 'routine_exercises_safety',
-    'set_own_exercise_visibility', 'set_partner_sharing', 'share_routine_with_partner', 'update_own_exercise'];
+    'set_own_exercise_visibility', 'set_partner_sharing', 'share_routine_with_partner', 'update_own_exercise',
+    'copy_published_routine', 'grant_exercise_clearance', 'list_routine_publications', 'publish_routine', 'revoke_exercise_clearance', 'unpublish_routine']) x);
   v_bad text;
 begin
   select array_agg(p.proname::text order by p.proname) into v_found

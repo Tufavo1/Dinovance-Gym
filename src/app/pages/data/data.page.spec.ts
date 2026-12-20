@@ -109,4 +109,14 @@ describe('DataPage: exportar y eliminar cuenta', () => {
     await first;
     expect(deleteAccount).toHaveBeenCalledTimes(1);
   });
+
+  it('el historial dice "creado", "autorizada" o "publicada" en las altas, no "modificado"', () => {
+    const { page } = setup();
+    const entry = (table_name: string, action: 'INSERT' | 'UPDATE' | 'DELETE') =>
+      ({ id: 1, table_name, action, changed_at: '2026-01-01T00:00:00Z', old_data: {}, new_data: {} }) as never;
+    expect(page.auditTitle(entry('fitness_goals', 'INSERT'))).toBe('Meta creado');
+    expect(page.auditTitle(entry('exercise_clearances', 'INSERT'))).toMatch(/autorizada$/);
+    expect(page.auditTitle(entry('routine_publications', 'INSERT'))).toMatch(/publicada$/);
+    expect(page.auditTitle(entry('fitness_goals', 'UPDATE'))).toBe('Meta modificado');
+  });
 });

@@ -53,6 +53,9 @@ const TABLE_LABEL: Record<string, string> = {
   load_recommendations: 'Recomendación',
   health_profiles: 'Cuestionario',
   profiles: 'Datos personales',
+  exercise_clearances: 'Autorización de ejercicio',
+  routine_publications: 'Rutina compartida',
+  exercise_one_rm: '1RM',
 };
 
 const FIELD_LABEL: Record<string, string> = {
@@ -666,12 +669,20 @@ export class DataPage implements ViewDidEnter {
   }
 
   auditTitle(a: AuditEntry): string {
-    return `${TABLE_LABEL[a.table_name] ?? a.table_name} ${a.action === 'DELETE' ? 'borrado' : 'modificado'}`;
+    const name = TABLE_LABEL[a.table_name] ?? a.table_name;
+    if (a.action === 'DELETE') return `${name} borrado`;
+    if (a.action === 'INSERT') {
+      if (a.table_name === 'exercise_clearances') return `${name} autorizada`;
+      if (a.table_name === 'routine_publications') return `${name} publicada`;
+      return `${name} creado`;
+    }
+    return `${name} modificado`;
   }
 
   /** Campos que cambiaron, con su valor anterior y el nuevo. */
   auditDetail(a: AuditEntry): string {
     if (a.action === 'DELETE' || !a.new_data) return 'Se conserva una copia del registro borrado.';
+    if (a.action === 'INSERT') return 'Registro nuevo.';
     const skip = new Set(['updated_at', 'created_at']);
     const changes = Object.keys(a.new_data)
       .filter((k) => !skip.has(k) && JSON.stringify(a.old_data[k]) !== JSON.stringify(a.new_data![k]))

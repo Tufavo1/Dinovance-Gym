@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { AuthService } from './auth.service';
 import { PLACE_PRESETS } from './equipment';
 import { ExerciseService } from './exercise.service';
+import { ExerciseClearanceService } from './exercise-clearance.service';
 import { localStore } from './local-store';
 import type { Exercise } from './models';
 import { fetchAllRows } from './paginate';
@@ -69,6 +70,8 @@ export interface StoredRoutine {
   created_at: string;
   /** Nombre de quien compartió esta rutina (si llegó desde la pareja). */
   shared_by_name?: string | null;
+  /** Exige registrar el esfuerzo en cada serie. Ausente en copias locales anteriores a la migración 031 (= no). */
+  require_effort?: boolean;
   routine_days: StoredDay[];
 }
 
@@ -104,7 +107,7 @@ interface RoutineSnapshot {
 }
 
 const SELECT_FULL =
-  'id,name,goal,place,notes,is_active,days_per_week,created_at,shared_by_name,' +
+  'id,name,goal,place,notes,is_active,days_per_week,created_at,shared_by_name,require_effort,' +
   'routine_days(id,day_index,name,estimated_minutes,objective,' +
   'routine_exercises(id,exercise_id,position,sets,reps_min,reps_max,rest_seconds,notes,rir_min,rir_max,tempo,rationale,prescription))';
 
@@ -118,6 +121,7 @@ export class RoutineService {
   private readonly auth = inject(AuthService);
   private readonly profiles = inject(ProfileService);
   private readonly catalog = inject(ExerciseService);
+  private readonly clearanceService = inject(ExerciseClearanceService);
   private readonly progression = inject(ProgressionService);
 
   /**
@@ -162,7 +166,7 @@ export class RoutineService {
   async list(): Promise<RoutineSummary[]> {
     const { data, error, status } = await this.sb
       .from('routines')
-      .select('id,name,goal,place,is_active,days_per_week,created_at')
+      .select('id,name,goal,place,is_active,days_per_week,created_at,require_effort')
       .order('created_at', { ascending: false })
       .limit(50);
     if (error) throw postgrestFailure(error, status);
@@ -239,19 +243,23 @@ export class RoutineService {
     await this.catalog.ensureLoaded();
     const catalog = new Map(this.catalog.exercises().map((e) => [e.id, e]));
     const rank = LEVEL_RANK[health.experience ?? ''] ?? 0;
-    const blocks = validatePlan(
-      routine.days.map((d) => ({ day: d.day_index, items: d.exercises })),
-      {
-        injuries: this.profiles.injuries(),
-        pregnancy_status: health.pregnancy_status,
-        has_medical_condition: health.has_medical_condition,
-        age: ageFrom(this.profiles.profile()?.birth_date ?? null),
-        equipment: [],
-        level: rank >= 2 ? 2 : rank === 1 ? 1 : 0,
-        exercise_contraindications: this.catalog.contraindications(),
-      },
-      catalog,
-    ).filter((f) => f.level === 'bloqueo');
+    const days = routine.days.map((d) => ({ day: d.day_index, items: d.exercises }));
+    const ctx = {
+      injuries: this.profiles.injuries(),
+      pregnancy_status: health.pregnancy_status,
+      has_medical_condition: health.has_medical_condition,
+      age: ageFrom(this.profiles.profile()?.birth_date ?? null),
+      equipment: [],
+      level: (rank >= 2 ? 2 : rank === 1 ? 1 : 0) as 0 | 1 | 2,
+      exercise_contraindications: this.catalog.contraindications(),
+    };
+    let blocks = validatePlan(days, ctx, catalog).filter((f) => f.level === 'bloqueo');
+    if (blocks.length === 0) return;
+    // Solo si algo se bloquea se consultan las autorizaciones de un profesional (la base aplica las mismas). Sin
+    // conexión o con error se queda con el bloqueo: es lo más seguro y la base decide al guardar.
+    const clearances = await this.clearanceService.list().catch(() => new Set<string>());
+    if (clearances.size > 0)
+      blocks = validatePlan(days, { ...ctx, clearances }, catalog).filter((f) => f.level === 'bloqueo');
     if (blocks.length > 0) throw new SafetyBlockError(blocks);
   }
 

@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 
 import { AuthService } from './auth.service';
+import type { EffortScale } from './training/effort-scale';
 import type { HealthInput, HealthProfile, InjuryDraft, InjuryRecord, Profile, TrainingMode } from './models';
 import { SupabaseService } from './supabase.service';
 
@@ -95,6 +96,20 @@ export class ProfileService {
     const { error } = await this.sb.from('health_profiles').update({ training_mode: mode }).eq('user_id', uid);
     if (error) throw error;
     this.health.set({ ...h, training_mode: mode });
+  }
+
+  /**
+   * Cambia la escala con la que se ve y registra el esfuerzo (RIR o RPE). Actualiza SOLO esa columna; lo que se
+   * guarda en cada serie sigue siendo el RIR entero. RLS limita la fila a la persona con sesión.
+   */
+  async setEffortScale(scale: EffortScale): Promise<void> {
+    const uid = this.auth.user()?.id;
+    const h = this.health();
+    if (!uid || !h) throw new Error('Sin perfil');
+    if (scale !== 'rir' && scale !== 'rpe') throw new Error('Escala no válida');
+    const { error } = await this.sb.from('health_profiles').update({ effort_scale: scale }).eq('user_id', uid);
+    if (error) throw error;
+    this.health.set({ ...h, effort_scale: scale });
   }
 
   /** Corrige los datos personales que usa el generador (edad, peso y estatura). */

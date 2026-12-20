@@ -153,6 +153,8 @@ export interface GeneratedRoutine {
   place: string;
   notes: string[];
   days: GeneratedDay[];
+  /** La rutina exige registrar el esfuerzo (RIR/RPE) en cada serie (migración 031). Ausente = no. */
+  require_effort?: boolean;
   /** Grupos grandes que quedaron bajo el mínimo semanal y por qué (aviso honesto, no culpa). */
   volume_warnings?: VolumeWarning[];
 }
@@ -162,7 +164,7 @@ const MIN_EXERCISES = 4;
 const GYMS = new Set(['smartfit', 'otro_gimnasio']);
 
 /** Ajustes de un ejercicio según el equipo disponible (categoría, nivel y nota). */
-function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | null } {
+export function adapt(ex: Exercise, gear: Set<string>): { ex: Exercise; note: string | null } {
   if (ex.name === 'Barbell Hip Thrust' && gear.has('hip_thrust')) {
     return {
       ex: { ...ex, category: 'strength', level: 'beginner' },

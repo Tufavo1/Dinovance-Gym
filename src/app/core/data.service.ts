@@ -15,7 +15,8 @@ export interface ImportResult {
 export interface AuditEntry {
   id: number;
   table_name: string;
-  action: 'UPDATE' | 'DELETE';
+  /** 'INSERT' = alta de una publicación o de una autorización de ejercicio (migración 031). */
+  action: 'INSERT' | 'UPDATE' | 'DELETE';
   changed_at: string;
   old_data: Record<string, unknown>;
   new_data: Record<string, unknown> | null;

@@ -52,6 +52,10 @@ import {
 import { ExerciseService } from '../../core/exercise.service';
 import { DraftService } from '../../core/drafts.service';
 import type { Exercise } from '../../core/models';
+import { estimateMinutesFor } from '../../core/routine/estimate';
+import { APPROACH_SETS } from '../../core/training/mobility-protocol';
+import { mobilityFor } from '../../core/training/mobility';
+import { fitToTime, type FitResult } from '../../core/training/time-fit';
 import { ProfileService } from '../../core/profile.service';
 import { buildAthleteProfile } from '../../core/routine/athlete-profile';
 import { presentFeedbackToast } from '../../shared/feedback-toast';
@@ -106,6 +110,12 @@ import { ScalePickerComponent } from './parts/scale-picker.component';
 import { SegmentProgressComponent } from './parts/segment-progress.component';
 import { RestPanelComponent } from './parts/rest-panel.component';
 import { FacesPickerComponent } from './parts/faces-picker.component';
+import { effortRangeLabel, effortScaleOptions, type EffortScale } from '../../core/training/effort-scale';
+import { TermHelpComponent } from '../../shared/term-help.component';
+import { OneRmService, type OneRm } from '../../core/one-rm.service';
+import { isRecentManualOneRm, percentOfOneRm } from '../../core/training/one-rm';
+import { formatDay, formatKg } from '../../shared/format';
+import { PrestartComponent, type PrestartDone, type PrestartRow } from './parts/prestart.component';
 import { RirPickerComponent, idealEffortLabels } from './parts/rir-picker.component';
 import { QuestionCardComponent } from './parts/question-card.component';
 import { ExplainComponent } from './parts/explain.component';
@@ -123,7 +133,12 @@ import { LoadSettingsModalComponent } from '../../shared/load-settings-modal.com
 import { sectionOf, TU_SECTION, type SectionVars } from '../../shared/section-vars';
 import { beep, buzz } from '../../shared/sound';
 
-type Phase = 'loading' | 'error' | 'exercise' | 'set' | 'timed' | 'rir' | 'rest' | 'finish' | 'done';
+/** Deja solo las primeras `sets` series del plan estructurado (al recortar el día se quitan las del final). */
+function trimPlanned(p: PlannedExercise, sets: number): PlannedExercise {
+  return p.set_plan.length <= sets ? p : { ...p, sets, set_plan: p.set_plan.slice(0, sets) };
+}
+
+type Phase = 'loading' | 'error' | 'prep' | 'exercise' | 'set' | 'timed' | 'rir' | 'rest' | 'finish' | 'done';
 
 /** Estado del entrenamiento en curso: se guarda en el teléfono para poder retomarlo. */
 interface Draft {
@@ -136,6 +151,9 @@ interface Draft {
   weights: Record<string, number | null>;
   /** Identificador del entrenamiento: reenviarlo no lo duplica. */
   clientId?: string;
+  /** Movilidad previa ya resuelta (para no volver a pedirla al retomar). */
+  mobility?: 'hecha' | 'omitida';
+  availableMinutes?: number | null;
   /** La serie en curso ya está registrada y falta el RIR (o la calificación del ejercicio). */
   rirPending?: boolean;
 }
@@ -165,14 +183,6 @@ const NO_ADVICE: SessionAdvice = {
 };
 
 const SCALE_5 = [1, 2, 3, 4, 5];
-
-const RIR_OPTIONS = [
-  { rir: 0, text: 'No podía ni una más', hint: 'Al máximo' },
-  { rir: 1, text: 'Me quedaba 1', hint: 'Muy duro' },
-  { rir: 2, text: 'Me quedaban 2', hint: 'Duro' },
-  { rir: 3, text: 'Me quedaban 3', hint: 'Moderado' },
-  { rir: 4, text: 'Me quedaban 4 o más', hint: 'Fácil' },
-];
 
 /** sRPE de Foster (esfuerzo de toda la sesión). */
 const SRPE_LABELS: Record<number, string> = {
@@ -222,6 +232,8 @@ const GUIDE_OPTIONS = [
     TimedSetComponent,
     SetEntryComponent,
     RestPanelComponent,
+    PrestartComponent,
+    TermHelpComponent,
     RirPickerComponent,
     FacesPickerComponent,
     ExerciseRatingComponent,
@@ -257,11 +269,13 @@ const GUIDE_OPTIONS = [
           <app-help-button></app-help-button>
         </ion-buttons>
       </ion-toolbar>
-      <app-segment-progress
-        [total]="items().length"
-        [current]="index()"
-        [complete]="phase() === 'finish' || phase() === 'done'"
-      ></app-segment-progress>
+      @if (phase() !== 'prep') {
+        <app-segment-progress
+          [total]="items().length"
+          [current]="index()"
+          [complete]="phase() === 'finish' || phase() === 'done'"
+        ></app-segment-progress>
+      }
     </ion-header>
 
     <ion-content>
@@ -287,10 +301,38 @@ const GUIDE_OPTIONS = [
             <ion-button expand="block" (click)="init()">Reintentar</ion-button>
           }
 
+          <!-- 0. Antes de empezar: resumen del día, tiempo, movilidad y ▶ Empezar -->
+          @case ('prep') {
+            <app-prestart
+              [dayName]="day()?.name ?? ''"
+              [rows]="prestartRows()"
+              [trainingMinutes]="trainingMinutes()"
+              [mobility]="mobilityPlan()"
+              [fitFn]="fitFn"
+              (fit)="applyFit($event)"
+              (ready)="onPrestartReady($event)"
+            ></app-prestart>
+          }
+
           <!-- 1. Presentación del ejercicio: objetivo, cómo colocarse, cómo hacerlo y peso -->
           @case ('exercise') {
             @if (current(); as c) {
               <h1 class="ex-name">{{ c.name }}</h1>
+
+              @if (approachLines(); as lines) {
+                @if (lines.length) {
+                  <section class="approach pz-box" aria-labelledby="appr-title">
+                    <h2 id="appr-title">Antes del peso de trabajo</h2>
+                    <p>Haz 2-3 series livianas de aproximación, con pocas repeticiones:</p>
+                    <ul>
+                      @for (l of lines; track l) {
+                        <li>{{ l }}</li>
+                      }
+                    </ul>
+                    <app-term-help term="aproximacion"></app-term-help>
+                  </section>
+                }
+              }
 
               <section class="goal pz-fill-pink pz-sticker">
                 <p class="goal-title"><ion-icon name="flag-outline" aria-hidden="true"></ion-icon> Tu objetivo</p>
@@ -316,7 +358,7 @@ const GUIDE_OPTIONS = [
                 <ion-icon slot="start" name="swap-horizontal"></ion-icon> No me gusta, cambiar ejercicio
               </ion-button>
 
-              <app-exercise-facts [exercise]="c.ex"></app-exercise-facts>
+              <app-exercise-facts [exercise]="c.ex" (oneRmChanged)="reloadOneRms()"></app-exercise-facts>
 
               <p class="block-title"><ion-icon name="location-outline" aria-hidden="true"></ion-icon> Cómo colocarte</p>
               <ul class="cues">
@@ -376,6 +418,9 @@ const GUIDE_OPTIONS = [
                   </p>
                   @if (c.advice.nextGoal && !adviceCue()) {
                     <p class="hint"><strong>Hoy:</strong> {{ c.advice.nextGoal }}</p>
+                  }
+                  @if (oneRmLine(c); as rm) {
+                    <p class="hint rm-line">{{ rm }}</p>
                   }
                   @if (c.advice.reference) {
                     <p class="hint ref">{{ c.advice.reference }}</p>
@@ -460,9 +505,12 @@ const GUIDE_OPTIONS = [
                 <app-shortfall-ask (chosen)="answerShortfall($event)"></app-shortfall-ask>
               } @else if (rirChosen() === null && !c.timed) {
                 <app-rir-picker
-                  [options]="rirOptions"
+                  [options]="rirOptions()"
                   [simple]="tm.effortInput() === 'simple'"
-                  [showRpe]="tm.showRpe()"
+                  [showRpe]="false"
+                  [scale]="effortScale()"
+                  [idealText]="idealEffortText()"
+                  [required]="requireEffort()"
                   [target]="target"
                   [context]="setTitle()"
                   (chosen)="chooseRir($event)"
@@ -1134,6 +1182,14 @@ const GUIDE_OPTIONS = [
       padding: var(--pz-space-3) var(--pz-space-4);
       margin: var(--pz-space-3) 0;
     }
+    .approach {
+      padding: var(--pz-space-3) var(--pz-space-4);
+      margin-bottom: var(--pz-space-3);
+    }
+    .approach h2 {
+      margin: 0 0 var(--pz-space-1);
+      font-size: var(--pz-text-lg);
+    }
     .goal-title {
       font-family: var(--pz-font-display);
       font-weight: 700;
@@ -1367,6 +1423,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
   private readonly routines = inject(RoutineService);
   private readonly workouts = inject(WorkoutService);
   private readonly profiles = inject(ProfileService);
+  private readonly oneRmSvc = inject(OneRmService);
   private readonly progression = inject(ProgressionService);
   private readonly adaptation = inject(AdaptationService);
   private readonly router = inject(Router);
@@ -1377,7 +1434,122 @@ export class WorkoutPage implements OnInit, OnDestroy {
   /** Borrador del entrenamiento en curso, ligado a la persona con sesión al abrir la pantalla. */
   private readonly drafts = inject(DraftService).forCurrentUser();
 
-  readonly rirOptions = RIR_OPTIONS;
+  /** Escala de esfuerzo que eligió la persona (RIR por defecto) y opciones del registro en esa escala. */
+  readonly effortScale = computed<EffortScale>(() => this.profiles.health()?.effort_scale ?? 'rir');
+  readonly rirOptions = computed(() =>
+    effortScaleOptions(this.effortScale(), this.tm.mode()).map((o) => ({
+      rir: o.rir,
+      text: o.text,
+      hint: o.hint === o.label || o.hint === o.text ? o.label : `${o.hint} · ${o.label}`,
+    })),
+  );
+  /** La rutina exige anotar el esfuerzo en cada serie (p. ej. la plantilla "Vuelta al Primer"). */
+  readonly requireEffort = signal(false);
+  /** 1RM anotados a mano (marca vigente por ejercicio). */
+  readonly oneRms = signal<ReadonlyMap<string, OneRm>>(new Map());
+
+  async reloadOneRms() {
+    this.oneRms.set(await this.oneRmSvc.latestMap().catch(() => new Map<string, OneRm>()));
+  }
+
+  /** "Según tu 1RM del 12 dic · ≈ 72 % de tu 1RM": de dónde sale la carga y qué porcentaje del máximo es. */
+  oneRmLine(c: { ex?: Exercise | null; advice: SessionAdvice }): string | null {
+    const manual = c.ex ? this.oneRms().get(c.ex.id) : undefined;
+    if (!manual || !isRecentManualOneRm(manual, new Date()) || c.advice.settings.kind !== 'total') return null;
+    const load = this.weight() ?? c.advice.suggested;
+    const pct = load === null ? null : percentOfOneRm(load, manual.kg);
+    const rm = this.tm.isBasic() ? 'máximo' : '1RM';
+    return `Según tu ${rm} del ${formatDay(manual.measured_on)}${pct !== null ? ` · esta carga es ≈ ${pct} % de tu ${rm}` : ''}.`;
+  }
+
+  // ---------- Antes de empezar (resumen, tiempo y movilidad) ----------
+  readonly mobilityStatus = signal<'hecha' | 'omitida' | null>(null);
+  /** Minutos que la persona dijo tener hoy; solo si eligió recortar el día. */
+  readonly availableMinutes = signal<number | null>(null);
+  /** El día tal como venía en la rutina, para poder volver atrás si se deshace el recorte. */
+  private fullDay: StoredDay | null = null;
+  private fullPlans: Map<string, PlannedExercise> | null = null;
+
+  readonly mobilityPlan = computed(() =>
+    mobilityFor(this.items(), this.catalog.byId(), { injuries: this.profiles.injuries() }),
+  );
+  readonly trainingMinutes = computed(() =>
+    estimateMinutesFor(
+      this.items().map((i) => ({ ...i, notes: i.notes ?? null })),
+      this.catalog.byId() as Map<string, Exercise>,
+    ),
+  );
+  readonly prestartRows = computed<PrestartRow[]>(() =>
+    this.items().map((i) => {
+      const ex = this.catalog.byId().get(i.exercise_id);
+      return {
+        name: ex ? exerciseName(ex) : 'Ejercicio no disponible',
+        detail: `${i.sets} × ${this.repsText(i)}`,
+      };
+    }),
+  );
+
+  /** Qué se recortaría para caber en N minutos (la movilidad cuenta y no se recorta). */
+  readonly fitFn = (minutes: number): FitResult | null => {
+    const day = this.fullDay ?? this.day();
+    if (!day) return null;
+    return fitToTime({ exercises: day.routine_exercises.map((e) => ({ ...e, notes: e.notes ?? null })) }, minutes, {
+      catalog: this.catalog.byId(),
+      mobilityMinutes: this.mobilityPlan().minutes,
+    }) as FitResult;
+  };
+
+  /** Aplica el recorte que la persona confirmó (o vuelve al día completo con null). */
+  applyFit(result: FitResult | null) {
+    if (!this.fullDay) {
+      this.fullDay = this.day();
+      this.fullPlans = this.plans;
+    }
+    const full = this.fullDay;
+    if (!full) return;
+    if (result === null) {
+      this.plans = this.fullPlans ?? this.plans;
+      this.day.set(full);
+      this.fullDay = null;
+      this.fullPlans = null;
+      return;
+    }
+    const kept = new Map(result.items.map((i) => [i.exercise_id, i.sets]));
+    this.plans = new Map(
+      [...(this.fullPlans ?? this.plans)]
+        .filter(([id]) => kept.has(id))
+        .map(([id, p]) => [id, trimPlanned(p, kept.get(id)!)]),
+    );
+    this.day.set({
+      ...full,
+      routine_exercises: full.routine_exercises
+        .filter((e) => kept.has(e.exercise_id))
+        .map((e) => ({ ...e, sets: kept.get(e.exercise_id)! })),
+    });
+  }
+
+  /** ▶ Empezar: guarda cómo quedó la movilidad y el tiempo, y abre el primer ejercicio. */
+  onPrestartReady(done: PrestartDone) {
+    this.mobilityStatus.set(done.mobility);
+    this.availableMinutes.set(done.availableMinutes);
+    this.index.set(0);
+    this.startedAt = new Date().toISOString();
+    this.prepareExercise('exercise');
+  }
+
+  /** Series de aproximación sugeridas antes del primer ejercicio fuerte (50, 70 y 85 % del peso de trabajo). */
+  approachLines(): string[] {
+    const w = this.weight();
+    // Si el plan del motor ya trae sus series de aproximación, esas mandan: no se repiten.
+    if (this.current()?.plan?.set_plan.some((x) => x.kind === 'aproximacion')) return [];
+    if (this.index() !== 0 || w === null || w <= 0) return [];
+    return APPROACH_SETS.percents.map((p) => `${p} % → ${formatKg(Math.round(((w * p) / 100) * 2) / 2, 1)}`);
+  }
+
+  /** Objetivo de hoy en la escala elegida ("RPE 8-9"). */
+  idealEffortText(): string {
+    return effortRangeLabel(this.effortScale(), this.target);
+  }
   protected readonly srpeFromFace = srpeFromFace;
   readonly guideOptions = GUIDE_OPTIONS;
   readonly srpeScale = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -1539,7 +1711,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
     // Guarda el avance en cada cambio para poder retomarlo si se cierra la app.
     effect(() => {
       const phase = this.phase();
-      if (phase === 'loading' || phase === 'error' || phase === 'done') return;
+      if (phase === 'loading' || phase === 'error' || phase === 'prep' || phase === 'done') return;
       const draft: Draft = {
         dayId: this.dayId(),
         startedAt: this.startedAt,
@@ -1551,6 +1723,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
         sets: this.sets(),
         weights: this.weights(),
         clientId: this.clientId,
+        ...(this.mobilityStatus() ? { mobility: this.mobilityStatus()! } : {}),
+        availableMinutes: this.availableMinutes(),
       };
       this.drafts.set(this.draftKey(), draft);
     });
@@ -1603,6 +1777,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   readonly title = computed(() => {
     const total = this.items().length;
+    if (this.phase() === 'prep') return 'Antes de empezar';
     if (this.phase() === 'finish' || this.phase() === 'done') return 'Resumen';
     return total ? `Ejercicio ${Math.min(this.index() + 1, total)} de ${total}` : 'Entrenamiento';
   });
@@ -1610,6 +1785,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
   /** Título visible en la cabecera ("1 / 6"); el completo ("Ejercicio 1 de 6") queda para lectores de pantalla. */
   readonly shortTitle = computed(() => {
     const total = this.items().length;
+    if (this.phase() === 'prep') return 'Previa';
     if (this.phase() === 'finish' || this.phase() === 'done') return 'Resumen';
     return total ? `${Math.min(this.index() + 1, total)} / ${total}` : 'Entrenamiento';
   });
@@ -1870,6 +2046,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
       await this.catalog.ensureLoaded().catch(() => undefined);
       const { routine } = await this.routines.loadActive();
       this.routine = routine;
+      this.requireEffort.set(routine?.require_effort === true);
       const day = routine?.routine_days.find((d) => d.id === this.dayId()) ?? null;
       if (!day) {
         this.error.set('Este día ya no está en tu rutina actual.');
@@ -1886,6 +2063,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
         this.adaptation.planFor(day.id).catch(() => new Map<string, PlannedExercise>()),
       ]);
       this.plans = plans;
+      await this.reloadOneRms();
       this.history.set(sessions);
       this.loadSettings.set(settings);
       this.rejected = rejected;
@@ -1895,6 +2073,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
       const fresh = draft && Date.now() - new Date(draft.startedAt).getTime() < 12 * 3600_000;
       if (draft && fresh) {
         this.startedAt = draft.startedAt;
+        this.mobilityStatus.set(draft.mobility ?? null);
+        this.availableMinutes.set(draft.availableMinutes ?? null);
         this.clientId = draft.clientId ?? this.clientId;
         this.sets.set(draft.sets);
         this.weights.set(draft.weights);
@@ -1914,6 +2094,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
       } else {
         this.startedAt = new Date().toISOString();
         this.prepareExercise('exercise');
+        // Antes del primer ejercicio: resumen, tiempo y movilidad (▶ Empezar).
+        this.phase.set('prep');
       }
     } catch {
       this.error.set('No se pudo cargar el entrenamiento. Revisa tu internet.');
@@ -2501,6 +2683,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
           ? { discomfort_score: this.discomfortScore() }
           : {}),
         discomfort_note: this.discomfort().length ? this.discomfortNote().trim() || null : null,
+        ...(this.mobilityStatus() ? { mobility_status: this.mobilityStatus() } : {}),
+        ...(this.availableMinutes() !== null ? { available_minutes: this.availableMinutes() } : {}),
         sets: this.sets(),
       });
       this.saved.set(result);
@@ -2722,6 +2906,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
         assisted: /asistida/i.test(item.notes ?? ''),
         rejectedLoad: this.rejected.get(ex.id) ?? null,
         planned: this.plans.get(ex.id) ?? null,
+        manualOneRm: this.oneRms().get(ex.id) ?? null,
+        today: new Date(),
       },
     );
   }

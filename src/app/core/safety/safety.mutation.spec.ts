@@ -526,3 +526,51 @@ describe('validatePlan: alternativas, tiempo, recuperación y volumen', () => {
     });
   });
 });
+
+describe('autorización de un profesional (clearances) en validatePlan', () => {
+  const rope = mk('rope', { name: 'Rope Climb', primary_muscles: ['lats'] });
+  const days = [{ day: 1, items: [{ exercise_id: 'rope', sets: 3, reps_min: 5, reps_max: 8, rest_seconds: 90 }] }];
+  const cat = new Map([['rope', rope]]);
+  const ctx = (o: Partial<SafetyContext> = {}): SafetyContext => ({
+    injuries: [],
+    pregnancy_status: 'embarazada',
+    equipment: [],
+    level: 1,
+    ...o,
+  });
+
+  it('sin autorización: bloqueo CONTRA_EMBARAZO', () => {
+    const f = validatePlan(days, ctx(), cat);
+    expect(f.filter((x) => x.level === 'bloqueo').map((x) => x.code)).toEqual(['CONTRA_EMBARAZO']);
+  });
+
+  it('autorizado: el bloqueo pasa a una advertencia AUTORIZADO_PROFESIONAL con el motivo original', () => {
+    const f = validatePlan(days, ctx({ clearances: new Set(['rope']) }), cat);
+    expect(f.some((x) => x.level === 'bloqueo')).toBe(false);
+    const a = f.find((x) => x.code === 'AUTORIZADO_PROFESIONAL')!;
+    expect(a).toMatchObject({ level: 'advertencia', exercise_id: 'rope', day: 1 });
+    expect(a.message).toContain('Autorizado por tu profesional');
+    expect(a.message).toContain('embarazo');
+  });
+
+  it('la autorización de otro ejercicio no cambia nada', () => {
+    const f = validatePlan(days, ctx({ clearances: new Set(['otro']) }), cat);
+    expect(f.some((x) => x.code === 'CONTRA_EMBARAZO' && x.level === 'bloqueo')).toBe(true);
+  });
+
+  it('autorizar no tapa los errores de datos ni un ejercicio inexistente', () => {
+    const bad = [{ day: 1, items: [{ exercise_id: 'rope', sets: 99, reps_min: 5, reps_max: 8, rest_seconds: 90 }] }];
+    const f = validatePlan(bad, ctx({ clearances: new Set(['rope', 'x']) }), cat);
+    expect(f.some((x) => x.code === 'RANGO_INVALIDO' && x.level === 'bloqueo')).toBe(true);
+    const unknown = [{ day: 1, items: [{ exercise_id: 'x', sets: 3, reps_min: 5, reps_max: 8, rest_seconds: 90 }] }];
+    expect(
+      validatePlan(unknown, ctx({ clearances: new Set(['x']) }), cat).some((x) => x.code === 'EJERCICIO_DESCONOCIDO'),
+    ).toBe(true);
+  });
+
+  it('exerciseBlockReasons (alternativas y generador) no conoce las autorizaciones', () => {
+    expect(exerciseBlockReasons(rope, ctx({ clearances: new Set(['rope']) })).map((r) => r.code)).toEqual([
+      'CONTRA_EMBARAZO',
+    ]);
+  });
+});

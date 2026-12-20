@@ -25,7 +25,7 @@ const KIND_HELP: Record<string, string> = {
       @if (frame(); as src) {
         <img class="thumb" [src]="src" [alt]="name()" width="84" height="63" />
       }
-      <div>
+      <div class="head-text">
         <p class="set-name">{{ name() }}</p>
         <h2 class="big">{{ title() }}</h2>
       </div>
@@ -114,9 +114,14 @@ const KIND_HELP: Record<string, string> = {
       font-size: var(--pz-text-md);
       margin: 0;
     }
+    .head-text {
+      min-width: 0;
+    }
     .head .big {
       margin: var(--pz-space-1) 0 0;
       text-align: left;
+      font-size: var(--pz-display-1);
+      overflow-wrap: break-word;
     }
     .head .big::after {
       left: 0;

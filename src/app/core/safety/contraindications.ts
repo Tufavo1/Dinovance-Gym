@@ -46,6 +46,20 @@ export const PREGNANCY_AVOID =
 export const POSTPARTUM_AVOID =
   /crunch|sit-up|situp|leg raise|twist|plank|woodchop|mountain|burpee|jump|hop|running|jogging/i;
 
+/**
+ * Embarazo (migración 031): colgarse con carga o con anillas, trepar la cuerda, balanceos balísticos con pesa rusa,
+ * lanzamientos de balón y thrusters. Aumentan la presión abdominal o exigen una fuerza explosiva con la columna
+ * cargada. Solo AÑADE exclusiones: el generador y el creador manual las aplican junto con PREGNANCY_AVOID.
+ */
+export const PREGNANCY_AVOID_LOADED =
+  /rope climb|weighted (pull|chin)|ring dips?|glute.?ham raise|kettlebell swing|wall ball|thruster/i;
+/**
+ * Posparto (migración 031), mismo criterio que POSTPARTUM_AVOID (presión abdominal fuerte e impacto): trepar cuerda,
+ * balanceos con pesa rusa y lanzamientos. Dominadas con lastre, fondos en anillas y glute-ham no se añaden: no
+ * cargan el abdomen ni el suelo pélvico más que otro ejercicio de fuerza.
+ */
+export const POSTPARTUM_AVOID_BALLISTIC = /rope climb|kettlebell swing|wall ball|thruster/i;
+
 /*
  * DEF-SALUD-1 (Etapa 0). Las listas de palabras del nombre dejan pasar ejercicios que incumplen la
  * política declarada arriba (p. ej. "Dumbbell Flyes" se hace tumbada boca arriba). Las reglas
@@ -169,12 +183,18 @@ export function pregnancyUnsafe(ex: Exercise): boolean {
 
 /** Embarazo: el ejercicio se evita por nombre o por los datos del catálogo. */
 export function pregnancyBlocks(ex: Exercise): boolean {
-  return PREGNANCY_AVOID.test(ex.name.toLowerCase()) || pregnancyUnsafe(ex);
+  const name = ex.name.toLowerCase();
+  return PREGNANCY_AVOID.test(name) || PREGNANCY_AVOID_LOADED.test(name) || pregnancyUnsafe(ex);
 }
 
 /** Posparto: el ejercicio se evita por nombre o por el patrón de la ficha. */
 export function postpartumBlocks(ex: Exercise): boolean {
-  return POSTPARTUM_AVOID.test(ex.name.toLowerCase()) || POSTPARTUM_AVOID_PATTERNS.has(ex.movement_pattern ?? '');
+  const name = ex.name.toLowerCase();
+  return (
+    POSTPARTUM_AVOID.test(name) ||
+    POSTPARTUM_AVOID_BALLISTIC.test(name) ||
+    POSTPARTUM_AVOID_PATTERNS.has(ex.movement_pattern ?? '')
+  );
 }
 
 /** Categoría de alto riesgo (impacto, halterofilia...) que se evita con cautela. */
@@ -237,8 +257,11 @@ export interface SafetyRuleRow {
 /** Sintaxis ARE de Postgres: `\b` (límite de palabra de JS) es `\y`. El resto de estos patrones coincide. */
 const pgRegex = (r: RegExp) => r.source.replace(/\\b/g, '\\y');
 
-/** Todas las reglas como filas, en orden determinista (es lo que se vuelca a la base). */
-export function safetyRuleRows(): SafetyRuleRow[] {
+/**
+ * Reglas de la migración 020 (publicada: no cambia). `scripts/build-safety-sql.mjs` comprueba que 020 coincide
+ * con esta lista y que la 031 contiene `safetyRuleRowsAdded031()`.
+ */
+export function safetyRuleRowsBase(): SafetyRuleRow[] {
   const rows: SafetyRuleRow[] = [];
   const add = (rule: SafetyRuleRow['rule'], area: string, kind: SafetyRuleRow['kind'], value: string) =>
     rows.push({ rule, area, kind, value });
@@ -262,4 +285,17 @@ export function safetyRuleRows(): SafetyRuleRow[] {
   for (const p of POSTPARTUM_AVOID_PATTERNS) add('posparto', '', 'patron', p);
   for (const c of HIGH_RISK_CATS) add('riesgo_alto', '', 'categoria', c);
   return rows;
+}
+
+/** Reglas que agrega la migración 031 (auditoría M-3), a continuación de las de la 020. */
+export function safetyRuleRowsAdded031(): SafetyRuleRow[] {
+  return [
+    { rule: 'embarazo', area: '', kind: 'nombre_regex', value: pgRegex(PREGNANCY_AVOID_LOADED) },
+    { rule: 'posparto', area: '', kind: 'nombre_regex', value: pgRegex(POSTPARTUM_AVOID_BALLISTIC) },
+  ];
+}
+
+/** Todas las reglas como filas, en orden determinista (es lo que hay en la base tras la migración 031). */
+export function safetyRuleRows(): SafetyRuleRow[] {
+  return [...safetyRuleRowsBase(), ...safetyRuleRowsAdded031()];
 }

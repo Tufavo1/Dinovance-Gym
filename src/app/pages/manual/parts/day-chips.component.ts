@@ -1,4 +1,6 @@
 import { Component, input, output } from '@angular/core';
+import { IonSelect } from '@ionic/angular/ion-select';
+import { IonSelectOption } from '@ionic/angular/ion-select-option';
 
 export interface DayChip {
   /** Texto visible: "Día 1 · 3". */
@@ -8,66 +10,33 @@ export interface DayChip {
   alert: boolean;
 }
 
-/** Chips de día (Jakob: como los de un calendario). Uno elegido a la vez. */
+/**
+ * Elige el día con un desplegable (Jakob: el selector nativo del teléfono; Hick: una sola opción visible, sin una
+ * fila que se desliza de lado). Mantiene el nombre del componente y sus entradas para no tocar a quien lo usa.
+ */
 @Component({
   selector: 'app-day-chips',
+  imports: [IonSelect, IonSelectOption],
   template: `
-    <div class="days" role="group" [attr.aria-label]="groupLabel()">
+    <ion-select
+      class="day-select"
+      label="Día"
+      labelPlacement="floating"
+      fill="outline"
+      interface="popover"
+      [attr.aria-label]="groupLabel()"
+      [value]="active()"
+      (ionChange)="onChange($event.detail.value)"
+    >
       @for (d of chips(); track $index; let i = $index) {
-        <button
-          class="day-card"
-          type="button"
-          [attr.aria-pressed]="active() === i"
-          [attr.aria-label]="d.label"
-          [class.on]="active() === i"
-          [class.pz-fill-yellow]="active() === i"
-          (click)="pick.emit(i)"
-        >
-          <span class="d-num">{{ d.text }}</span>
-          @if (d.alert) {
-            <i class="d-alert" aria-hidden="true">●</i>
-          }
-        </button>
+        <ion-select-option [value]="i">{{ d.label }}</ion-select-option>
       }
-    </div>
+    </ion-select>
   `,
   styles: `
-    .days {
-      display: flex;
-      gap: var(--pz-space-2);
-      overflow-x: auto;
-      padding: var(--pz-space-1) var(--pz-space-1) var(--pz-space-2) 0;
-    }
-    .day-card {
-      flex: 0 0 auto;
-      min-width: 84px;
+    .day-select {
       min-height: var(--pz-target);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      padding: 4px 12px;
-      border-radius: var(--pz-radius-control);
-      border: var(--pz-border-control) solid var(--pz-line-strong);
-      background: var(--pz-surface);
-      color: var(--pz-text);
-      font: inherit;
-      white-space: nowrap;
-    }
-    .day-card.on {
-      color: var(--pz-ink);
-      border-color: var(--pz-ink);
-      box-shadow: var(--pz-shadow-btn);
-    }
-    .day-card:focus-visible {
-      outline: 3px solid var(--pz-accent-text);
-      outline-offset: 2px;
-    }
-    .d-num {
-      font-weight: 700;
-    }
-    .d-alert {
-      font-style: normal;
+      margin: var(--pz-space-2) 0;
     }
   `,
 })
@@ -76,4 +45,8 @@ export class DayChipsComponent {
   readonly active = input.required<number>();
   readonly groupLabel = input('Elige el día');
   readonly pick = output<number>();
+
+  onChange(i: unknown) {
+    if (typeof i === 'number' && i !== this.active()) this.pick.emit(i);
+  }
 }

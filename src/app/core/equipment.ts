@@ -13,6 +13,8 @@ export const GEAR_OPTIONS: GearOption[] = [
   { value: 'banco', label: 'Banco (plano o inclinable)', group: 'Pesas libres' },
   { value: 'rack', label: 'Rack o jaula de sentadillas', group: 'Pesas libres' },
   { value: 'plataforma', label: 'Plataforma de halterofilia y discos bumper', group: 'Pesas libres' },
+  { value: 'barra_romana', label: 'Barra romana / multiagarre (football bar)', group: 'Pesas libres' },
+  { value: 'arms_blaster', label: 'Arms blaster (curl)', group: 'Pesas libres' },
   { value: 'smith', label: 'Máquina Smith', group: 'Máquinas y cardio' },
   { value: 'poleas', label: 'Poleas / cables', group: 'Máquinas y cardio' },
   {
@@ -34,6 +36,12 @@ export const GEAR_OPTIONS: GearOption[] = [
   { value: 'pelota', label: 'Pelota de pilates (fitball)', group: 'Accesorios' },
   { value: 'balon_medicinal', label: 'Balón medicinal', group: 'Accesorios' },
   { value: 'foam_roller', label: 'Rodillo de espuma', group: 'Accesorios' },
+  { value: 'abs_mat', label: 'Colchoneta abdominal (abs mat)', group: 'Accesorios' },
+  {
+    value: 'accesorios_polea',
+    label: 'Accesorios de polea (V, barra recta corta, V doble, cuerda)',
+    group: 'Máquinas y cardio',
+  },
 ];
 
 /**
@@ -152,7 +160,7 @@ export const CALISTHENICS_GEAR = ['barra_dominadas', 'paralelas', 'bandas'];
  * Movimientos que necesitan implementos que ni siquiera ofrecemos marcar (cadenas, cajones,
  * trineos, piedras, barras especiales, etc.). Se descartan para no recomendar algo inviable.
  */
-const EXOTIC = /zercher|car driver|speed |with a twist|\bcar\b|kneeling squat/;
+const EXOTIC = /zercher|car driver|speed |\bcar\b|kneeling squat/;
 
 export function requiredGear(ex: Exercise): string[] | null {
   // Un ejercicio propio que exige implementos propios solo es elegible donde esos implementos estén marcados: el
@@ -168,6 +176,10 @@ export function requiredGear(ex: Exercise): string[] | null {
   for (const x of extras) need.add(x.value);
   if (/\bpins?\b/.test(name)) need.add('rack');
   if (/hanging bar/.test(name)) need.add('barra_dominadas');
+  // Ejercicios con un disco como única carga ("Front Plate Raise", "Plate Twist"): exigen discos. No hay un implemento
+  // aparte: 'barra' ("Barra olímpica y discos") ya cuenta los discos, así que quien tiene barra los conserva y quien
+  // solo tiene mancuernas o bandas no los ve.
+  if (/\bplates?\b/.test(name)) need.add('barra');
 
   let unknownEquipment = false;
   switch (ex.equipment) {
@@ -243,6 +255,8 @@ export function requiredGear(ex: Exercise): string[] | null {
   // Equipo adicional declarado en la ficha curada (por ejemplo, un banco para la plancha Copenhague). Los códigos
   // `propio:` solo valen en ejercicios propios (arriba): en el catálogo global se ignoran.
   for (const g of ex.required_gear ?? []) if (!isOwnGearCode(g)) need.add(g);
+  // La barra romana (multiagarre) reemplaza a la olímpica: no hace falta tener las dos.
+  if (need.has('barra_romana')) need.delete('barra');
 
   // Equipo "other"/desconocido sin ninguna pista: no se sabe qué hace falta, así que no se recomienda
   // (salvo los estiramientos, que se hacen en el suelo).

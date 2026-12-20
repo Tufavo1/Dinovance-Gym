@@ -138,6 +138,23 @@ export const routes: Routes = [
     canActivate: [authGuard, onboardedGuard],
     loadComponent: () => import('./pages/science/science.page').then((m) => m.SciencePage),
   },
+  {
+    // Rutinas que otras cuentas decidieron compartir (solo lo que su creador marcó).
+    path: 'comunidad',
+    canActivate: [authGuard, onboardedGuard],
+    loadComponent: () => import('./pages/community/community.page').then((m) => m.CommunityPage),
+  },
+  {
+    // Detalle de una plantilla incluida en la app, con su compatibilidad para esta persona.
+    path: 'plantilla/:id',
+    canActivate: [authGuard, onboardedGuard],
+    loadComponent: () => import('./pages/template/template.page').then((m) => m.TemplatePage),
+  },
+  {
+    path: 'glosario',
+    canActivate: [authGuard, onboardedGuard],
+    loadComponent: () => import('./pages/glossary/glossary.page').then((m) => m.GlossaryPage),
+  },
   { path: '', redirectTo: 'home', pathMatch: 'full' },
   {
     path: '**',
