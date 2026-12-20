@@ -232,16 +232,15 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
             @if (st.weightAvailable) {
               <div class="body-head">
                 <div class="kpi flat">
-                  <strong>{{ lastWeight() !== null ? num(lastWeight()!) : '–' }}</strong
-                  ><span>kg</span>
+                  <strong>{{ lastWeight() !== null ? num(lastWeight()!) : '–' }}</strong><span>kg</span>
                 </div>
                 <div class="kpi flat">
-                  <strong>{{ bmi() ?? '–' }}</strong
-                  ><span>IMC<span class="pz-sr-only"> (índice de masa corporal)</span></span>
+                  <strong>{{ bmi() ?? '–' }}</strong><span
+                    >IMC<span class="pz-sr-only"> (índice de masa corporal)</span></span
+                  >
                 </div>
                 <div class="kpi flat">
-                  <strong>{{ weightDelta() }}</strong
-                  ><span>en 30 días</span>
+                  <strong>{{ weightDelta() }}</strong><span>en 30 días</span>
                 </div>
               </div>
               @if (st.weights.length > 1) {

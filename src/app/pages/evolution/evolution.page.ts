@@ -112,16 +112,13 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
               @if (allPoints().length > 0) {
                 <div class="kpis" aria-label="Cifras clave">
                   <div class="pz-fill-yellow">
-                    <strong>{{ show(best()) }}</strong
-                    ><span>mejor marca</span>
+                    <strong>{{ show(best()) }}</strong><span>mejor marca</span>
                   </div>
                   <div class="pz-fill-section">
-                    <strong>{{ show(allPoints()[allPoints().length - 1].load) }}</strong
-                    ><span>última carga</span>
+                    <strong>{{ show(allPoints()[allPoints().length - 1].load) }}</strong><span>última carga</span>
                   </div>
                   <div class="pz-fill-sky">
-                    <strong>{{ change4w() }}</strong
-                    ><span>cambio en 4 semanas</span>
+                    <strong>{{ change4w() }}</strong><span>cambio en 4 semanas</span>
                   </div>
                 </div>
               }

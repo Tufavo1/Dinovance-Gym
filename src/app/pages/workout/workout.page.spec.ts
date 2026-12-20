@@ -748,7 +748,7 @@ describe('WorkoutPage: caracterización', () => {
       const { page } = await setup();
       const alerts = TestBed.inject(AlertController);
       const create = vi.spyOn(alerts, 'create');
-      alertRole = 'cancel';
+      alertRole = 'keep';
       await page.exit();
       const cfg = create.mock.calls[0][0] as { message?: string; buttons: { text: string }[] };
       expect(cfg.buttons.map((b) => b.text)).toEqual([

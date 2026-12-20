@@ -366,8 +366,7 @@ const GUIDE_OPTIONS = [
                   ></app-load-input>
                   <p class="hint">
                     @if (c.advice.suggested !== null) {
-                      Propuesta: <strong>{{ loadText(c.advice.suggested, c.advice.settings) }}</strong
-                      >.
+                      Propuesta: <strong>{{ loadText(c.advice.suggested, c.advice.settings) }}</strong>.
                     }
                     @if (adviceCue(); as cue) {
                       <strong>{{ cue }}.</strong>
@@ -2552,7 +2551,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
       // El borrador de la sesión se guarda en el teléfono en cada cambio de fase (ver el effect de drafts).
       message: 'Tu avance queda guardado en este teléfono.',
       buttons: [
-        { text: 'Seguir entrenando', role: 'cancel' },
+        // Con más de dos botones Ionic 9.1 manda al final el que tiene role 'cancel': para que "Seguir entrenando"
+        // (la opción segura) siga primero usa un rol propio. Cerrar tocando fuera o con Escape (rol 'backdrop') no hace nada.
+        { text: 'Seguir entrenando', role: 'keep' },
         { text: 'Salir y seguir después', role: 'leave' },
         { text: 'Terminar el día ahora', role: 'end' },
       ],
