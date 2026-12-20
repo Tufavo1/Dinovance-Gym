@@ -9,8 +9,13 @@ import {
   type ReportSet,
   type ReportWorkout,
   type WeeklyReport,
+  type WeeklyReportInput,
 } from './analysis/weekly-report';
+import { applyWeeklyPlan, type ApplyContext, type ApplyResult } from './analysis/weekly-apply';
+import { weeklyRecommendation, type WeeklyRecommendations } from './analysis/weekly-plan';
+import { buildWeeklyPlanInput } from './analysis/weekly-plan-input';
 import { AuthService } from './auth.service';
+import { OneRmService } from './one-rm.service';
 import { weeklyRange } from './evidence/programming';
 import { ExerciseService } from './exercise.service';
 import { fetchAllRows } from './paginate';
@@ -83,6 +88,7 @@ export class ReportService {
   private readonly routines = inject(RoutineService);
   private readonly progression = inject(ProgressionService);
   private readonly workouts = inject(WorkoutService);
+  private readonly oneRms = inject(OneRmService);
 
   private running: { owner: string; task: Promise<number> } | null = null;
 
@@ -282,6 +288,10 @@ export class ReportService {
 
   /** Calcula el informe de una semana con los datos ya leídos (solo los de su ventana). */
   private buildFrom(weekStart: Date, ctx: ReportContext): WeeklyReport {
+    return buildWeeklyReport(this.inputFor(weekStart, ctx));
+  }
+
+  private inputFor(weekStart: Date, ctx: ReportContext): WeeklyReportInput {
     const { from, to } = windowOf(weekStart);
     const workouts = ctx.workouts.filter((w) => {
       const t = new Date(w.started_at).getTime();
@@ -289,7 +299,7 @@ export class ReportService {
     });
     const ids = new Set(workouts.map((w) => w.id));
     const { routine, athlete } = ctx;
-    return buildWeeklyReport({
+    return {
       weekStart,
       workouts,
       sets: ctx.sets.filter((s) => ids.has(s.workout_id)),
@@ -304,8 +314,68 @@ export class ReportService {
         cautious: athlete?.cautious ?? false,
         areasOf: (id) => areasOfExercise(this.catalog.byId().get(id), this.catalog.areaMuscles()),
       },
-    });
+    };
   }
+
+  /**
+   * Decisión semanal («Esta semana») de una semana: qué subir, mantener o bajar, con la rutina activa y el
+   * contexto para aplicar los cambios elegidos. No guarda nada.
+   */
+  async weeklyPlan(weekStart: Date): Promise<WeeklyPlan> {
+    const owner = this.auth.user()?.id;
+    if (!owner) throw new Error('Vuelve a iniciar sesión para ver tu semana.');
+    const ctx = await this.context([weekStart], owner);
+    const input = this.inputFor(weekStart, ctx);
+    const report = buildWeeklyReport(input);
+    const oneRm = await this.oneRms.latestMap().catch(() => new Map());
+    const placement = new Map<string, { dayIndex: number; restSeconds?: number }>();
+    const dayMinutes: Record<number, number> = {};
+    for (const d of ctx.routine?.routine_days ?? []) {
+      if (d.estimated_minutes) dayMinutes[d.day_index] = d.estimated_minutes;
+      for (const e of d.routine_exercises) {
+        if (!placement.has(e.exercise_id)) {
+          placement.set(e.exercise_id, {
+            dayIndex: d.day_index,
+            ...(e.rest_seconds ? { restSeconds: e.rest_seconds } : {}),
+          });
+        }
+      }
+    }
+    const sessionMinutes = this.profiles.health()?.session_minutes ?? null;
+    const recs = weeklyRecommendation(
+      buildWeeklyPlanInput(input, {
+        report,
+        today: new Date(),
+        oneRm,
+        placement,
+        dayMinutes,
+        sessionMinutes,
+      }),
+    );
+    const safety = this.routines.safetyContext();
+    const routine = ctx.routine;
+    const apply =
+      routine && safety
+        ? (selected: ReadonlySet<string>): ApplyResult => {
+            const catalog = this.catalog.byId();
+            return applyWeeklyPlan(this.routines.toEditable(routine), recs, selected, {
+              safety: { ...safety, session_minutes: sessionMinutes },
+              catalog,
+              weeklyRange: input.weeklyRange,
+            } satisfies ApplyContext);
+          }
+        : null;
+    return { recs, routineId: routine?.id ?? null, apply, hasData: report.hasData };
+  }
+}
+
+/** Decisión semanal lista para mostrar y, si hay rutina activa, para aplicar. */
+export interface WeeklyPlan {
+  recs: WeeklyRecommendations;
+  routineId: string | null;
+  /** Prueba los cambios elegidos sobre la rutina activa (no guarda). Null si no hay rutina o perfil de salud. */
+  apply: ((selected: ReadonlySet<string>) => ApplyResult) | null;
+  hasData: boolean;
 }
 
 export { isoDate };

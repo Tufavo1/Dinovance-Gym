@@ -27,7 +27,7 @@ function timeFromNote(note: string): string | null {
   return `${m[1]}${m[2] ? `-${m[2]}` : ''} ${unit}`;
 }
 
-/** Titular de la tarjeta: "3 series × 8-10" o "3 series de 30 s". */
+/** Titular de la tarjeta: "3 series de 8 a 10" o "3 series de 30 s". */
 export function setsLabel(e: PrescriptionLike): string {
   const series = `${e.sets} ${e.sets === 1 ? 'serie' : 'series'}`;
   if (isTimedExercise(e) && e.notes) {
@@ -35,8 +35,8 @@ export function setsLabel(e: PrescriptionLike): string {
     if (time) return `${series} de ${time}`;
     return e.sets > 1 ? `${series} · ${lastSentence(e.notes)}` : lastSentence(e.notes);
   }
-  const reps = e.reps_min === e.reps_max ? `${e.reps_min}` : `${e.reps_min}-${e.reps_max}`;
-  return `${series} × ${reps}`;
+  const reps = e.reps_min === e.reps_max ? `${e.reps_min}` : `${e.reps_min} a ${e.reps_max}`;
+  return `${series} de ${reps}`;
 }
 
 /** "1 min" o "1 min 30 s". */

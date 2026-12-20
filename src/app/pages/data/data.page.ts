@@ -196,7 +196,7 @@ const FIELD_LABEL: Record<string, string> = {
           <ion-card>
             <ion-card-header><ion-card-title>Importar entrenamientos</ion-card-title></ion-card-header>
             <ion-card-content>
-              <p class="hint">Un respaldo .json de esta app o una planilla .csv como la que descargas.</p>
+              <p class="hint">Un respaldo .json o una planilla .csv.</p>
               <app-explain label="Más detalles">
                 Los entrenamientos que ya existen no se duplican y los que traen datos inválidos se rechazan completos.
               </app-explain>
@@ -370,7 +370,7 @@ const FIELD_LABEL: Record<string, string> = {
       min-height: var(--pz-target);
       color: var(--pz-text);
       font: inherit;
-      font-size: var(--pz-text-sm);
+      font-size: var(--pz-text-md);
     }
     .file input::file-selector-button {
       min-height: var(--pz-target);
@@ -688,7 +688,7 @@ export class DataPage implements ViewDidEnter {
       .filter((k) => !skip.has(k) && JSON.stringify(a.old_data[k]) !== JSON.stringify(a.new_data![k]))
       .map(
         (k) =>
-          `${FIELD_LABEL[k] ?? k.replace(/_/g, ' ')}: ${this.short(a.old_data[k])} → ${this.short(a.new_data![k])}`,
+          `${FIELD_LABEL[k] ?? k.replace(/_/g, ' ')}: ${this.short(a.old_data[k])} a ${this.short(a.new_data![k])}`,
       );
     return changes.slice(0, 4).join(' · ') || 'Sin cambios visibles.';
   }

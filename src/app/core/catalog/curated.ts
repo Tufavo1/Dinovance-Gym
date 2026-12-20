@@ -5,7 +5,7 @@
  *
  * Reglas de este archivo:
  *  - Solo ejercicios reales y de uso común. Los músculos son los descritos en anatomía funcional
- *    estándar; cuando no hay certeza sobre una porción se usa el músculo completo.
+ *    estándar. Cuando no hay certeza sobre una porción se usa el músculo completo.
  *  - Lo que NO aparece aquí queda en la base como `pendiente_revision`: conserva los datos gruesos
  *    del dataset y un patrón deducido por el nombre, pero nunca se presenta como verificado.
  *  - `create` marca ejercicios que el dataset no trae (id con prefijo DV_). No tienen imágenes.
@@ -108,7 +108,7 @@ export const CURATED: CuratedExercise[] = [
       'Es exigente para la ingle: empieza apoyando la rodilla (palanca corta) y con pocos segundos',
       'No se recomienda con dolor activo en aductores o pubis',
     ],
-    seguridad: ['Progresa primero el tiempo y después la palanca (rodilla → tobillo)', SIN_DOLOR],
+    seguridad: ['Progresa primero el tiempo y después la palanca (de la rodilla al tobillo)', SIN_DOLOR],
     variantes: ['Plancha Copenhague con rodilla apoyada', 'Aducción lateral tumbado'],
     reps: [1, 1],
     gear: ['banco'],
@@ -189,7 +189,7 @@ export const CURATED: CuratedExercise[] = [
     pattern: 'dominante_cadera',
     principal: ['gluteo_mayor', 'isquiotibiales', 'cuadriceps'],
     secundarios: ['aductor_mayor', 'erectores_espinales', 'trapecio', 'flexores_antebrazo'],
-    funcion: 'Peso muerto con apoyo ancho: extensión de cadera y rodilla; el aductor mayor ayuda a extender la cadera.',
+    funcion: 'Peso muerto con apoyo ancho: extensión de cadera y rodilla. El aductor mayor ayuda a extender la cadera.',
     errores: ['Redondear la zona lumbar', 'Rodillas hacia dentro al despegar', 'Subir la cadera antes que la barra'],
     precauciones: ['Técnica exigente: aprende con poco peso', 'No recomendado con dolor lumbar activo'],
     seguridad: [NEUTRA, 'La barra viaja pegada al cuerpo'],
@@ -216,9 +216,9 @@ export const CURATED: CuratedExercise[] = [
       force: 'push',
       instructionsEs: [
         'De pie, sostén una mancuerna frente al pecho o una en cada mano.',
-        'Da un paso amplio hacia un lado y flexiona esa rodilla llevando la cadera atrás; la otra pierna queda estirada.',
+        'Da un paso amplio hacia un lado y flexiona esa rodilla llevando la cadera atrás. La otra pierna queda estirada.',
         'Baja hasta donde mantengas el talón apoyado y la espalda recta.',
-        'Empuja el suelo para volver al centro y repite; luego cambia de lado.',
+        'Empuja el suelo para volver al centro y repite. Luego cambia de lado.',
       ],
     },
   },
@@ -398,7 +398,7 @@ export const CURATED: CuratedExercise[] = [
       instructionsEs: [
         'Sentado con la pierna estirada, pasa una banda por el antepié y ánclala hacia el lado interno.',
         'Sin mover la rodilla, gira la planta del pie hacia fuera contra la banda.',
-        'Vuelve con control y repite; luego cambia de pie.',
+        'Vuelve con control y repite. Luego cambia de pie.',
       ],
     },
   },
@@ -435,7 +435,7 @@ export const CURATED: CuratedExercise[] = [
     principal: ['cuadriceps', 'gluteo_mayor'],
     secundarios: ['aductor_mayor', 'isquiotibiales', 'erectores_espinales'],
     funcion:
-      'Extensión de rodilla y cadera con carga axial; la barra con mango y almohadillas reparte el peso sobre los hombros y mantiene el tronco más vertical.',
+      'Extensión de rodilla y cadera con carga axial. La barra con mango y almohadillas reparte el peso sobre los hombros y mantiene el tronco más vertical.',
     errores: [
       'Rodillas hacia dentro',
       'Dejar caer el pecho hacia delante',
@@ -536,7 +536,7 @@ export const CURATED: CuratedExercise[] = [
     pattern: 'dominante_rodilla',
     principal: ['cuadriceps', 'gluteo_mayor'],
     secundarios: ['aductor_mayor', 'gluteo_medio', 'isquiotibiales'],
-    funcion: 'Extensión de rodilla y cadera a una pierna; exige estabilidad de cadera.',
+    funcion: 'Extensión de rodilla y cadera a una pierna. Exige estabilidad de cadera.',
     errores: ['Paso demasiado corto', 'Rodilla delantera hacia dentro', 'Inclinar el tronco'],
     precauciones: ['Con dolor de rodilla, prueba la zancada hacia atrás'],
     seguridad: [NEUTRA, SIN_DOLOR],
@@ -1475,7 +1475,7 @@ export const CURATED: CuratedExercise[] = [
     pattern: 'flexion_cadera',
     principal: ['iliopsoas', 'recto_abdominal'],
     secundarios: ['recto_femoral', 'oblicuo_externo', 'flexores_antebrazo'],
-    funcion: 'Flexión de cadera colgado; el abdomen estabiliza y flexiona la pelvis al final.',
+    funcion: 'Flexión de cadera colgado. El abdomen estabiliza y flexiona la pelvis al final.',
     errores: ['Balancearse', 'Arquear la zona lumbar al bajar'],
     precauciones: ['Exigente para el agarre y la zona lumbar'],
     seguridad: [CONTROL, SIN_DOLOR],
@@ -1500,7 +1500,7 @@ export const CURATED: CuratedExercise[] = [
     pattern: 'flexion_cadera',
     principal: ['iliopsoas', 'recto_abdominal'],
     secundarios: ['recto_femoral'],
-    funcion: 'Flexión de cadera tumbado; el abdomen evita que la zona lumbar se arquee.',
+    funcion: 'Flexión de cadera tumbado. El abdomen evita que la zona lumbar se arquee.',
     errores: ['Arquear la zona lumbar', 'Dejar caer las piernas'],
     precauciones: ['Con dolor lumbar, dobla las rodillas'],
     seguridad: ['Zona lumbar apoyada', SIN_DOLOR],

@@ -12,6 +12,6 @@ describe('SciencePage: aviso de privacidad del buscador', () => {
     const input = el.querySelector('#sci-q');
     const help = el.querySelector('#sci-q-help');
     expect(input?.getAttribute('aria-describedby')).toBe('sci-q-help');
-    expect(help?.textContent?.trim()).toBe('La búsqueda se envía a PubMed. No escribas datos personales ni de salud.');
+    expect(help?.textContent?.trim()).toBe('Se envía a PubMed. No escribas datos personales.');
   });
 });

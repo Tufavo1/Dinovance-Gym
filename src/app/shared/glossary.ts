@@ -99,7 +99,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     plain: 'Pausa entre series',
     simple: 'El tiempo que esperas entre una serie y la siguiente.',
     detail:
-      'Descansar lo suficiente deja que repitas el peso con buena técnica. En ejercicios grandes, de 2 a 3 minutos; en los pequeños, 1 a 2.',
+      'Descansar lo suficiente deja que repitas el peso con buena técnica. En ejercicios grandes, de 2 a 3 minutos. En los pequeños, 1 a 2.',
   },
   {
     id: 'tempo',

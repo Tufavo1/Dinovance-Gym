@@ -207,7 +207,9 @@ const GOAL_KINDS: { value: GoalKind; label: string }[] = [
                   </tbody>
                 </table>
                 @if (tm.showOneRm() && last().e1rmKg !== null && points()[0].e1rmKg !== null) {
-                  <p class="hint">Fuerza máxima estimada: {{ num(points()[0].e1rmKg!) }} → {{ kg(last().e1rmKg!) }}.</p>
+                  <p class="hint">
+                    Fuerza máxima estimada: de {{ num(points()[0].e1rmKg!) }} a {{ kg(last().e1rmKg!) }}.
+                  </p>
                 }
                 @if (tm.showOneRm() && (unit() === 'nivel' || unit() === 'placas' || unit() === 'otro')) {
                   <p class="hint">Sin fuerza estimada: los niveles y placas no tienen equivalencia en kilos.</p>

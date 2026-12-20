@@ -258,7 +258,7 @@ describe('regreso tras pausa (E1): decisión y borde de 14 días', () => {
     expect(e1(20)!.data_used['evidence']).toEqual(['R-06']);
   });
   it('la justificación nombra los días y la carga con su unidad', () => {
-    expect(e1(20)!.justification).toBe('Pausa de 20 días: no subas la carga; retoma con 40 kg.');
+    expect(e1(20)!.justification).toBe('Pausa de 20 días: no subas la carga y retoma con 40 kg.');
     expect(e1(20, { unit_label: 'lb' })!.justification).toContain('retoma con 40 lb.');
     expect(e1(20, { unit_label: '' })!.justification).toContain('retoma con 40.');
   });

@@ -53,11 +53,7 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
     <ion-content>
       <div class="sheet">
         <p class="notice" role="note">
-          <strong>Todas las cuentas de la app verán esta rutina, sus notas y los datos que marques.</strong> Puedes
-          retirarla cuando quieras.
-        </p>
-        <p class="routine">
-          Rutina: <strong>{{ routineName }}</strong>
+          <strong>Todas las cuentas verán la rutina, sus notas y los datos que marques.</strong> La puedes retirar.
         </p>
 
         <div class="pz-field">
@@ -72,9 +68,7 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
             [value]="alias()"
             (input)="alias.set($any($event.target).value)"
           />
-          <p class="hint">
-            Si lo dejas vacío, se verá como "{{ defaultAlias }}". No uses tu nombre completo si no quieres.
-          </p>
+          <p class="hint">Si lo dejas vacío, se verá "{{ defaultAlias }}".</p>
         </div>
 
         <div class="pz-field">
@@ -82,20 +76,18 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
           <textarea
             id="pub-desc"
             class="pz-input"
-            rows="3"
+            rows="2"
             [maxLength]="limits.descriptionMax"
-            placeholder="Para quién es y cómo conviene usarla"
+            placeholder="Para quién es"
             [value]="description()"
             (input)="description.set($any($event.target).value)"
           ></textarea>
-          <p class="hint">{{ description().length }} de {{ limits.descriptionMax }} caracteres.</p>
+          <p class="hint">{{ description().length }} / {{ limits.descriptionMax }}</p>
         </div>
 
         <fieldset class="fields">
-          <legend>Datos tuyos que quieres mostrar</legend>
-          <p class="hint">
-            Sirven para que otra persona vea si la rutina le acomoda. Ninguno es obligatorio; todos empiezan sin marcar.
-          </p>
+          <legend>Datos tuyos a mostrar</legend>
+          <p class="hint">Opcionales: todos empiezan sin marcar.</p>
           @for (f of fieldList; track f) {
             <div class="check">
               <ion-checkbox
@@ -105,7 +97,9 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
                 (ionChange)="toggle(f, $event.detail.checked)"
               >
                 <span class="check-label">{{ info[f].label }}</span>
-                <span class="check-help">{{ info[f].help }}</span>
+                @if (info[f].help) {
+                  <span class="check-help">{{ info[f].help }}</span>
+                }
               </ion-checkbox>
             </div>
           }
@@ -114,8 +108,7 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
         <section class="preview" aria-labelledby="pub-preview">
           <h2 id="pub-preview">Así se verá</h2>
           <p class="warn-pii" role="note">
-            <strong>Revisa que no haya datos personales (correo, teléfono, dirección) en las notas.</strong> Todo lo que
-            ves aquí lo leerán las demás cuentas.
+            <strong>Revisa que las notas no tengan correo, teléfono ni dirección.</strong>
           </p>
           <p class="preview-name">
             <strong>{{ routineName }}</strong>
@@ -133,7 +126,8 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
               <ol class="p-ex">
                 @for (e of d.routine_exercises; track e.id) {
                   <li>
-                    <strong>{{ nameOf(e.exercise_id) }}</strong> · {{ e.sets }} × {{ e.reps_min }}-{{ e.reps_max }}
+                    <strong>{{ nameOf(e.exercise_id) }}</strong> · {{ e.sets }} series de {{ e.reps_min }} a
+                    {{ e.reps_max }}
                     @if (e.notes) {
                       <span class="p-text">Nota: {{ e.notes }}</span>
                     }
@@ -145,22 +139,20 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
               </ol>
             }
           } @else if (storedError()) {
-            <p class="err" role="alert">
-              No pudimos mostrar el contenido completo. Revisa tu internet y vuelve a abrir esta hoja.
-            </p>
+            <p class="err" role="alert">No se pudo mostrar el contenido. Revisa tu internet y reabre.</p>
           } @else {
-            <p class="hint" role="status">Cargando el contenido de la rutina…</p>
+            <p class="hint" role="status">Cargando…</p>
           }
-          <p class="hint">Nunca se publican tus cargas ni tu historial.</p>
+          <p class="hint">Nunca se publican tus cargas ni historial.</p>
         </section>
 
         @if (consentMissing()) {
           <div class="err-box" role="alert">
             <p>
-              <strong>Falta tu consentimiento para datos de salud.</strong> Para compartir datos como lesiones o
-              condiciones, primero tienes que darlo en tu Perfil. Sin marcar esos datos, también puedes publicar.
+              <strong>Falta tu consentimiento de salud.</strong> Dalo en tu Perfil para compartir lesiones o
+              condiciones, o publica sin marcarlas.
             </p>
-            <ion-button fill="outline" (click)="goProfile()">Ir a mi Perfil</ion-button>
+            <ion-button fill="outline" (click)="goProfile()">Ir al Perfil</ion-button>
           </div>
         } @else if (error()) {
           <p class="err" role="alert">{{ error() }}</p>
@@ -179,9 +171,17 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
   `,
   styles: `
     .sheet {
-      padding: var(--pz-space-4);
+      padding: var(--pz-space-3) var(--pz-space-4);
       display: grid;
-      gap: var(--pz-space-4);
+      gap: var(--pz-space-3);
+    }
+    /* Campos juntos: el espacio lo da la rejilla, no los márgenes de cada campo y de sus ayudas. */
+    .pz-field {
+      margin: 0;
+    }
+    .pz-field .hint,
+    .fields .hint {
+      margin: var(--pz-space-1) 0 0;
     }
     .notice {
       margin: 0;

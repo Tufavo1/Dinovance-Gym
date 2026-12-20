@@ -4,10 +4,10 @@ const base: PrescriptionLike = { sets: 3, reps_min: 8, reps_max: 10, rest_second
 
 describe('prescription-label', () => {
   it('series y repeticiones en rango', () => {
-    expect(setsLabel(base)).toBe('3 series × 8-10');
+    expect(setsLabel(base)).toBe('3 series de 8 a 10');
   });
   it('repeticiones fijas y una sola serie', () => {
-    expect(setsLabel({ ...base, sets: 1, reps_min: 12, reps_max: 12 })).toBe('1 serie × 12');
+    expect(setsLabel({ ...base, sets: 1, reps_min: 12, reps_max: 12 })).toBe('1 serie de 12');
   });
   it('ejercicio por tiempo: segundos, rango y minutos', () => {
     const t = (notes: string, sets = 3) => setsLabel({ ...base, sets, reps_min: 1, reps_max: 1, notes });

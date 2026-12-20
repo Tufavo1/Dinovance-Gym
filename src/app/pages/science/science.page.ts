@@ -49,9 +49,9 @@ import { StateMessageComponent } from '../../shared/state-message.component';
     </ion-header>
     <ion-content>
       <div class="page">
-        <p class="hint">Tus rutinas se basan en estos estudios. Puedes buscar más en PubMed.</p>
+        <p class="hint">Estudios detrás de tus rutinas.</p>
         <app-explain label="¿Qué es PubMed?">
-          PubMed es la biblioteca médica pública. Ahí también puedes comprobar que cada cita existe.
+          Biblioteca médica pública. Sirve para comprobar que cada cita existe.
         </app-explain>
 
         <section class="live card pz-sticker" aria-labelledby="t-search">
@@ -68,9 +68,7 @@ import { StateMessageComponent } from '../../shared/state-message.component';
                 [(ngModel)]="q"
                 aria-describedby="sci-q-help"
               />
-              <p class="hint" id="sci-q-help">
-                La búsqueda se envía a PubMed. No escribas datos personales ni de salud.
-              </p>
+              <p class="hint" id="sci-q-help">Se envía a PubMed. No escribas datos personales.</p>
             </div>
             <app-choice-cards
               legend="Filtros"
@@ -132,11 +130,14 @@ import { StateMessageComponent } from '../../shared/state-message.component';
         </ion-segment>
 
         @for (r of list(); track r.id) {
-          <article class="ref pz-sticker">
-            <h3>{{ r.title }}</h3>
-            <p class="meta">
-              {{ r.authors }} · {{ r.year }} · <em>{{ r.journal }}</em>
-            </p>
+          <details class="ref pz-sticker">
+            <summary>
+              <span class="r-title">{{ r.title }}</span>
+              <span class="meta"
+                >{{ r.year }} · <em>{{ r.journal }}</em></span
+              >
+            </summary>
+            <p class="meta">{{ r.authors }}</p>
             <p class="take">{{ r.takeaway }}</p>
             @if (r.source === 'PubMed' || r.source === 'JSCR') {
               @if (checks()[r.id]; as v) {
@@ -162,12 +163,27 @@ import { StateMessageComponent } from '../../shared/state-message.component';
                 </a>
               }
             }
-          </article>
+          </details>
         }
       </div>
     </ion-content>
   `,
   styles: `
+    .ref summary {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-height: var(--pz-target);
+      justify-content: center;
+      cursor: pointer;
+    }
+    .r-title {
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+    ion-segment-button {
+      min-width: 0;
+    }
     ion-segment {
       margin: var(--pz-space-2) 0 var(--pz-space-4);
     }

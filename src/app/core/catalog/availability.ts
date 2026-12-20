@@ -161,7 +161,7 @@ export function exerciseAvailability(ex: Exercise, ctx: AvailabilityContext): Ex
     const authorized: AvailabilityReason = {
       kind: 'salud',
       text: 'Autorizado por tu profesional',
-      detail: `Tu profesional lo autorizó. Motivo original: ${health.map((h) => h.text).join('; ')}.`,
+      detail: `Tu profesional lo autorizó. Motivo original: ${health.map((h) => h.text).join(', ')}.`,
     };
     return { status: 'aviso', reasons: [authorized, ...soft] };
   }

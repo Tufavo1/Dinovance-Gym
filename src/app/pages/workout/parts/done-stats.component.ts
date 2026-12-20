@@ -28,7 +28,7 @@ export interface DoneTime {
         <strong>{{ tonnage() }} kg</strong>
         <span>movidos</span>
         <small
-          >Peso × repeticiones de todo el día. Si sube con las semanas, progresas.
+          >Peso por repeticiones de todo el día. Si sube con las semanas, progresas.
           @if (nonMassSets() > 0) {
             No incluye {{ nonMassSets() }} series registradas en niveles o placas: no tienen equivalencia en kilos.
           }

@@ -6,16 +6,16 @@ import { ageFrom } from '../core/routine.service';
 
 /** Etiqueta y explicación de cada dato que se puede mostrar (todos desmarcados por defecto: el usuario decide). */
 export const PUBLISH_FIELD_INFO: Record<PublishField, { label: string; help: string }> = {
-  edad: { label: 'Edad', help: 'Tu edad en años, no tu fecha de nacimiento.' },
-  sexo: { label: 'Sexo', help: 'Como lo indicaste en tu perfil.' },
-  peso: { label: 'Peso', help: 'Sirve para saber si las cargas te sirven de referencia.' },
-  estatura: { label: 'Estatura', help: 'En centímetros.' },
-  nivel: { label: 'Nivel de experiencia', help: 'Principiante, intermedio o avanzado.' },
-  objetivo: { label: 'Objetivo', help: 'Por ejemplo, ganar músculo.' },
-  dias: { label: 'Días por semana', help: 'Cuántos días entrenas.' },
-  lesiones: { label: 'Lesiones (zona y estado)', help: 'Solo la zona y si está activa; nunca tus notas.' },
-  condiciones: { label: 'Condiciones de salud', help: 'Solo si tienes una; nunca el detalle ni tus notas.' },
-  embarazo: { label: 'Embarazo o posparto', help: 'Solo si es o no es el caso.' },
+  edad: { label: 'Edad', help: 'En años, no tu fecha.' },
+  sexo: { label: 'Sexo', help: '' },
+  peso: { label: 'Peso', help: '' },
+  estatura: { label: 'Estatura', help: '' },
+  nivel: { label: 'Nivel de experiencia', help: '' },
+  objetivo: { label: 'Objetivo', help: '' },
+  dias: { label: 'Días por semana', help: '' },
+  lesiones: { label: 'Lesiones (zona y estado)', help: 'Solo zona y estado, sin notas.' },
+  condiciones: { label: 'Condiciones de salud', help: 'Solo si tienes una, sin detalle.' },
+  embarazo: { label: 'Embarazo o posparto', help: 'Solo sí o no.' },
 };
 
 /**

@@ -144,7 +144,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 
             <details class="pz-fold">
               <summary>Kilos movidos por semana</summary>
-              <p class="pz-fold-sub">Peso × repeticiones de todas tus series. Si sube, avanzas.</p>
+              <p class="pz-fold-sub">Peso por repeticiones de todas tus series. Si sube, avanzas.</p>
               <ng-container
                 *ngTemplateOutlet="barsTpl; context: { $implicit: charts().tonnage, cls: 'alt' }"
               ></ng-container>
@@ -191,7 +191,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
                   <div class="srow">
                     <div class="sname">
                       <span>{{ name(t.exercise) }}</span>
-                      <small>{{ num(t.first) }} → {{ kg(t.last) }}</small>
+                      <small>de {{ num(t.first) }} a {{ kg(t.last) }}</small>
                     </div>
                     <svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
                       <polyline
@@ -219,7 +219,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
             @if (tm.showRpe()) {
               <details class="pz-fold">
                 <summary>Carga de entrenamiento</summary>
-                <p class="pz-fold-sub">Esfuerzo × minutos. Evita saltos bruscos entre semanas.</p>
+                <p class="pz-fold-sub">Esfuerzo por minutos. Evita saltos bruscos entre semanas.</p>
                 <ng-container
                   *ngTemplateOutlet="barsTpl; context: { $implicit: charts().load, cls: 'warn' }"
                 ></ng-container>

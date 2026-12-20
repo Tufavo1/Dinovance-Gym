@@ -68,7 +68,7 @@ describe('AppComponent: actualizaciones de la PWA', () => {
   it('ofrece recargar al llegar la versión nueva', async () => {
     const { versions, toasts } = await setup('/home');
     versions.next({ type: 'VERSION_READY' });
-    expect(toasts.create).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(toasts.create).toHaveBeenCalledTimes(1));
   });
 
   it('no interrumpe un entrenamiento: espera a salir de él', async () => {
@@ -79,6 +79,6 @@ describe('AppComponent: actualizaciones de la PWA', () => {
     expect(toasts.create).not.toHaveBeenCalled();
     router.url = '/home';
     routerEvents.next(new NavigationEnd(2, '/home', '/home'));
-    expect(toasts.create).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(toasts.create).toHaveBeenCalledTimes(1));
   });
 });

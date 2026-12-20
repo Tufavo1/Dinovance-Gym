@@ -494,13 +494,13 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
         detail = `${assisted ? 'Más asistencia' : 'Menos carga'}: de ${show(before.load)} a ${show(lastSummary.load)}.`;
       } else if (diffReps > 0) {
         trend = 'mejoro';
-        detail = `Misma carga (${show(lastSummary.load)}) y ${diffReps} ${plural(diffReps, 'repetición', 'repeticiones')} más: ${before.reps.join(', ')} → ${lastSummary.reps.join(', ')}.`;
+        detail = `Misma carga (${show(lastSummary.load)}) y ${diffReps} ${plural(diffReps, 'repetición', 'repeticiones')} más: antes ${before.reps.join(', ')} y ahora ${lastSummary.reps.join(', ')}.`;
       } else if (diffReps <= -2) {
         trend = 'empeoro';
-        detail = `Misma carga (${show(lastSummary.load)}) y ${-diffReps} ${plural(-diffReps, 'repetición', 'repeticiones')} menos: ${before.reps.join(', ')} → ${lastSummary.reps.join(', ')}.`;
+        detail = `Misma carga (${show(lastSummary.load)}) y ${-diffReps} ${plural(-diffReps, 'repetición', 'repeticiones')} menos: antes ${before.reps.join(', ')} y ahora ${lastSummary.reps.join(', ')}.`;
       } else {
         trend = 'igual';
-        detail = `Sin cambios relevantes con ${show(lastSummary.load)}: ${before.reps.join(', ')} → ${lastSummary.reps.join(', ')}.`;
+        detail = `Sin cambios relevantes con ${show(lastSummary.load)}: antes ${before.reps.join(', ')} y ahora ${lastSummary.reps.join(', ')}.`;
       }
     }
 
@@ -515,7 +515,7 @@ export function buildWeeklyReport(input: WeeklyReportInput): WeeklyReport {
       trend,
       detail,
       planned: planned
-        ? `Plan ${planned.sets} × ${planned.repsMin}-${planned.repsMax} con RIR ${planned.rirMin}-${planned.rirMax}; hecho ${reps.length} × ${reps.join(', ')}.`
+        ? `Plan: ${planned.sets} ${plural(planned.sets, 'serie', 'series')} de ${planned.repsMin} a ${planned.repsMax} con RIR ${planned.rirMin} a ${planned.rirMax}. Hecho: ${reps.length} ${plural(reps.length, 'serie', 'series')} con ${reps.join(', ')} repeticiones.`
         : null,
       advice,
       effort,

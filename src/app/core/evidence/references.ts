@@ -30,7 +30,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Sports Sciences',
     source: 'PubMed',
     takeaway:
-      'Con la misma cantidad de series por semana, la frecuencia importa poco; lo clave es completar las series. 2 veces por semana es un buen mínimo.',
+      'Con la misma cantidad de series por semana, la frecuencia importa poco. Lo clave es completar las series. 2 veces por semana es un buen mínimo.',
   },
   {
     id: 'lesuer1997-1rm',
@@ -41,7 +41,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'Tu máximo estimado con pocas repeticiones (hasta ~10) es confiable; con más repeticiones se vuelve impreciso.',
+      'Tu máximo estimado con pocas repeticiones (hasta unas 10) es confiable. Con más repeticiones se vuelve impreciso.',
   },
   {
     id: 'rippetoe-standards',
@@ -91,7 +91,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'El aumento de músculo es similar con cargas bajas o altas si las series se acercan al fallo; la fuerza máxima mejora más con cargas altas.',
+      'El aumento de músculo es similar con cargas bajas o altas si las series se acercan al fallo. La fuerza máxima mejora más con cargas altas.',
   },
   {
     id: 'schoenfeld2016-rest',
@@ -111,7 +111,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Sports',
     source: 'PubMed',
     takeaway:
-      'Fuerza: cargas pesadas (≈1 a 5 reps). Aumento de músculo: sirve un rango amplio (≈5 a 30 reps) cerca del fallo.',
+      'Fuerza: cargas pesadas (de 1 a 5 repeticiones). Aumento de músculo: sirve un rango amplio (de 5 a 30 repeticiones) cerca del fallo.',
   },
   {
     id: 'krieger2010-sets',
@@ -180,7 +180,7 @@ export const REFERENCES: Reference[] = [
       'A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults',
     journal: 'British Journal of Sports Medicine',
     source: 'PubMed',
-    takeaway: 'Alrededor de 1,6 g de proteína por kg de peso al día maximiza las ganancias; más de eso aporta poco.',
+    takeaway: 'Alrededor de 1,6 g de proteína por kg de peso al día maximiza las ganancias. Más de eso aporta poco.',
   },
   {
     id: 'helms2014-protein',
@@ -200,7 +200,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Journal of Strength and Conditioning Research',
     source: 'JSCR',
     takeaway:
-      'El cardio de alto impacto o muy largo resta ganancias; por eso va después de las pesas y de forma moderada.',
+      'El cardio de alto impacto o muy largo resta ganancias. Por eso va después de las pesas y de forma moderada.',
   },
   {
     id: 'iversen2021-time',
@@ -279,7 +279,7 @@ export const REFERENCES: Reference[] = [
     journal: 'Applied Physiology, Nutrition, and Metabolism',
     source: 'PubMed',
     takeaway:
-      'Estirar de forma estática más de 60 s antes de entrenar puede bajar un poco la fuerza; en menos de 60 s casi no hay efecto, y el estiramiento dinámico no la perjudica. Por eso la movilidad previa es dinámica.',
+      'Estirar de forma estática más de 60 s antes de entrenar puede bajar un poco la fuerza. En menos de 60 s casi no hay efecto, y el estiramiento dinámico no la perjudica. Por eso la movilidad previa es dinámica.',
   },
   {
     id: 'simic2013-static',

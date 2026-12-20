@@ -1,12 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { ToastController } from '@ionic/angular';
+import { ModalController, ToastController } from '@ionic/angular';
 
 import type { WeeklyReport } from '../../core/analysis/weekly-report';
 import { ExerciseService } from '../../core/exercise.service';
 import type { TrainingMode } from '../../core/models';
 import { ProgressionService } from '../../core/progression.service';
-import { ReportService } from '../../core/report.service';
+import { ReportService, type WeeklyPlan } from '../../core/report.service';
 import { trainingModeProvider } from '../../shared/testing/training-mode.fake';
 import { ReportPage } from './report.page';
 
@@ -70,6 +70,41 @@ const REPORT = {
   routineChanges: [],
 } as unknown as WeeklyReport;
 
+const PLAN = {
+  routineId: 'r1',
+  hasData: true,
+  apply: (selected: ReadonlySet<string>) => ({
+    routine: {},
+    excluded: [],
+    diff: [...selected].map((key) => ({
+      key,
+      dayIndex: 1,
+      dayName: 'Día 1',
+      exerciseId: 'e1',
+      text: 'Press de banca: pasa de 3 a 4 series',
+    })),
+  }),
+  recs: {
+    weekStart: '2026-03-02',
+    deload: false,
+    muscles: [],
+    exercises: [
+      {
+        exerciseId: 'e1',
+        name: 'Press de banca',
+        muscle: 'chest',
+        action: 'subir_series',
+        amount: { sets: 1 },
+        reason: { code: 'x', text: 'Sube una serie', detail: 'Te quedó liviano.' },
+        evidence: [],
+        confidence: 'alta',
+        effort: 'liviano',
+        phrase: 'suma 1 serie',
+      },
+    ],
+  },
+} as unknown as WeeklyPlan;
+
 const JARGON = /\b(RIR|RPE|1RM|e1RM)\b/i;
 
 describe('ReportPage: según el modo de entrenamiento', () => {
@@ -81,15 +116,23 @@ describe('ReportPage: según el modo de entrenamiento', () => {
         { provide: ExerciseService, useValue: { ensureLoaded: async () => undefined, byId: () => new Map() } },
         {
           provide: ReportService,
-          useValue: { ensureReports: async () => undefined, current: async () => REPORT, list: async () => [] },
+          useValue: {
+            ensureReports: async () => undefined,
+            current: async () => REPORT,
+            list: async () => [],
+            weeklyPlan: async () => PLAN,
+          },
         },
         { provide: ProgressionService, useValue: { recommendations: async () => [], decide: async () => undefined } },
         { provide: ToastController, useValue: { create: async () => ({ present: async () => undefined }) } },
+        { provide: ModalController, useValue: { create: async () => undefined } },
       ],
     });
     const fixture = TestBed.createComponent(ReportPage);
     fixture.detectChanges();
     await fixture.componentInstance.load();
+    fixture.detectChanges();
+    await fixture.whenStable();
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
@@ -105,6 +148,17 @@ describe('ReportPage: según el modo de entrenamiento', () => {
     expect(el.textContent).toContain('Press de banca');
     expect(el.textContent).toContain('Sube un poco el peso');
     expect(el.textContent).not.toContain('62,5');
+  });
+
+  it('la tarjeta Esta semana muestra frases cortas con su motivo y el botón para aplicar', async () => {
+    const el = await render('basico');
+    const card = el.querySelector('app-weekly-card') as HTMLElement;
+    expect(card.textContent).toContain('Esta semana');
+    expect(card.querySelectorAll('details.line summary').length).toBe(1);
+    expect(card.querySelector('details.line summary')?.textContent).toContain('Press de banca');
+    expect(card.querySelector('.detail')?.textContent).toContain('Te quedó liviano.');
+    expect(card.textContent).toContain('Aplicar a mi rutina');
+    expect(card.textContent).not.toMatch(/[;=≈~→≥≤×]/);
   });
 
   it('avanzado: informe completo con volumen por músculo, esfuerzo y 1RM', async () => {
@@ -134,10 +188,12 @@ describe('ReportPage: la lista trae solo el resumen y el informe completo se pid
             current: async () => ({ ...REPORT, hasData: false }),
             list: async () => [{ week_start: '2026-01-05', generated_at: 'g', report: summary }],
             get,
+            weeklyPlan: async () => PLAN,
           },
         },
         { provide: ProgressionService, useValue: { recommendations: async () => [], decide: async () => undefined } },
         { provide: ToastController, useValue: { create: async () => ({ present: async () => undefined }) } },
+        { provide: ModalController, useValue: { create: async () => undefined } },
       ],
     });
     const fixture = TestBed.createComponent(ReportPage);

@@ -8,11 +8,12 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 
 import { GLOSSARY } from '../../shared/glossary';
 import { TabBarComponent } from '../../shared/tab-bar.component';
+import { PlainPipe } from '../../shared/plain-symbols';
 
 /** Glosario: qué significa cada palabra técnica, en lenguaje simple. */
 @Component({
   selector: 'app-glossary',
-  imports: [IonHeader, IonToolbar, IonTitle, IonContent, IonButtons, IonBackButton, TabBarComponent],
+  imports: [PlainPipe, IonHeader, IonToolbar, IonTitle, IonContent, IonButtons, IonBackButton, TabBarComponent],
   template: `
     <ion-header>
       <ion-toolbar>
@@ -36,8 +37,8 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                 <span class="plain">{{ g.plain }}</span>
               </dt>
               <dd>
-                <p>{{ g.simple }}</p>
-                <p class="more">{{ g.detail }}</p>
+                <p>{{ g.simple | plain }}</p>
+                <p class="more">{{ g.detail | plain }}</p>
               </dd>
             </div>
           }

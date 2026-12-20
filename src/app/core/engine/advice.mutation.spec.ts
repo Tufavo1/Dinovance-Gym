@@ -199,7 +199,7 @@ describe('adviceFromEngine', () => {
     expect(a.suggestedLoad as number).toBeLessThan(40);
     expect(a.reason).toContain('Carga propuesta:');
     expect(a.nextGoal).toBe(
-      `Con ${(a.suggestedLoad as number).toString().replace('.', ',')} kg busca 3 × 8-12 con buena técnica.`,
+      `Con ${(a.suggestedLoad as number).toString().replace('.', ',')} kg busca 3 series de 8 a 12 con buena técnica.`,
     );
   });
   it('mantiene: objetivo con la carga actual y su RIR; sin decisión de cambio la acción es progresar_reps (A0)', () => {
@@ -207,7 +207,7 @@ describe('adviceFromEngine', () => {
     expect(a.action).toBe('progresar_reps');
     expect(a.evidence.rule).toBe('A0');
     expect(a.nextGoal).toBe(
-      'Mantén 30 kg: 3 × 8-12, con 2 o 3 repeticiones en reserva. Sube repeticiones antes que carga.',
+      'Mantén 30 kg: 3 series de 8 a 12, con 2 o 3 repeticiones en reserva. Sube repeticiones antes que carga.',
     );
     expect(a.suggestedLoad).toBe(30);
     // con una decisión A3 (mantener por RIR bajo) la acción es mantener

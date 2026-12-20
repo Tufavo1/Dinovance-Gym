@@ -176,7 +176,9 @@ describe('informe semanal', () => {
     );
     const of = (id: string) => r.exercises.find((e) => e.exercise_id === id)!;
     expect(of('press').trend).toBe('mejoro');
-    expect(of('press').planned).toBe('Plan 3 × 8-12 con RIR 2-3; hecho 3 × 11, 10, 9.');
+    expect(of('press').planned).toBe(
+      'Plan: 3 series de 8 a 12 con RIR 2 a 3. Hecho: 3 series con 11, 10, 9 repeticiones.',
+    );
     expect(of('remo').trend).toBe('empeoro');
     expect(of('aductor').trend).toBe('nuevo');
     expect(of('aductor').unit).toBe('nivel');

@@ -1,4 +1,5 @@
 import { Component, computed, effect, inject, input, signal, untracked, type OnInit } from '@angular/core';
+import { PlainPipe } from '../../shared/plain-symbols';
 import { quotaMessage } from '../../core/quota-error';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -78,6 +79,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
 @Component({
   selector: 'app-routine',
   imports: [
+    PlainPipe,
     ExerciseFactsComponent,
     RouterLink,
     IonHeader,
@@ -159,7 +161,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             <h1 class="title">{{ r.name }}</h1>
             <p class="context">{{ contextLine(r) }}</p>
             @if (r.shared_by_name) {
-              <p class="hint">Compartida por {{ r.shared_by_name }}. Las cargas son tuyas.</p>
+              <p class="hint">Compartida por {{ r.shared_by_name }}.</p>
             }
             <p class="hint">
               Creada el {{ date(r.created_at) }}
@@ -192,7 +194,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
               <h2>{{ dayTitle(day.name) }}</h2>
               <p class="hint">
                 <ion-icon name="time-outline" aria-hidden="true"></ion-icon>
-                {{ day.estimated_minutes ? '≈ ' + day.estimated_minutes + ' min · ' : ''
+                {{ day.estimated_minutes ? 'unos ' + day.estimated_minutes + ' min · ' : ''
                 }}{{ day.routine_exercises.length }}
                 {{ plural(day.routine_exercises.length, 'ejercicio', 'ejercicios') }}
               </p>
@@ -264,7 +266,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                 <ion-icon slot="start" name="close-outline"></ion-icon>
                 Cancelar
               </ion-button>
-              <p class="hint">Cambias solo este día. Te avisamos si un ejercicio no te conviene.</p>
+              <p class="hint">Cambias solo este día.</p>
             } @else {
               <ol class="cards">
                 @for (e of day.routine_exercises; track e.id; let n = $index) {
@@ -295,21 +297,21 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                     @if (isOpen(e.id)) {
                       <div class="ficha" [id]="'ficha-' + e.id">
                         @if (detail(e); as d) {
-                          <p class="detail">{{ d }}</p>
+                          <p class="detail">{{ d | plain }}</p>
                         }
                         @if (extraNote(e); as note) {
-                          <p>{{ note }}</p>
+                          <p>{{ note | plain }}</p>
                         }
                         @if (e.rationale) {
                           <p class="tech">Por qué está en tu rutina</p>
-                          <p>{{ e.rationale }}</p>
+                          <p>{{ e.rationale | plain }}</p>
                         }
                         @if (ex) {
                           <app-exercise-facts [exercise]="ex"></app-exercise-facts>
                           <p class="tech">Cómo hacerlo</p>
                           <ul class="steps">
                             @for (cue of cues(ex); track cue) {
-                              <li>{{ cue }}</li>
+                              <li>{{ cue | plain }}</li>
                             }
                           </ul>
                         }
@@ -318,29 +320,30 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                   </li>
                 }
               </ol>
-              <p class="hint">Toca un ejercicio para ver para qué sirve y cómo hacerlo.</p>
-
               @if (r.is_active && !offline()) {
-                <section class="more" aria-label="Más opciones de este día">
-                  <ion-button size="small" fill="outline" (click)="startEdit()">
-                    <ion-icon slot="start" name="create-outline"></ion-icon>
-                    Editar este día
-                  </ion-button>
-                  <ion-button size="small" fill="outline" [routerLink]="['/editar-rutina', r.id]">
-                    <ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>
-                    Editar rutina
-                  </ion-button>
-                  <ion-button size="small" fill="outline" [disabled]="saving()" (click)="confirmCompleteDay(day.id)">
-                    <ion-icon slot="start" name="checkmark-circle"></ion-icon>
-                    {{ saving() ? 'Guardando…' : 'Ya entrené hoy sin la app' }}
-                  </ion-button>
-                  @if (progress(); as pr) {
-                    <p class="hint">
-                      Esta semana llevas {{ pr.doneThisWeek }} de {{ r.routine_days.length }}
-                      {{ plural(r.routine_days.length, 'entrenamiento', 'entrenamientos') }}.
-                    </p>
-                  }
-                </section>
+                <details class="pz-fold">
+                  <summary>Más opciones</summary>
+                  <section class="more" aria-label="Más opciones de este día">
+                    <ion-button size="small" fill="outline" (click)="startEdit()">
+                      <ion-icon slot="start" name="create-outline"></ion-icon>
+                      Editar este día
+                    </ion-button>
+                    <ion-button size="small" fill="outline" [routerLink]="['/editar-rutina', r.id]">
+                      <ion-icon slot="start" name="create-outline" aria-hidden="true"></ion-icon>
+                      Editar rutina
+                    </ion-button>
+                    <ion-button size="small" fill="outline" [disabled]="saving()" (click)="confirmCompleteDay(day.id)">
+                      <ion-icon slot="start" name="checkmark-circle"></ion-icon>
+                      {{ saving() ? 'Guardando…' : 'Ya entrené hoy' }}
+                    </ion-button>
+                    @if (progress(); as pr) {
+                      <p class="hint">
+                        Esta semana llevas {{ pr.doneThisWeek }} de {{ r.routine_days.length }}
+                        {{ plural(r.routine_days.length, 'entrenamiento', 'entrenamientos') }}.
+                      </p>
+                    }
+                  </section>
+                </details>
               }
             }
           }
@@ -349,7 +352,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
             <section class="notes" aria-label="Para ti">
               <p class="notes-title"><span class="pz-tag sec">Para ti</span></p>
               @for (n of visibleNotes(); track $index) {
-                <p>• {{ n }}</p>
+                <p>• {{ n | plain }}</p>
               }
               @if (noteList().length > 1) {
                 <ion-button fill="clear" size="small" (click)="showAllNotes.set(!showAllNotes())">
@@ -372,29 +375,32 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
               Eliminar esta rutina
             </ion-button>
           } @else if (!offline()) {
-            <div class="regen">
-              @if (places().length > 1) {
-                <ion-select
-                  label="Lugar para la próxima rutina"
-                  labelPlacement="floating"
-                  fill="outline"
-                  interface="popover"
-                  [value]="place()"
-                  (ionChange)="place.set($event.detail.value)"
+            <details class="pz-fold">
+              <summary>Otra rutina</summary>
+              <div class="regen">
+                @if (places().length > 1) {
+                  <ion-select
+                    label="Lugar para la próxima rutina"
+                    labelPlacement="floating"
+                    fill="outline"
+                    interface="popover"
+                    [value]="place()"
+                    (ionChange)="place.set($event.detail.value)"
+                  >
+                    @for (p of places(); track p.value) {
+                      <ion-select-option [value]="p.value">{{ p.label }}</ion-select-option>
+                    }
+                  </ion-select>
+                }
+                <ion-button expand="block" fill="outline" [disabled]="generating()" (click)="onGenerate(true)">
+                  {{ generating() ? 'Generando…' : 'Generar nueva' }}
+                </ion-button>
+                <p class="hint center-text">La actual queda en Mis rutinas.</p>
+                <ion-button expand="block" fill="clear" routerLink="/crear-rutina"
+                  ><ion-icon slot="start" name="create-outline"></ion-icon>Crear a mano</ion-button
                 >
-                  @for (p of places(); track p.value) {
-                    <ion-select-option [value]="p.value">{{ p.label }}</ion-select-option>
-                  }
-                </ion-select>
-              }
-              <ion-button expand="block" fill="outline" [disabled]="generating()" (click)="onGenerate(true)">
-                {{ generating() ? 'Generando…' : 'Generar una rutina nueva' }}
-              </ion-button>
-              <p class="hint center-text">Tu rutina actual queda guardada en "Mis rutinas".</p>
-              <ion-button expand="block" fill="clear" routerLink="/crear-rutina"
-                ><ion-icon slot="start" name="create-outline"></ion-icon>O créala tú a mano</ion-button
-              >
-            </div>
+              </div>
+            </details>
           }
 
           <details class="pz-fold">
@@ -404,7 +410,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
         } @else {
           <app-state-message
             title="Aún no tienes una rutina"
-            text="La armamos con tu nivel, objetivo, tiempo, lugar y salud."
+            text="La armamos con tu perfil."
             [actionLabel]="generating() ? 'Armando tu rutina…' : 'Generar mi rutina'"
             (action)="onGenerate(false)"
           ></app-state-message>
@@ -927,7 +933,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
       rest > 600
     ) {
       await this.toast(
-        'Revisa los números: series 1 a 10, repeticiones mínimas ≤ máximas, descanso 0 a 600 s.',
+        'Revisa los números: series 1 a 10, repeticiones mínimas no mayores que las máximas, descanso 0 a 600 s.',
         'warning',
       );
       return;

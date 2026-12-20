@@ -11,16 +11,17 @@ import { addIcons } from 'ionicons';
 import { helpCircleOutline } from 'ionicons/icons';
 
 import { sectionOf, type SectionVars, TU_SECTION } from './section-vars';
+import { PlainPipe } from './plain-symbols';
 
 /** Glosario en palabras simples, para quien nunca ha entrenado. */
 const TERMS = [
   {
     term: 'Repetición',
-    text: 'Hacer el movimiento completo una vez. Bajar y subir = 1 repetición.',
+    text: 'Hacer el movimiento completo una vez. Bajar y subir es 1 repetición.',
   },
   {
     term: 'Serie',
-    text: 'Un grupo de repeticiones seguidas. "3 series de 10" = haces 10 repeticiones, descansas, y lo repites 3 veces.',
+    text: 'Un grupo de repeticiones seguidas. "3 series de 10" significa hacer 10 repeticiones, descansar, y repetirlo 3 veces.',
   },
   {
     term: 'Rango (ej: 8 a 12)',
@@ -32,7 +33,7 @@ const TERMS = [
   },
   {
     term: 'Qué tan duro fue',
-    text: 'Una forma de contar el esfuerzo, de 1 a 10. Va de la mano con las repeticiones en reserva: si te quedaban 2, fue duro (8 de 10); si no podías más, fue al máximo (10).',
+    text: 'Una forma de contar el esfuerzo, de 1 a 10. Va de la mano con las repeticiones en reserva: si te quedaban 2, fue duro (8 de 10). Si no podías más, fue al máximo (10).',
   },
   {
     term: '¿Por qué no ir al límite?',
@@ -52,17 +53,17 @@ const TERMS = [
   },
   {
     term: 'Kg movidos',
-    text: 'La suma de peso × repeticiones de todo el día. Si sube con las semanas, estás progresando.',
+    text: 'La suma de peso por repeticiones de todo el día. Si sube con las semanas, estás progresando.',
   },
   {
     term: 'Esfuerzo del día',
-    text: 'Cómo sentiste el entrenamiento completo: 1 = muy suave, como caminar; 10 = lo más duro que puedes.',
+    text: 'Cómo sentiste el entrenamiento completo: 1 es muy suave, como caminar. 10 es lo más duro que puedes.',
   },
 ];
 
 @Component({
   selector: 'app-help-button',
-  imports: [IonButton, IonButtons, IonIcon, IonModal, IonHeader, IonToolbar, IonTitle, IonContent],
+  imports: [PlainPipe, IonButton, IonButtons, IonIcon, IonModal, IonHeader, IonToolbar, IonTitle, IonContent],
   template: `
     <ion-button (click)="show()" aria-label="¿Qué significa cada término?">
       <ion-icon slot="icon-only" name="help-circle-outline"></ion-icon>
@@ -90,7 +91,7 @@ const TERMS = [
           @for (t of terms; track t.term) {
             <section class="term pz-sticker">
               <h3>{{ t.term }}</h3>
-              <p>{{ t.text }}</p>
+              <p>{{ t.text | plain }}</p>
             </section>
           }
         </ion-content>

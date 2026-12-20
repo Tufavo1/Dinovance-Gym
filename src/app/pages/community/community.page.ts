@@ -36,6 +36,7 @@ import { SkeletonComponent } from '../../shared/skeleton.component';
 import { StateMessageComponent } from '../../shared/state-message.component';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 import { TermHelpComponent } from '../../shared/term-help.component';
+import { PlainPipe } from '../../shared/plain-symbols';
 
 const PAGE_SIZE = 10;
 
@@ -47,6 +48,7 @@ const PAGE_SIZE = 10;
 @Component({
   selector: 'app-community',
   imports: [
+    PlainPipe,
     RouterLink,
     IonHeader,
     IonToolbar,
@@ -79,14 +81,11 @@ const PAGE_SIZE = 10;
       </ion-refresher>
       <div class="page">
         <h1>Rutinas de la comunidad</h1>
-        <p class="hint">
-          Rutinas que otras personas de la app decidieron compartir. Al copiar una, queda como tuya y la puedes cambiar;
-          nunca se activa sola.
-        </p>
+        <p class="hint">Al copiar una, queda tuya y la puedes cambiar. Nunca se activa sola.</p>
 
         @if (copied(); as c) {
           <section class="copied pz-box" role="status" aria-labelledby="copied-title">
-            <h2 id="copied-title">Rutina copiada a tus rutinas</h2>
+            <h2 id="copied-title">Rutina copiada</h2>
             @if (c.omittedCodes.length) {
               <p>
                 Dejamos fuera {{ c.omittedCodes.length }} {{ plural(c.omittedCodes.length, 'ejercicio', 'ejercicios') }}
@@ -99,12 +98,12 @@ const PAGE_SIZE = 10;
                   </li>
                 }
               </ul>
-              <p>Ábrela para cambiarlos por otros que sí te sirvan.</p>
+              <p>Ábrela para cambiarlos.</p>
             } @else {
-              <p>No hubo que quitar ningún ejercicio.</p>
+              <p>No se quitó ningún ejercicio.</p>
             }
             <div class="row">
-              <ion-button [routerLink]="['/editar-rutina', c.routineId]">Abrir para editar</ion-button>
+              <ion-button [routerLink]="['/editar-rutina', c.routineId]">Editar</ion-button>
               <ion-button fill="outline" (click)="copied.set(null)">Cerrar</ion-button>
             </div>
           </section>
@@ -123,23 +122,23 @@ const PAGE_SIZE = 10;
         } @else if (items().length === 0) {
           <app-state-message
             title="Aún no hay rutinas compartidas"
-            text="Cuando alguien comparta una, la verás aquí. Tú puedes compartir la tuya desde Mis rutinas."
+            text="Comparte la tuya desde Mis rutinas."
           ></app-state-message>
         } @else {
           <ul class="cards">
             @for (p of visible(); track p.id) {
               <li class="card">
-                <h2 class="name">{{ p.name }}</h2>
+                <h2 class="name">{{ p.name | plain }}</h2>
                 <p class="meta">{{ goal(p) }} · {{ days(p) }} · compartida el {{ date(p.published_at) }}</p>
                 @if (p.mine) {
                   <p class="mine">Es tuya. Todas las cuentas la ven.</p>
                 }
                 @if (p.description) {
-                  <p class="desc">{{ p.description }}</p>
+                  <p class="desc">{{ p.description | plain }}</p>
                 }
                 @if (p.require_effort) {
                   <p class="meta">
-                    Pide anotar el esfuerzo de cada serie.
+                    Anota el esfuerzo en cada serie.
                     <app-term-help term="rir" label="¿Qué es el RIR?"></app-term-help>
                   </p>
                 }
@@ -151,7 +150,7 @@ const PAGE_SIZE = 10;
                       <summary>Diferencias con tu perfil ({{ r.differences.length }})</summary>
                       <ul>
                         @for (d of r.differences; track d.field) {
-                          <li>{{ d.text }}</li>
+                          <li>{{ d.text | plain }}</li>
                         }
                       </ul>
                     </details>
@@ -160,14 +159,14 @@ const PAGE_SIZE = 10;
                 <details class="pz-fold">
                   <summary>Ver ejercicios y notas</summary>
                   @for (d of p.payload.days; track d.day_index) {
-                    <h3 class="day">{{ d.name || 'Día ' + d.day_index }}</h3>
+                    <h3 class="day">{{ d.name || 'Día ' + d.day_index | plain }}</h3>
                     <ol class="ex">
                       @for (e of d.exercises; track e.exercise_id) {
                         <li>
                           <strong>{{ nameOf(e.exercise_id) }}</strong>
-                          <span class="presc">{{ e.sets }} × {{ e.reps_min }}-{{ e.reps_max }}</span>
+                          <span class="presc">{{ e.sets }} series de {{ e.reps_min }} a {{ e.reps_max }}</span>
                           @if (e.notes) {
-                            <span class="note">{{ e.notes }}</span>
+                            <span class="note">{{ e.notes | plain }}</span>
                           }
                         </li>
                       }
@@ -182,14 +181,14 @@ const PAGE_SIZE = 10;
                       [disabled]="busy()"
                       [attr.aria-label]="'Retirar publicación: ' + p.name"
                       (click)="unpublish(p)"
-                      >Retirar publicación</ion-button
+                      >Retirar</ion-button
                     >
                   } @else {
                     <ion-button
                       [disabled]="busy()"
                       [attr.aria-label]="'Copiar a mis rutinas: ' + p.name"
                       (click)="copy(p)"
-                      >Copiar a mis rutinas</ion-button
+                      >Copiar</ion-button
                     >
                   }
                 </div>

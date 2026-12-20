@@ -35,8 +35,8 @@
  */
 
 /* @import "@ionic/angular/css/palettes/dark.always.css"; */
-/* @import "@ionic/angular/css/palettes/dark.class.css"; */
-@import '@ionic/angular/css/palettes/dark.system.css';
+/* Paleta oscura de Ionic por clase: ThemeService y theme-init.js ponen .ion-palette-dark en <html> según Apariencia. */
+@import '@ionic/angular/css/palettes/dark.class.css';
 
 /* Tipografías autoalojadas (SIL OFL, ver src/assets/fonts). Sin recursos externos. */
 @font-face {

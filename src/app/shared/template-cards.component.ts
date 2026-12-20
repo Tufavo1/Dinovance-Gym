@@ -12,7 +12,7 @@ import { dropsPerDay } from '../core/library/templates/vuelta-al-primer';
   template: `
     <section aria-labelledby="tpl-title" class="tpl">
       <h2 id="tpl-title">Plantillas</h2>
-      <p class="hint">Rutinas ya armadas. Las puedes revisar y cambiar antes de guardarlas.</p>
+      <p class="hint">Ya armadas. Las revisas antes de guardar.</p>
       <ul>
         @for (t of templates; track t.id) {
           <li class="card">
@@ -29,7 +29,7 @@ import { dropsPerDay } from '../core/library/templates/vuelta-al-primer';
                 [routerLink]="['/crear-rutina']"
                 [queryParams]="{ plantilla: t.id }"
                 [attr.aria-label]="'Usar la plantilla ' + t.name"
-                >Usar esta rutina</ion-button
+                >Usar</ion-button
               >
             </div>
           </li>
@@ -87,6 +87,6 @@ export class TemplateCardsComponent {
     const minutes = t.days.map((d) => d.minutes);
     const range = `${Math.min(...minutes)}-${Math.max(...minutes)}`;
     const hard = dropsPerDay(t).some((n) => n > 0) ? 'nivel exigente' : 'nivel moderado';
-    return `${t.days.length} días · ≈ ${range} min · ${hard}${t.require_effort ? ' · pide anotar el esfuerzo en cada serie' : ''}`;
+    return `${t.days.length} días · unos ${range} min · ${hard}`;
   }
 }

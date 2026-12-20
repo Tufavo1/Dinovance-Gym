@@ -164,7 +164,7 @@ export class MessageService {
               icon: 'warning-outline',
               tone: 'warning',
               title: `Muchas series en ${MUSCLE_ES[m] ?? m}`,
-              body: `Hiciste ${formatDecimal(n, 1)} ${plural(n, 'serie', 'series')} en 7 días; tu rango es ${r[0]} a ${r[1]}. Si notas dolor o cansancio, baja una serie por ejercicio.`,
+              body: `Hiciste ${formatDecimal(n, 1)} ${plural(n, 'serie', 'series')} en 7 días. Tu rango es ${r[0]} a ${r[1]}. Si notas dolor o cansancio, baja una serie por ejercicio.`,
               link: '/progreso',
             });
             break;

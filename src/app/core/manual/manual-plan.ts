@@ -317,7 +317,7 @@ export function analyzePlan(
           id: `sesion-${muscle}-${i}`,
           day: i,
           level: 'medio',
-          text: `${sets} series de ${label(muscle)} en el Día ${n}: pasar de ~10 en una sesión casi no suma y aumenta la fatiga. Mejor repartirlas.`,
+          text: `${sets} series de ${label(muscle)} en el Día ${n}: pasar de unas 10 en una sesión casi no suma y aumenta la fatiga. Mejor repartirlas.`,
           action:
             to !== null
               ? { kind: 'move', label: `Pasar ${label(muscle)} al Día ${to + 1}`, day: i, toDay: to, muscle }

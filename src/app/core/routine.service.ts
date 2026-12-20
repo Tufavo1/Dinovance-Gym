@@ -27,7 +27,7 @@ import {
 } from './routine/generator';
 import { LEVEL_RANK } from './routine/rules';
 import { storedToEditable } from './manual/stored-routine';
-import { validatePlan, type SafetyFinding } from './safety/validate';
+import { validatePlan, type SafetyContext, type SafetyFinding } from './safety/validate';
 import { isAccessDenied, postgrestFailure, requestStatus } from './postgrest-failure';
 import { SupabaseService } from './supabase.service';
 
@@ -236,15 +236,12 @@ export class RoutineService {
     return storedToEditable(stored);
   }
 
-  /** Rechaza el plan si algún ejercicio está bloqueado para esta persona (la base lo vuelve a comprobar). */
-  private async assertSafe(routine: GeneratedRoutine): Promise<void> {
+  /** Contexto de seguridad de esta persona (el mismo de `assertSafe`). Null si aún no hay perfil de salud. */
+  safetyContext(): SafetyContext | null {
     const health = this.profiles.health();
-    if (!health) return;
-    await this.catalog.ensureLoaded();
-    const catalog = new Map(this.catalog.exercises().map((e) => [e.id, e]));
+    if (!health) return null;
     const rank = LEVEL_RANK[health.experience ?? ''] ?? 0;
-    const days = routine.days.map((d) => ({ day: d.day_index, items: d.exercises }));
-    const ctx = {
+    return {
       injuries: this.profiles.injuries(),
       pregnancy_status: health.pregnancy_status,
       has_medical_condition: health.has_medical_condition,
@@ -253,6 +250,15 @@ export class RoutineService {
       level: (rank >= 2 ? 2 : rank === 1 ? 1 : 0) as 0 | 1 | 2,
       exercise_contraindications: this.catalog.contraindications(),
     };
+  }
+
+  /** Rechaza el plan si algún ejercicio está bloqueado para esta persona (la base lo vuelve a comprobar). */
+  private async assertSafe(routine: GeneratedRoutine): Promise<void> {
+    const ctx = this.safetyContext();
+    if (!ctx) return;
+    await this.catalog.ensureLoaded();
+    const catalog = new Map(this.catalog.exercises().map((e) => [e.id, e]));
+    const days = routine.days.map((d) => ({ day: d.day_index, items: d.exercises }));
     let blocks = validatePlan(days, ctx, catalog).filter((f) => f.level === 'bloqueo');
     if (blocks.length === 0) return;
     // Solo si algo se bloquea se consultan las autorizaciones de un profesional (la base aplica las mismas). Sin

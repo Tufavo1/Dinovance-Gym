@@ -158,7 +158,7 @@ describe('plantilla Vuelta al Primer', () => {
     expect(templateNote(stepUp)).toMatch(/^Por pierna\. Empuja solo/);
     const squat = all.find((e) => e.exercise_id === NEW_CATALOG_IDS.safetyBarSquat)!;
     expect(templateNote(squat)).toMatch(/^En la media jaula\./);
-    expect(all.find((e) => e.exercise_id === NEW_CATALOG_IDS.wallBallThruster)!.drop).toBe('15 → 10 → 5 kg');
+    expect(all.find((e) => e.exercise_id === NEW_CATALOG_IDS.wallBallThruster)!.drop).toBe('15, 10 y 5 kg');
   });
 
   it('ninguna nota supera el largo que acepta la base (300)', () => {

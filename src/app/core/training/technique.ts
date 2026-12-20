@@ -14,7 +14,7 @@ const CUES: Record<string, string[]> = {
   ],
   prensa: [
     'Espalda y glúteos pegados al respaldo',
-    'Baja hasta ~90° de rodilla sin despegar la zona lumbar',
+    'Baja hasta unos 90° de rodilla sin despegar la zona lumbar',
     'No bloquees las rodillas arriba',
   ],
   zancada: [
@@ -52,7 +52,7 @@ const CUES: Record<string, string[]> = {
   ],
   press_inclinado: [
     'Junta las escápulas y saca pecho',
-    'Baja a la parte alta del pecho, codos a ~45°',
+    'Baja a la parte alta del pecho, codos a unos 45°',
     'Empuja sin despegar la espalda del banco',
   ],
   aperturas: [
@@ -85,7 +85,7 @@ const CUES: Record<string, string[]> = {
   curl_predicador: ['Brazo apoyado en el cojín', 'Sube sin despegar el codo', 'Baja lento sin estirar de golpe'],
   pushdown: ['Codos pegados al cuerpo', 'Estira por completo abajo', 'Vuelve controlado'],
   extension_triceps: ['Codos fijos, solo se mueve el antebrazo', 'Estira por completo', 'Vuelve controlado'],
-  fondos: ['Hombros lejos de las orejas', 'Baja hasta ~90° de codo', 'Sube sin bloquear de golpe'],
+  fondos: ['Hombros lejos de las orejas', 'Baja hasta unos 90° de codo', 'Sube sin bloquear de golpe'],
   crunch: ['Exhala al subir', 'Acerca las costillas a la cadera', 'No tires del cuello'],
   plancha: ['Cuerpo en línea recta', 'Aprieta abdomen y glúteos', 'Respira normal'],
   elevacion_piernas: ['Zona lumbar pegada al apoyo', 'Sube y baja controlado', 'Exhala al subir'],

@@ -10,7 +10,7 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' data: https://eutils.ncbi.nlm.nih.gov https://qwpwjyboeauoohwbtytk.supabase.co wss://qwpwjyboeauoohwbtytk.supabase.co https://raw.githubusercontent.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' data: https://eutils.ncbi.nlm.nih.gov https://qwpwjyboeauoohwbtytk.supabase.co wss://qwpwjyboeauoohwbtytk.supabase.co https://raw.githubusercontent.com https://avanza.dinovance.cl; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
     />
     <title>Dinovance Gym</title>
 
@@ -21,6 +21,8 @@
       content="Dinovance Gym: rutinas de entrenamiento personalizadas y basadas en evidencia científica, con seguimiento de tu progreso."
     />
     <meta name="color-scheme" content="light dark" />
+    <!-- Apariencia elegida (clara u oscura): se aplica antes del primer pintado, sin script en línea (la CSP no lo permite). -->
+    <script src="theme-init.js"></script>
     <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="msapplication-tap-highlight" content="no" />
@@ -133,11 +135,16 @@
         }
       }
       @media (prefers-color-scheme: dark) {
-        html,
-        .boot {
+        html:not(.dg-light),
+        html:not(.dg-light) .boot {
           background: #15121c;
           color: #f4f0ff;
         }
+      }
+      html.dg-dark,
+      html.dg-dark .boot {
+        background: #15121c;
+        color: #f4f0ff;
       }
       @media (prefers-reduced-motion: reduce) {
         .boot img {

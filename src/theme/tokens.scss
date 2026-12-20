@@ -134,38 +134,55 @@
   --pz-dur-2: 200ms;
 }
 
+/* Tema oscuro: se aplica con el teléfono en oscuro (modo Automática) o con la clase .dg-dark en <html> (Apariencia).
+   .dg-light fuerza el claro aunque el teléfono esté en oscuro. */
+@mixin pz-dark {
+  /* Violeta muy oscuro, texto claro y bordes claros. Los pasteles se mantienen para que las tarjetas brillen. */
+  --pz-bg: #15121c;
+  --pz-surface: #211c2d;
+  --pz-text: #f4f0ff;
+  --pz-text-2: #bdb4d1;
+  --pz-line: #352e45;
+  --pz-line-strong: #f4f0ff;
+  /* Sombra sólida en violeta medio: sobre fondo oscuro, negro no se vería */
+  --pz-shadow-color: #7c6fb0;
+
+  --pz-pink-deep: #ffb5c5;
+  --pz-sky-deep: #b0e0e6;
+  --pz-yellow-deep: #fffacd;
+  --pz-mint-deep: #98fb98;
+  --pz-lav-deep: #e6e6fa;
+
+  --pz-accent-text: #ffb5c5;
+  --pz-ok: #98fb98;
+  --pz-warn: #fffacd;
+  --pz-danger: #ff9aa2;
+
+  --pz-bg-rgb: 21, 18, 28;
+  --pz-text-rgb: 244, 240, 255;
+  --pz-text-2-rgb: 189, 180, 209;
+  --pz-ok-rgb: 152, 251, 152;
+  --pz-warn-rgb: 255, 250, 205;
+  --pz-danger-rgb: 255, 154, 162;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root,
-  :root.md,
-  :root.ios {
-    /* Violeta muy oscuro, texto claro y bordes claros. Los pasteles se mantienen para que las tarjetas brillen. */
-    --pz-bg: #15121c;
-    --pz-surface: #211c2d;
-    --pz-text: #f4f0ff;
-    --pz-text-2: #bdb4d1;
-    --pz-line: #352e45;
-    --pz-line-strong: #f4f0ff;
-    /* Sombra sólida en violeta medio: sobre fondo oscuro, negro no se vería */
-    --pz-shadow-color: #7c6fb0;
-
-    --pz-pink-deep: #ffb5c5;
-    --pz-sky-deep: #b0e0e6;
-    --pz-yellow-deep: #fffacd;
-    --pz-mint-deep: #98fb98;
-    --pz-lav-deep: #e6e6fa;
-
-    --pz-accent-text: #ffb5c5;
-    --pz-ok: #98fb98;
-    --pz-warn: #fffacd;
-    --pz-danger: #ff9aa2;
-
-    --pz-bg-rgb: 21, 18, 28;
-    --pz-text-rgb: 244, 240, 255;
-    --pz-text-2-rgb: 189, 180, 209;
-    --pz-ok-rgb: 152, 251, 152;
-    --pz-warn-rgb: 255, 250, 205;
-    --pz-danger-rgb: 255, 154, 162;
+  :root:not(.dg-light),
+  :root.md:not(.dg-light),
+  :root.ios:not(.dg-light) {
+    @include pz-dark;
   }
+}
+
+:root.dg-dark,
+:root.dg-dark.md,
+:root.dg-dark.ios {
+  color-scheme: dark;
+  @include pz-dark;
+}
+
+:root.dg-light {
+  color-scheme: light;
 }
 
 @media (prefers-reduced-motion: reduce) {

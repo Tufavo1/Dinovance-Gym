@@ -112,7 +112,7 @@ describe('GearModalComponent', () => {
     const { el } = await open();
     const own = el.querySelector('[aria-labelledby="own-gear-title"]')!;
     expect(own.textContent).toContain('Máquina de aductores');
-    expect(el.textContent).toContain('El generador automático no los usa; sirven para tus ejercicios propios.');
+    expect(el.textContent).toContain('Solo para tus ejercicios propios.');
   });
 
   it('un implemento propio se marca como cualquier otro y se guarda con el equipo', async () => {

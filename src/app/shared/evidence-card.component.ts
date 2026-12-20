@@ -39,11 +39,11 @@ import { buildAthleteProfile } from '../core/routine/athlete-profile';
                 <div class="fill" [class]="r.status" [style.width.%]="pct(r.sets)"></div>
               </div>
               <span class="num"
-                >{{ r.sets }}<small> · {{ r.frequency }}×</small></span
+                >{{ r.sets }}<small> · {{ r.frequency }} por semana</small></span
               >
             </div>
           }
-          <p class="legend">Banda verde = rango ideal · 2× = veces por semana</p>
+          <p class="legend">Banda verde: rango ideal</p>
 
           <ion-button fill="clear" size="small" (click)="open.set(!open())">
             {{ open() ? 'Ocultar la ciencia' : 'Ver la ciencia detrás' }}
