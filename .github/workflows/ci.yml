@@ -75,8 +75,16 @@ jobs:
       - name: Pruebas unitarias
         run: npx ng test --no-watch
 
+      - name: Generar version.json
+        run: node scripts/write-version.mjs
+
       - name: Build de producción
         run: npx ng build
+
+      - name: Comprobar version.json en el build
+        run: |
+          test -s www/version.json
+          node -e "const p=require('./package.json').version;const v=JSON.parse(require('fs').readFileSync('www/version.json','utf8')).version;if(v!==p){console.error('version.json ('+v+') no coincide con package.json ('+p+')');process.exit(1)}"
 
       - name: Subir el build
         uses: actions/upload-artifact@v7

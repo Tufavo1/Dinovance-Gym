@@ -42,3 +42,24 @@ describe('version.json se publica sin caché y solo con el CORS que la APK neces
     expect(headers).toContain('https://avanza.dinovance.cl');
   });
 });
+
+describe('los workflows generan version.json antes de compilar', () => {
+  const wfs = ['deploy', 'ci'].map((n) => [n, file(`.github/workflows/${n}.yml`)] as const);
+  for (const [name, yml] of wfs) {
+    it(`${name}.yml: write-version.mjs va antes de ng build y se valida el resultado`, () => {
+      const build = yml.search(/\bng build\b|npm run build/);
+      const gen = yml.indexOf('node scripts/write-version.mjs');
+      expect(build).toBeGreaterThan(-1);
+      expect(gen).toBeGreaterThan(-1);
+      expect(gen).toBeLessThan(build);
+      expect(yml.indexOf('test -s www/version.json')).toBeGreaterThan(build);
+    });
+  }
+
+  it('deploy.yml comprueba version.json publicado (JSON, versión y no-store)', () => {
+    const yml = file('.github/workflows/deploy.yml');
+    expect(yml).toContain('$SITE_URL/version.json');
+    expect(yml).toMatch(/jq -er \.version/);
+    expect(yml).toContain('no-store');
+  });
+});

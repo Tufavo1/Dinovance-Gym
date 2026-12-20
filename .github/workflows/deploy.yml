@@ -52,8 +52,16 @@ jobs:
       - name: Pruebas unitarias
         run: npx ng test --no-watch
 
+      - name: Generar version.json
+        run: node scripts/write-version.mjs
+
       - name: Build de producción
         run: npx ng build
+
+      - name: Comprobar version.json en el build
+        run: |
+          test -s www/version.json
+          node -e "const p=require('./package.json').version;const v=JSON.parse(require('fs').readFileSync('www/version.json','utf8')).version;if(v!==p){console.error('version.json ('+v+') no coincide con package.json ('+p+')');process.exit(1)}"
 
       # Antes de publicar la app: las migraciones solo agregan columnas, tablas y funciones, así que la
       # versión anterior sigue funcionando mientras se despliega la nueva. Si una migración falla,
@@ -89,4 +97,9 @@ jobs:
             echo "$headers" | grep -qi "^$h:" || { echo "Falta la cabecera $h" >&2; exit 1; }
           done
           curl -sI "$SITE_URL/ngsw.json" | grep -qi "cache-control: no-cache" || { echo "ngsw.json debe ser no-cache" >&2; exit 1; }
+          pkg=$(node -p "require('./package.json').version")
+          vhead=$(curl -sI "$SITE_URL/version.json")
+          echo "$vhead" | grep -i "^cache-control:" | grep -qi "no-store" || { echo "version.json debe ser no-store" >&2; exit 1; }
+          pub=$(curl -s "$SITE_URL/version.json" | jq -er .version) || { echo "version.json publicado no es JSON" >&2; exit 1; }
+          test "$pub" = "$pkg" || { echo "version.json publica $pub y package.json $pkg" >&2; exit 1; }
           echo "Sitio publicado y con sus cabeceras de seguridad."

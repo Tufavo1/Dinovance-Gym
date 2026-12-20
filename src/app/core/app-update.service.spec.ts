@@ -65,6 +65,15 @@ describe('AppUpdateService (PWA)', () => {
     expect(spy.mock.calls[0][1]).toMatchObject({ cache: 'no-store', credentials: 'omit' });
   });
 
+  it('si el sitio responde HTML (fallback SPA) no se puede comprobar: error sin romper', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    const s = TestBed.inject(AppUpdateService);
+    expect(await s.fetchRemote()).toBeNull();
+    expect((await s.check()).kind).toBe('error');
+  });
+
   it('la búsqueda diaria solo corre en la APK', async () => {
     expect(await TestBed.inject(AppUpdateService).dailyNativeCheck()).toBeNull();
   });
