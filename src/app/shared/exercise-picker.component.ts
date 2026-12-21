@@ -1,4 +1,16 @@
-import { Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { IonBadge } from '@ionic/angular/ion-badge';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -81,6 +93,7 @@ const FILTERS = [
             <div class="search">
               <ion-icon name="search-outline" aria-hidden="true"></ion-icon>
               <input
+                #searchBox
                 type="search"
                 class="pz-input"
                 aria-label="Buscar ejercicio"
@@ -90,7 +103,7 @@ const FILTERS = [
                 (input)="query.set($any($event.target).value)"
               />
               @if (query()) {
-                <button type="button" class="clear" aria-label="Borrar búsqueda" (click)="query.set('')">
+                <button type="button" class="clear" aria-label="Borrar búsqueda" (click)="clearQuery(searchBox)">
                   <ion-icon name="close-circle" aria-hidden="true"></ion-icon>
                 </button>
               }
@@ -320,7 +333,14 @@ export class ExercisePickerComponent {
   /** Color de la pantalla que abre el buscador. */
   readonly sec = signal<SectionVars>(TU_SECTION);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   readonly name = (e: Exercise) => exerciseName(e);
+
+  /** Vacía la búsqueda; el botón desaparece, así que el foco vuelve al campo tras el render (WCAG 2.4.3). */
+  clearQuery(input: HTMLElement) {
+    this.query.set('');
+    afterNextRender(() => input.focus({ preventScroll: true }), { injector: this.injector });
+  }
 
   constructor() {
     addIcons({ addCircleOutline, closeCircle, closeOutline, searchOutline });

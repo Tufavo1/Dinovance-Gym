@@ -40,6 +40,17 @@ describe('ExercisePickerComponent: ¿No está? Crear ejercicio', () => {
     expect(emitted).toEqual([created]);
   });
 
+  it('Borrar búsqueda vacía la consulta y devuelve el foco al campo tras el render', async () => {
+    const { c } = setup(null);
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    c.query.set('press');
+    c.clearQuery(input);
+    expect(c.query()).toBe('');
+    await vi.waitFor(() => expect(document.activeElement).toBe(input));
+    input.remove();
+  });
+
   it('si se cancela el formulario no emite nada', async () => {
     const { c, emitted } = setup(null);
     await c.createOwn();

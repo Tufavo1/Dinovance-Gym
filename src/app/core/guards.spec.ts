@@ -100,9 +100,9 @@ describe('Caracterización · authGuard', () => {
     expect(await run(authGuard)).toBe(true);
   });
 
-  it('sin sesión: redirige a /login', async () => {
+  it('sin sesión: entra al modo invitado (/invitado)', async () => {
     setup({ session: null });
-    expect(await run(authGuard)).toBe('/login');
+    expect(await run(authGuard)).toBe('/invitado');
   });
 
   it('no decide hasta que se recuperó la sesión guardada', async () => {
@@ -170,7 +170,7 @@ describe('Caracterización · onboardedGuard', () => {
     expect(await run(onboardedGuard)).toBe('/onboarding');
   });
 
-  it('sin sesión: redirige a /onboarding sin consultar la base (authGuard, que va antes, manda a /login)', async () => {
+  it('sin sesión: redirige a /onboarding sin consultar la base (authGuard, que va antes, manda al invitado)', async () => {
     const { queries } = setup({ session: null });
     expect(await run(onboardedGuard)).toBe('/onboarding');
     expect(queries).toEqual([]);

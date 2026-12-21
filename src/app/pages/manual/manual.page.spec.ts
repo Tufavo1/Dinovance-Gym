@@ -525,6 +525,45 @@ describe('ManualPage', () => {
       expect(document.activeElement?.textContent).toContain('Ejercicios');
     });
 
+    it('Borrar búsqueda quita el botón y deja el foco en el buscador, no en body', async () => {
+      const { fixture, page } = await setup();
+      const el = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(el);
+      page.goTo(2);
+      await tick(fixture);
+      page.updateSearch('sen');
+      await tick(fixture);
+      const clear = () => el.querySelector('.search-row ion-button');
+      expect(clear()).not.toBeNull();
+      page.clearSearch();
+      await tick(fixture);
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('manual-exercise-search'));
+      expect(clear()).toBeNull();
+      expect(page.query()).toBe('');
+      el.remove();
+    });
+
+    it('Borrar búsqueda espera a que se cierre un desplegable abierto y entonces enfoca el buscador', async () => {
+      const { fixture, page } = await setup();
+      const el = fixture.nativeElement as HTMLElement;
+      document.body.appendChild(el);
+      page.goTo(2);
+      await tick(fixture);
+      page.updateSearch('sen');
+      await tick(fixture);
+      const select = el.querySelector<HTMLElement>('ion-select')!;
+      select.classList.add('select-expanded');
+      select.tabIndex = 0;
+      page.clearSearch();
+      await tick(fixture);
+      expect(document.activeElement?.id).not.toBe('manual-exercise-search');
+      select.classList.remove('select-expanded');
+      select.dispatchEvent(new CustomEvent('ionDismiss'));
+      select.focus(); // Ionic hace setFocus() del select justo después de ionDismiss
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('manual-exercise-search'));
+      el.remove();
+    });
+
     it('el borrador guarda el paso, el nombre y los nombres de día', async () => {
       const { fixture, page } = await setup();
       page.planName.set('Invierno');

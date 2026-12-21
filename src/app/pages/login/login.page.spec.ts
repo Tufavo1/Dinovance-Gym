@@ -64,38 +64,35 @@ describe('LoginPage: recuperar contraseña', () => {
   });
 });
 
-describe('LoginPage: probar sin cuenta', () => {
+describe('LoginPage: seguir sin cuenta', () => {
   afterEach(() => vi.restoreAllMocks());
 
   function setup() {
-    const start = vi.fn(async () => undefined);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthService, useValue: { signIn: async () => ({ error: null }) } },
-        { provide: GuestModeService, useValue: { start, exit: vi.fn() } },
+        { provide: GuestModeService, useValue: { start: vi.fn(), exit: vi.fn() } },
       ],
     });
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const fixture = TestBed.createComponent(LoginPage);
     fixture.detectChanges();
-    return { fixture, start, navigate };
+    return fixture;
   }
 
-  it('ofrece "Probar sin cuenta" junto a Entrar y al registro', () => {
-    const { fixture } = setup();
-    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('ion-button')].map((b) =>
-      b.textContent?.trim(),
-    );
-    expect(labels).toContain('Probar sin cuenta');
+  it('ofrece "Seguir sin cuenta" junto a Entrar y al registro, con un solo botón relleno', () => {
+    const el = setup().nativeElement as HTMLElement;
+    const buttons = [...el.querySelectorAll('ion-button')];
+    const labels = buttons.map((b) => b.textContent?.trim());
+    expect(labels).toContain('Seguir sin cuenta');
     expect(labels).toContain('Entrar');
     expect(labels).toContain('¿No tienes cuenta? Regístrate');
+    expect(buttons.filter((b) => !b.getAttribute('fill')).map((b) => b.textContent?.trim())).toEqual(['Entrar']);
   });
 
-  it('entra al modo invitado y va al cuestionario temporal', async () => {
-    const { fixture, start, navigate } = setup();
-    await fixture.componentInstance.tryAsGuest();
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith('/invitado/cuestionario');
+  it('"Seguir sin cuenta" lleva al inicio del invitado', () => {
+    const el = setup().nativeElement as HTMLElement;
+    const skip = [...el.querySelectorAll('ion-button')].find((b) => b.textContent?.trim() === 'Seguir sin cuenta');
+    expect(skip?.getAttribute('href') ?? skip?.getAttribute('routerlink')).toContain('/invitado');
   });
 });
