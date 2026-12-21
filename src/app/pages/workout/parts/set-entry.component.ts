@@ -5,6 +5,7 @@ import { IonIcon } from '@ionic/angular/ion-icon';
 import type { LoadSettings } from '../../../core/progression/load-units';
 import { DROP_LABEL_BASIC } from '../../../core/training/training-mode';
 import { LoadInputComponent } from '../../../shared/load-input.component';
+import { DoneSetsComponent } from './done-sets.component';
 import { ExplainComponent } from './explain.component';
 
 const KIND_HELP: Record<string, string> = {
@@ -19,7 +20,7 @@ const KIND_HELP: Record<string, string> = {
 /** Serie en curso: qué hacer, con qué carga y registro rápido de las repeticiones hechas. */
 @Component({
   selector: 'app-set-entry',
-  imports: [IonButton, IonIcon, LoadInputComponent, ExplainComponent],
+  imports: [IonButton, IonIcon, LoadInputComponent, ExplainComponent, DoneSetsComponent],
   template: `
     <div class="head">
       @if (frame(); as src) {
@@ -43,6 +44,7 @@ const KIND_HELP: Record<string, string> = {
         <p class="goal-line last">La vez pasada: {{ last }}</p>
       }
     </section>
+    <app-done-sets [lines]="doneSets()"></app-done-sets>
     @if (help(); as h) {
       <app-explain>{{ h }}</app-explain>
     }
@@ -228,6 +230,8 @@ export class SetEntryComponent {
   readonly withLoad = input('');
   /** "8 × 40 kg" de la última vez, si hay historial. */
   readonly lastTime = input<string | null>(null);
+  /** Series ya hechas de este ejercicio hoy ("Serie 1: 10 con 40 kg"). */
+  readonly doneSets = input<readonly string[]>([]);
   readonly target = input.required<readonly [number, number]>();
   readonly loadable = input(false);
   readonly weight = input<number | null>(null);

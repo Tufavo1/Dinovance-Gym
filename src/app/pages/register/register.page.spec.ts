@@ -3,6 +3,8 @@ import { Router, provideRouter } from '@angular/router';
 import { ToastController } from '@ionic/angular';
 
 import { AuthService } from '../../core/auth.service';
+import { GuestModeService } from '../../core/guest-mode.service';
+import { SIGNUP_CAP_USER_MESSAGE } from '../../core/signup-cap';
 import { REGISTER_FAILED_MESSAGE, RegisterPage, registerErrorMessage } from './register.page';
 
 describe('RegisterPage: la contraseña no queda a la vista', () => {
@@ -76,5 +78,69 @@ describe('RegisterPage: correo ya registrado y datos mínimos', () => {
     expect(signUp).toHaveBeenCalledTimes(1);
     const metadata = (signUp.mock.calls[0] as unknown as unknown[])[2] as Record<string, unknown>;
     expect('phone' in metadata).toBe(false);
+  });
+});
+
+describe('RegisterPage: tope diario y confirmación de correo', () => {
+  const VALID = {
+    fullName: 'Ana Pérez',
+    gender: 'femenino',
+    birthDate: '1990-01-01',
+    weightKg: '60',
+    heightCm: '165',
+    country: 'Chile',
+    email: 'ana@correo.cl',
+    password: 'clave1234',
+    password2: 'clave1234',
+  };
+
+  function setup(result: unknown) {
+    const exit = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { signUp: vi.fn(async () => result) } },
+        { provide: GuestModeService, useValue: { exit } },
+      ],
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(RegisterPage);
+    fixture.detectChanges();
+    fixture.componentInstance.form.setValue(VALID);
+    return { fixture, page: fixture.componentInstance, exit, navigate };
+  }
+
+  it('con el tope diario muestra el mensaje corto (el servidor responde un 500 genérico)', async () => {
+    const { page, exit } = setup({
+      data: { session: null },
+      error: { status: 500, code: 'unexpected_failure', message: 'Database error saving new user' },
+    });
+    await page.submit();
+    expect(page.formError()).toBe(SIGNUP_CAP_USER_MESSAGE);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('un error corriente sigue con su mensaje de siempre', async () => {
+    const { page } = setup({ data: { session: null }, error: { message: 'User already registered' } });
+    await page.submit();
+    expect(page.formError()).toBe(REGISTER_FAILED_MESSAGE);
+  });
+
+  it('sin sesión (correo por confirmar) muestra "Revisa tu correo" y no entra a la app', async () => {
+    const { fixture, page, exit, navigate } = setup({ data: { session: null }, error: null });
+    await page.submit();
+    fixture.detectChanges();
+    expect(page.checkEmail()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Revisa tu correo');
+    expect(fixture.nativeElement.querySelector('form')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledTimes(1);
+  });
+
+  it('con sesión borra lo temporal del invitado y sigue al cuestionario de salud', async () => {
+    const { page, exit, navigate } = setup({ data: { session: { user: {} } }, error: null });
+    await page.submit();
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/onboarding', { replaceUrl: true });
   });
 });

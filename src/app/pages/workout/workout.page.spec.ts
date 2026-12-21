@@ -1,3 +1,4 @@
+import { WorkoutPresenceService } from '../../core/background/workout-presence.service';
 import { OneRmService } from '../../core/one-rm.service';
 import type { ComponentFixture } from '@angular/core/testing';
 import { TestBed } from '@angular/core/testing';
@@ -99,6 +100,15 @@ const DAY: StoredDay = {
 
 const ROUTINE = { id: 'routine-1', routine_days: [DAY] } as unknown as StoredRoutine;
 
+const presenceMock = {
+  needsPrompt: vi.fn(async () => false),
+  ensurePermissions: vi.fn(async () => 'granted' as const),
+  decline: vi.fn(),
+  start: vi.fn(async () => undefined),
+  update: vi.fn(async () => undefined),
+  stop: vi.fn(async () => undefined),
+};
+
 describe('WorkoutPage: caracterización', () => {
   let drafts: UserDrafts;
   let store: Map<string, unknown>;
@@ -161,6 +171,7 @@ describe('WorkoutPage: caracterización', () => {
           },
         },
         { provide: WorkoutService, useValue: { saveSession } },
+        { provide: WorkoutPresenceService, useValue: presenceMock },
         { provide: OneRmService, useValue: { latestMap: async () => new Map() } },
         {
           provide: AdaptationService,
@@ -269,6 +280,8 @@ describe('WorkoutPage: caracterización', () => {
     history = new Map();
     vi.useFakeTimers();
     vi.setSystemTime(T0);
+    Object.values(presenceMock).forEach((f) => f.mockClear());
+    presenceMock.needsPrompt.mockResolvedValue(false);
   });
 
   afterEach(() => {
@@ -332,8 +345,13 @@ describe('WorkoutPage: caracterización', () => {
       fixture.detectChanges();
       expect(mainLabel(el)).toBe('Siguiente ejercicio');
 
-      // rir -> exercise (siguiente)
+      // rir -> descanso entre ejercicios -> exercise (siguiente)
       mainButton(el)!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      expect(page.restBetween()).toBe(true);
+      expect(el.querySelector('[data-testid="rest-next"]')?.textContent).toContain('Plancha');
+      buttonByText(el, 'Saltar')!.click();
       fixture.detectChanges();
       expect(page.phase()).toBe('exercise');
       expect(page.index()).toBe(1);
@@ -422,6 +440,9 @@ describe('WorkoutPage: caracterización', () => {
       page.chooseRir(0);
       page.rate('ex-bench', 8);
       page.nextExercise();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest'); // descanso entre ejercicios
+      page.endRest();
       fixture.detectChanges();
       await start(fixture);
       await settle(fixture, 30_000);
@@ -791,6 +812,102 @@ describe('WorkoutPage: caracterización', () => {
       await page.chooseAlternative(alt);
       expect(page.phase()).toBe('rir');
       expect(page.items()[0].exercise_id).toBe('ex-alt');
+    });
+  });
+
+  describe('presencia fuera de pantalla', () => {
+    const lastCall = (fn: { mock: { calls: unknown[][] } }) => fn.mock.calls[fn.mock.calls.length - 1][0];
+
+    it('arranca al empezar, sigue el descanso con su hora de fin y se detiene al terminar el día', async () => {
+      const { fixture, page } = await setup();
+      fixture.detectChanges();
+      expect(presenceMock.start).toHaveBeenCalledTimes(1);
+      expect(lastCall(presenceMock.start)).toEqual({ phase: 'exercise', title: 'Press de banca' });
+
+      await start(fixture);
+      page.finishSet();
+      page.chooseRir(2);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      const end = page.timerEndsAt()!;
+      expect(lastCall(presenceMock.update)).toEqual({ phase: 'rest', restEndsAt: end, title: 'Press de banca' });
+
+      page.addRest(15);
+      fixture.detectChanges();
+      expect(lastCall(presenceMock.update)).toMatchObject({ phase: 'rest', restEndsAt: end + 15_000 });
+
+      page.pauseWorkout();
+      fixture.detectChanges();
+      expect(lastCall(presenceMock.update)).toEqual({ phase: 'exercise', title: 'Press de banca' });
+      page.resumeWorkout();
+      fixture.detectChanges();
+      expect(lastCall(presenceMock.update)).toMatchObject({ phase: 'rest' });
+
+      page.endRest();
+      fixture.detectChanges();
+      expect(lastCall(presenceMock.update)).toEqual({ phase: 'exercise', title: 'Press de banca' });
+
+      page.phase.set('finish');
+      fixture.detectChanges();
+      expect(presenceMock.stop).toHaveBeenCalledTimes(1);
+      page.phase.set('done');
+      fixture.detectChanges();
+      expect(presenceMock.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('al salir de la pantalla se detiene', async () => {
+      const { fixture } = await setup();
+      fixture.detectChanges();
+      fixture.destroy();
+      expect(presenceMock.stop).toHaveBeenCalled();
+    });
+
+    it('explica el permiso una vez: Ahora no lo recuerda y no vuelve a salir', async () => {
+      presenceMock.needsPrompt.mockResolvedValue(true);
+      const { fixture, page, el } = await setup();
+      fixture.detectChanges();
+      expect(page.presenceAsk()).toBe(true);
+      expect(el.querySelector('[role="dialog"]')?.textContent).toContain('Avisos de descanso');
+      buttonByText(el, 'Ahora no')!.click();
+      fixture.detectChanges();
+      expect(presenceMock.decline).toHaveBeenCalledWith({ remember: true });
+      expect(presenceMock.ensurePermissions).not.toHaveBeenCalled();
+      expect(page.presenceAsk()).toBe(false);
+      // El servicio ya recuerda la decisión: no se vuelve a mostrar.
+      presenceMock.needsPrompt.mockResolvedValue(false);
+      page.onPrestartReady({ mobility: 'hecha', availableMinutes: null });
+      await settle(fixture);
+      expect(page.presenceAsk()).toBe(false);
+    });
+
+    it('Permitir pide el permiso y deja la presencia al día', async () => {
+      presenceMock.needsPrompt.mockResolvedValue(true);
+      const { fixture, page, el } = await setup();
+      fixture.detectChanges();
+      buttonByText(el, 'Permitir')!.click();
+      await settle(fixture);
+      expect(presenceMock.ensurePermissions).toHaveBeenCalledWith({ remember: true });
+      expect(page.presenceAsk()).toBe(false);
+    });
+
+    it('si la app queda oculta 2 minutos durante un descanso de 60 s, al volver ya terminó y se registra el descanso real', async () => {
+      const { fixture, page } = await setup();
+      await start(fixture);
+      page.finishSet();
+      page.chooseRir(2);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      // Sin temporizadores activos en segundo plano: solo avanza el reloj.
+      vi.setSystemTime(Date.now() + 120_000);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      expect(page.phase()).toBe('set');
+      expect(page.setNumber()).toBe(2);
+      page.finishSet();
+      expect(page.sets()[1].rest_s).toBe(120);
     });
   });
 
@@ -1561,6 +1678,145 @@ describe('WorkoutPage: caracterización', () => {
     const lastSaved = () => saveSession.mock.calls.at(-1)![0] as SessionPayload;
   });
 
+  describe('descanso entre ejercicios y series hechas', () => {
+    async function finishFirstExercise() {
+      const ctx = await setup();
+      await start(ctx.fixture);
+      ctx.page.weight.set(40);
+      ctx.page.reps.set(10);
+      ctx.page.finishSet();
+      ctx.page.chooseRir(2);
+      await settle(ctx.fixture, 61_000);
+      ctx.page.weight.set(40);
+      ctx.page.reps.set(9);
+      ctx.page.finishSet();
+      ctx.page.chooseRir(1);
+      ctx.page.rate('ex-bench', 8);
+      return ctx;
+    }
+
+    it('tras calificar el ejercicio entra a descansar con la duración del que viene (o la del que terminó)', async () => {
+      const { fixture, page, el } = await finishFirstExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      expect(page.index()).toBe(1);
+      // la plancha trae 0: se usa la del press de banca (60 s)
+      expect(page.timerLeft()).toBe(60);
+      expect(el.querySelector('[data-testid="rest-next"]')?.textContent).toContain('Plancha');
+      expect(el.querySelector('[data-testid="rest-next"]')?.textContent).not.toContain('serie');
+    });
+
+    it('usa el descanso del ejercicio que viene cuando trae dato', async () => {
+      day = {
+        ...DAY,
+        routine_exercises: [DAY.routine_exercises[0], { ...DAY.routine_exercises[1], rest_seconds: 45 }],
+      };
+      const { fixture, page } = await finishFirstExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      expect(page.timerLeft()).toBe(45);
+    });
+
+    it('al agotarse el tiempo empieza el siguiente ejercicio y anota el descanso en su primera serie', async () => {
+      const { fixture, page } = await finishFirstExercise();
+      page.nextExercise();
+      await settle(fixture, 61_000);
+      expect(page.phase()).toBe('exercise');
+      expect(page.restBetween()).toBe(false);
+      await start(fixture);
+      page.finishTimed();
+      expect(page.sets().at(-1)).toMatchObject({ exercise_id: 'ex-plank', rest_s: 60 });
+    });
+
+    it('Saltar termina el descanso y anota lo realmente tomado', async () => {
+      const { fixture, page, el } = await finishFirstExercise();
+      page.nextExercise();
+      await settle(fixture, 12_000);
+      buttonByText(el, 'Saltar')!.click();
+      fixture.detectChanges();
+      expect(page.phase()).toBe('exercise');
+      await start(fixture);
+      page.finishTimed();
+      expect(page.sets().at(-1)?.rest_s).toBe(12);
+    });
+
+    it('tras el último ejercicio no hay descanso: va a finish', async () => {
+      const { fixture, page } = await finishFirstExercise();
+      page.nextExercise();
+      page.endRest();
+      await start(fixture);
+      page.finishTimed();
+      page.rate('ex-plank', 7);
+      page.nextExercise();
+      expect(page.phase()).toBe('finish');
+    });
+
+    it('el borrador del descanso entre ejercicios restaura el que viene, sin repetir ni perder series', async () => {
+      const { fixture, page } = await finishFirstExercise();
+      page.nextExercise();
+      fixture.detectChanges();
+      const saved = JSON.parse(JSON.stringify(store.get('session.day-1')));
+      expect(saved).toMatchObject({ phase: 'exercise', index: 1 });
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      const second = await setup(saved);
+      expect(second.page.index()).toBe(1);
+      expect(second.page.phase()).toBe('exercise');
+      expect(second.page.sets().length).toBe(2);
+    });
+
+    it('muestra las series hechas con los datos reales, en la serie y en el descanso', async () => {
+      const { fixture, page, el } = await setup();
+      await start(fixture);
+      page.weight.set(12.5);
+      page.reps.set(10);
+      page.finishSet();
+      page.chooseRir(2);
+      fixture.detectChanges();
+      expect(page.phase()).toBe('rest');
+      const li = () => [...el.querySelectorAll('[data-testid="done-sets"] li')].map((x) => x.textContent?.trim());
+      expect(li()).toEqual(['Serie 1: 10 con 12,5 kg']);
+      expect(el.querySelector('[data-testid="done-sets"] ul')).toBeTruthy();
+      page.endRest();
+      fixture.detectChanges();
+      expect(li()).toEqual(['Serie 1: 10 con 12,5 kg']);
+      page.reps.set(9);
+      page.finishSet();
+      expect(page.doneSetLines()).toEqual(['Serie 1: 10 con 12,5 kg', 'Serie 2: 9 con 12,5 kg']);
+    });
+    it('calentamientos y series por tiempo se etiquetan aparte', async () => {
+      const { fixture, page } = await setup();
+      page.sets.set([
+        {
+          exercise_id: 'ex-bench',
+          set_number: 1,
+          reps: 8,
+          weight_kg: 30,
+          load_value: 30,
+          rir: null,
+          set_kind: 'aproximacion',
+        },
+        { exercise_id: 'ex-bench', set_number: 2, reps: 1, weight_kg: null, rir: 2 },
+        { exercise_id: 'ex-bench', set_number: 3, reps: null, weight_kg: null, rir: null, duration_s: 40 },
+        { exercise_id: 'ex-plank', set_number: 1, reps: 5, weight_kg: 10, rir: 2 },
+      ]);
+      fixture.detectChanges();
+      expect(page.doneSetLines()).toEqual(['Calentamiento 1: 8 con 30 kg', 'Serie 1: 1 repetición', 'Serie 2: 40 s']);
+    });
+
+    it('guarda el movimiento de movilidad en curso y lo borra al empezar o terminar', async () => {
+      const { page } = await setup(undefined, { keepPrep: true });
+      page.onMobilityProgress(3);
+      expect(store.get('mobility.day-1')).toMatchObject({ index: 3 });
+      page.onMobilityProgress(null);
+      expect(store.has('mobility.day-1')).toBe(false);
+      page.onMobilityProgress(2);
+      page.onPrestartReady({ mobility: 'hecha', availableMinutes: null });
+      expect(store.has('mobility.day-1')).toBe(false);
+    });
+  });
+
   describe('borrador (recuperación tras interrupción)', () => {
     const setupWithDraft = (draft: unknown) => setup(draft);
 
@@ -1791,7 +2047,7 @@ describe('WorkoutPage: caracterización', () => {
         expect(ctx.page.phase()).not.toBe('rir');
         await skipRest(ctx);
         expect(text(ctx.el)).toContain('Serie 1 de 3');
-        expect(text(ctx.el)).not.toContain('Calentamiento');
+        expect(ctx.el.querySelector('app-set-entry h2')?.textContent).not.toContain('Calentamiento');
         expect(ctx.page.weight()).toBe(62); // la serie de trabajo vuelve a la carga del plan, no hereda la de la aproximación
       });
 
@@ -2022,7 +2278,7 @@ describe('WorkoutPage: caracterización', () => {
         const { page, el } = await reopenAfter(3);
         expect(page.sets().length).toBe(3);
         expect(el.textContent).toContain('Serie 2 de 3');
-        expect(el.textContent).not.toContain('Calentamiento');
+        expect(el.querySelector('app-set-entry h2')?.textContent).not.toContain('Calentamiento');
         expect(page.weight()).toBe(62);
       });
     });

@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import { Capacitor } from '@capacitor/core';
 
 import { AuthService } from '../../core/auth.service';
+import { GuestModeService } from '../../core/guest-mode.service';
 import { LoginPage } from './login.page';
 
 describe('LoginPage: la contraseña no queda a la vista', () => {
@@ -60,5 +61,41 @@ describe('LoginPage: recuperar contraseña', () => {
     const link = [...el.querySelectorAll('ion-button')].find((b) => b.textContent?.includes('Olvidaste'));
     expect((link as HTMLElement & { href?: string }).href ?? '').not.toContain('avanza.dinovance.cl');
     expect(el.textContent).not.toContain('Se abrirá el navegador');
+  });
+});
+
+describe('LoginPage: probar sin cuenta', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function setup() {
+    const start = vi.fn(async () => undefined);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: { signIn: async () => ({ error: null }) } },
+        { provide: GuestModeService, useValue: { start, exit: vi.fn() } },
+      ],
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(LoginPage);
+    fixture.detectChanges();
+    return { fixture, start, navigate };
+  }
+
+  it('ofrece "Probar sin cuenta" junto a Entrar y al registro', () => {
+    const { fixture } = setup();
+    const labels = [...(fixture.nativeElement as HTMLElement).querySelectorAll('ion-button')].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(labels).toContain('Probar sin cuenta');
+    expect(labels).toContain('Entrar');
+    expect(labels).toContain('¿No tienes cuenta? Regístrate');
+  });
+
+  it('entra al modo invitado y va al cuestionario temporal', async () => {
+    const { fixture, start, navigate } = setup();
+    await fixture.componentInstance.tryAsGuest();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/invitado/cuestionario');
   });
 });

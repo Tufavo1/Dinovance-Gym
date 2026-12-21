@@ -133,8 +133,10 @@ begin
 
   select string_agg(p.proname, ', ') into v
   from pg_proc p
-  where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute');
-  perform pg_temp.check('E0-S3c ninguna función de public ejecutable por anon', v is null, v);
+  where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
+    -- Migración 032: las únicas funciones abiertas al invitado son estas cinco, de solo lectura (guest_access.sql).
+    and p.proname <> all (array['guest_area_muscles', 'guest_catalog_contraindications', 'guest_catalog_exercises', 'guest_get_publication', 'guest_list_publications']);
+  perform pg_temp.check('E0-S3c ninguna función de public ejecutable por anon (salvo las 5 de lectura del invitado)', v is null, v);
 
   select string_agg(distinct c.relname, ', ') into v
   from pg_class c

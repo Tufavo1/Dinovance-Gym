@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
 import { IonContent } from '@ionic/angular/ion-content';
@@ -6,6 +6,7 @@ import { IonHeader } from '@ionic/angular/ion-header';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 
+import { GuestModeService } from '../../core/guest-mode.service';
 import { GLOSSARY } from '../../shared/glossary';
 import { TabBarComponent } from '../../shared/tab-bar.component';
 import { PlainPipe } from '../../shared/plain-symbols';
@@ -17,7 +18,7 @@ import { PlainPipe } from '../../shared/plain-symbols';
   template: `
     <ion-header>
       <ion-toolbar>
-        <ion-buttons slot="start"><ion-back-button defaultHref="/tu" text="Volver"></ion-back-button></ion-buttons>
+        <ion-buttons slot="start"><ion-back-button [defaultHref]="back" text="Volver"></ion-back-button></ion-buttons>
         <ion-title>Glosario</ion-title>
       </ion-toolbar>
     </ion-header>
@@ -103,6 +104,8 @@ import { PlainPipe } from '../../shared/plain-symbols';
 })
 export class GlossaryPage {
   readonly glossary = GLOSSARY;
+  /** Dónde cae el botón Volver si no hay historial: el invitado vuelve a su "Tú". */
+  readonly back = inject(GuestModeService).active() ? '/invitado/tu' : '/tu';
 
   /** Lleva al término elegido y mueve el foco para que se lea. */
   jump(id: string) {

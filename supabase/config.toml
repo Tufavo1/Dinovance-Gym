@@ -229,7 +229,9 @@ enabled = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# Registro abierto con límites (migración 032): el correo debe confirmarse (en local llega a Inbucket). Activarlo
+# también en producción (Authentication > Providers > Email > Confirm email).
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 # La sesión de recuperación (enlace del correo) es reciente, así que no exige reautenticación: el flujo
 # /restablecer no se rompe. Activarlo también en producción (Authentication > Providers > Email).

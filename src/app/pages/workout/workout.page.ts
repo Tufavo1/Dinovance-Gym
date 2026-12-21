@@ -52,6 +52,8 @@ import {
 
 import { ExerciseService } from '../../core/exercise.service';
 import { DraftService } from '../../core/drafts.service';
+import { WorkoutPresenceService } from '../../core/background/workout-presence.service';
+import { GuestModeService } from '../../core/guest-mode.service';
 import type { Exercise } from '../../core/models';
 import { estimateMinutesFor } from '../../core/routine/estimate';
 import { APPROACH_SETS } from '../../core/training/mobility-protocol';
@@ -307,11 +309,14 @@ const GUIDE_OPTIONS = [
           @case ('prep') {
             <app-prestart
               [dayName]="day()?.name ?? ''"
+              [guest]="isGuest()"
               [rows]="prestartRows()"
               [trainingMinutes]="trainingMinutes()"
               [mobility]="mobilityPlan()"
               [fitFn]="fitFn"
               (fit)="applyFit($event)"
+              [resumeAt]="mobilityResume()"
+              (mobilityProgress)="onMobilityProgress($event)"
               (ready)="onPrestartReady($event)"
             ></app-prestart>
           }
@@ -359,7 +364,11 @@ const GUIDE_OPTIONS = [
                 <ion-icon slot="start" name="swap-horizontal"></ion-icon> Cambiar ejercicio
               </ion-button>
 
-              <app-exercise-facts [exercise]="c.ex" (oneRmChanged)="reloadOneRms()"></app-exercise-facts>
+              <app-exercise-facts
+                [exercise]="c.ex"
+                [showOneRm]="!isGuest()"
+                (oneRmChanged)="reloadOneRms()"
+              ></app-exercise-facts>
 
               <details class="why how">
                 <summary>Cómo hacerlo</summary>
@@ -466,6 +475,7 @@ const GUIDE_OPTIONS = [
                 [kind]="helpKind()"
                 [effortGoal]="effortGoal()"
                 [lastTime]="lastTime()"
+                [doneSets]="doneSetLines()"
                 [showRir]="step()?.spec?.kind !== 'aproximacion'"
                 [repsText]="step() ? repsOf(step()!.spec.reps) : repsWords(c.item)"
                 [withLoad]="
@@ -540,10 +550,12 @@ const GUIDE_OPTIONS = [
               [exerciseName]="current()?.name ?? ''"
               [setNumber]="setNumber()"
               [totalSets]="current()?.totalSets"
-              [nextTitle]="step()?.title ?? null"
-              [reason]="restReason()"
-              [loadText]="restLoadText()"
-              [suggestion]="suggestion()"
+              [nextTitle]="restBetween() ? null : (step()?.title ?? null)"
+              [betweenExercises]="restBetween()"
+              [doneSets]="doneSetLines()"
+              [reason]="restBetween() ? null : restReason()"
+              [loadText]="restBetween() ? '' : restLoadText()"
+              [suggestion]="restBetween() ? null : suggestion()"
               (useSuggestion)="applySuggestion()"
               (more)="addRest($event)"
               (skip)="endRest()"
@@ -795,7 +807,11 @@ const GUIDE_OPTIONS = [
                 (ionInput)="feedback.set($event.detail.value ?? '')"
               ></ion-textarea>
             </app-question-card>
-            <p class="hint center-text save-hint">Toca <strong>Guardar</strong>: así mejoramos tu próxima rutina.</p>
+            @if (isGuest()) {
+              <p class="hint center-text save-hint">Toca <strong>Ver resumen</strong>. No se guarda.</p>
+            } @else {
+              <p class="hint center-text save-hint">Toca <strong>Guardar</strong>: así mejoramos tu próxima rutina.</p>
+            }
           }
 
           <!-- 6. Resumen: cada número con su explicación -->
@@ -814,14 +830,21 @@ const GUIDE_OPTIONS = [
               [effortText]="sessionRpe() ? srpeLabel(sessionRpe()!) : ''"
               [times]="summary().times"
             />
-            <ion-button expand="block" fill="outline" (click)="goProgress()">Ver mi progreso</ion-button>
-            <p class="hint center-text">
-              {{
-                saved() === 'pending'
-                  ? 'Sin conexión: lo guardamos en tu teléfono y se enviará solo.'
-                  : 'Guardado. La próxima recomendación saldrá de estos registros; nunca se modifican solos.'
-              }}
-            </p>
+            @if (isGuest()) {
+              <p class="hint center-text" role="status">
+                Este resumen se ve una sola vez. Crea una cuenta para guardar tu progreso.
+              </p>
+              <ion-button expand="block" fill="outline" (click)="leaveGuest()">Salir sin guardar</ion-button>
+            } @else {
+              <ion-button expand="block" fill="outline" (click)="goProgress()">Ver mi progreso</ion-button>
+              <p class="hint center-text">
+                {{
+                  saved() === 'pending'
+                    ? 'Sin conexión: lo guardamos en tu teléfono y se enviará solo.'
+                    : 'Guardado. La próxima recomendación saldrá de estos registros; nunca se modifican solos.'
+                }}
+              </p>
+            }
           }
         }
       </div>
@@ -858,6 +881,18 @@ const GUIDE_OPTIONS = [
       </div>
     }
 
+    <!-- Permiso de avisos: una explicación corta antes de pedirlo -->
+    @if (presenceAsk()) {
+      <div class="perm-backdrop">
+        <div class="perm-sheet" role="dialog" aria-modal="true" aria-labelledby="perm-title">
+          <h2 id="perm-title">Avisos de descanso</h2>
+          <p>Para ver el descanso con la pantalla apagada.</p>
+          <ion-button expand="block" #presenceBtn (click)="allowPresence()">Permitir</ion-button>
+          <ion-button expand="block" fill="clear" (click)="declinePresence()">Ahora no</ion-button>
+        </div>
+      </div>
+    }
+
     <!-- Pausa: congela todos los cronómetros -->
     @if (paused()) {
       <div class="paused" role="dialog" aria-label="Entrenamiento en pausa">
@@ -869,7 +904,9 @@ const GUIDE_OPTIONS = [
           <ion-icon slot="start" name="play"></ion-icon> Reanudar
         </ion-button>
         <ion-button fill="outline" color="light" (click)="askEndDay()">Terminar el día</ion-button>
-        <ion-button fill="clear" color="light" (click)="exit()">Salir y seguir después</ion-button>
+        <ion-button fill="clear" color="light" (click)="exit()">{{
+          isGuest() ? 'Salir' : 'Salir y seguir después'
+        }}</ion-button>
       </div>
     }
 
@@ -1279,6 +1316,32 @@ const GUIDE_OPTIONS = [
       margin: 0 0 var(--pz-space-2);
       text-align: center;
     }
+    .perm-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      background: var(--pz-scrim, rgb(0 0 0 / 55%));
+    }
+    .perm-sheet {
+      width: 100%;
+      max-width: 32rem;
+      box-sizing: border-box;
+      padding: var(--pz-space-5) var(--pz-space-4) calc(var(--pz-space-4) + env(safe-area-inset-bottom));
+      border-radius: var(--pz-radius-card) var(--pz-radius-card) 0 0;
+      background: var(--pz-surface);
+      color: var(--pz-text);
+      border: var(--pz-border-control) solid var(--pz-line-strong);
+    }
+    .perm-sheet h2 {
+      margin: 0 0 var(--pz-space-2);
+    }
+    .perm-sheet p {
+      margin: 0 0 var(--pz-space-4);
+      color: var(--pz-text);
+    }
     .paused {
       position: fixed;
       inset: 0;
@@ -1436,6 +1499,16 @@ export class WorkoutPage implements OnInit, OnDestroy {
   readonly tm = inject(TrainingModeService);
   /** Borrador del entrenamiento en curso, ligado a la persona con sesión al abrir la pantalla. */
   private readonly drafts = inject(DraftService).forCurrentUser();
+  /** Modo invitado: mismo entrenamiento con fuentes en memoria (ver GUEST_TRAINING_PROVIDERS); nada se guarda. */
+  private readonly guest = inject(GuestModeService);
+  private readonly presence = inject(WorkoutPresenceService);
+  /** Explicación previa al permiso de avisos (una sola vez). */
+  readonly presenceAsk = signal(false);
+  /** Ya se empezó a entrenar: la app se mantiene activa fuera de pantalla. */
+  private readonly presenceArmed = signal(false);
+  private presenceRunning = false;
+  private readonly presenceBtn = viewChild('presenceBtn', { read: ElementRef<HTMLElement> });
+  readonly isGuest = computed(() => this.guest.active());
 
   /** Escala de esfuerzo que eligió la persona (RIR por defecto) y opciones del registro en esa escala. */
   readonly effortScale = computed<EffortScale>(() => this.profiles.health()?.effort_scale ?? 'rir');
@@ -1532,12 +1605,72 @@ export class WorkoutPage implements OnInit, OnDestroy {
   }
 
   /** ▶ Empezar: guarda cómo quedó la movilidad y el tiempo, y abre el primer ejercicio. */
+  /** Movimiento de movilidad donde se quedó la última vez (borrador del teléfono, como el del entrenamiento). */
+  readonly mobilityResume = signal<number | null>(null);
+
+  /** Guarda el movimiento en curso para retomarlo si se cierra la app; null lo borra. */
+  onMobilityProgress(index: number | null) {
+    const key = this.mobilityDraftKey();
+    if (index === null) this.drafts.remove(key);
+    else this.drafts.set(key, { index, at: Date.now() });
+  }
+
   onPrestartReady(done: PrestartDone) {
+    this.drafts.remove(this.mobilityDraftKey());
     this.mobilityStatus.set(done.mobility);
     this.availableMinutes.set(done.availableMinutes);
     this.index.set(0);
     this.startedAt = new Date().toISOString();
     this.prepareExercise('exercise');
+    void this.beginPresence();
+  }
+
+  /** Empezó el entrenamiento: activa la presencia y, si falta, explica el permiso de avisos. */
+  private async beginPresence() {
+    this.presenceArmed.set(true);
+    if (await this.presence.needsPrompt()) this.presenceAsk.set(true);
+  }
+
+  /** El invitado no deja rastro: su respuesta al permiso no se guarda. */
+  private presenceOptions() {
+    return { remember: !this.isGuest() };
+  }
+
+  async allowPresence() {
+    this.presenceAsk.set(false);
+    await this.presence.ensurePermissions(this.presenceOptions());
+    // Con el permiso ya dado, vuelve a mostrar el estado actual (descanso en curso, etc.).
+    this.syncPresence(
+      this.presenceArmed(),
+      this.phase(),
+      this.paused(),
+      this.timerEndsAt(),
+      this.current()?.name ?? '',
+    );
+  }
+
+  declinePresence() {
+    this.presenceAsk.set(false);
+    this.presence.decline(this.presenceOptions());
+  }
+
+  /** Refleja la fase fuera de la app: descanso con su hora de fin, ejercicio, o nada al terminar. */
+  private syncPresence(armed: boolean, phase: Phase, paused: boolean, end: number | null, title: string) {
+    const active = armed && ['exercise', 'set', 'timed', 'rir', 'rest'].includes(phase);
+    if (!active) {
+      if (this.presenceRunning) {
+        this.presenceRunning = false;
+        void this.presence.stop();
+      }
+      return;
+    }
+    const resting = phase === 'rest' && !paused && end !== null;
+    const state = resting ? { phase: 'rest' as const, restEndsAt: end, title } : { phase: 'exercise' as const, title };
+    if (this.presenceRunning) void this.presence.update(state);
+    else {
+      this.presenceRunning = true;
+      void this.presence.start(state);
+    }
   }
 
   /** Series de aproximación sugeridas antes del primer ejercicio fuerte (50, 70 y 85 % del peso de trabajo). */
@@ -1644,6 +1777,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
   private restStartedAt: number | null = null;
   /** Descanso real (s) que se tomó antes de la serie actual. */
   private pendingRest = 0;
+  /** Descanso real (s) entre el ejercicio anterior y el actual: pasa a la primera serie al empezar. */
+  private carriedRest = 0;
+  /** El descanso en curso es el que hay entre dos ejercicios (no entre series). */
+  readonly restBetween = signal(false);
   private lastBeep: number | null = null;
   private athlete: LoadAthlete | null = null;
   /** RIR objetivo según el perfil (principiante 2-3, resto 1-2). */
@@ -1707,6 +1844,19 @@ export class WorkoutPage implements OnInit, OnDestroy {
       remove,
       swapHorizontal,
     });
+    // Mantiene la app activa fuera de pantalla según la fase (ver WorkoutPresenceService).
+    effect(() => {
+      const armed = this.presenceArmed();
+      const phase = this.phase();
+      const paused = this.paused();
+      const end = this.timerEndsAt();
+      const title = this.current()?.name ?? '';
+      untracked(() => this.syncPresence(armed, phase, paused, end, title));
+    });
+    // El foco va al botón principal de la hoja de permiso.
+    effect(() => {
+      if (this.presenceAsk()) setTimeout(() => this.presenceBtn()?.nativeElement.focus());
+    });
     // La imagen ampliada recibe el foco para poder cerrarla con teclado.
     effect(() => {
       if (this.zoom()) setTimeout(() => this.zoomClose()?.nativeElement.focus());
@@ -1720,7 +1870,9 @@ export class WorkoutPage implements OnInit, OnDestroy {
         startedAt: this.startedAt,
         index: this.index(),
         setNumber: this.setNumber(),
-        phase: phase === 'rest' || phase === 'rir' ? 'set' : phase,
+        // El descanso entre ejercicios ya apunta al ejercicio que viene: se restaura en su presentación, sin series perdidas.
+        phase:
+          phase === 'rest' && this.restBetween() ? 'exercise' : phase === 'rest' || phase === 'rir' ? 'set' : phase,
         // En 'rir' la serie ya está registrada: al restaurar se continúa en el RIR, sin repetirla.
         ...(phase === 'rir' ? { rirPending: true } : {}),
         sets: this.sets(),
@@ -1890,6 +2042,33 @@ export class WorkoutPage implements OnInit, OnDestroy {
       : `${set.reps} repeticiones con ${formatLoad(set.load, last.unit, c.advice.settings.unitLabel)}`;
   });
 
+  /**
+   * Series ya hechas de ESTE ejercicio hoy, con los datos reales registrados: "Serie 1: 10 con 40 kg".
+   * Los calentamientos van aparte ("Calentamiento 1") y las series por tiempo muestran su duración.
+   */
+  readonly doneSetLines = computed<string[]>(() => {
+    const c = this.current();
+    if (!c) return [];
+    let warm = 0;
+    let work = 0;
+    const out: string[] = [];
+    for (const s of this.sets()) {
+      if (s.exercise_id !== c.item.exercise_id) continue;
+      const label = s.set_kind === 'aproximacion' ? `Calentamiento ${++warm}` : `Serie ${++work}`;
+      if (s.reps === null) {
+        out.push(`${label}: ${this.fmt(s.duration_s ?? 0)}`);
+        continue;
+      }
+      const value = s.load_value ?? s.weight_kg;
+      out.push(
+        value === null
+          ? `${label}: ${s.reps} ${s.reps === 1 ? 'repetición' : 'repeticiones'}`
+          : `${label}: ${s.reps} con ${formatLoad(value, s.load_unit ?? 'kg', s.unit_label ?? c.advice.settings.unitLabel)}`,
+      );
+    }
+    return out;
+  });
+
   readonly nextItem = computed(() => {
     const next = this.items()[this.index() + 1];
     if (!next) return null;
@@ -2018,12 +2197,20 @@ export class WorkoutPage implements OnInit, OnDestroy {
         return null;
       case 'finish':
         return {
-          label: this.saving() ? 'Guardando…' : 'Guardar',
+          label: this.saving()
+            ? this.isGuest()
+              ? 'Un momento…'
+              : 'Guardando…'
+            : this.isGuest()
+              ? 'Ver resumen'
+              : 'Guardar',
           run: () => void this.save(),
           disabled: this.saving(),
         };
       case 'done':
-        return { label: 'Volver a Hoy', run: () => void this.router.navigateByUrl('/home', { replaceUrl: true }) };
+        return this.isGuest()
+          ? { label: 'Crear cuenta', run: () => void this.createAccount() }
+          : { label: 'Volver a Hoy', run: () => void this.router.navigateByUrl('/home', { replaceUrl: true }) };
       default:
         return null;
     }
@@ -2035,9 +2222,18 @@ export class WorkoutPage implements OnInit, OnDestroy {
     void this.init();
     this.ticker = setInterval(() => this.tick(), 1000);
     void this.keepScreenOn();
+    document.addEventListener('visibilitychange', this.onVisible);
   }
 
+  /** Al volver a la app se recalcula todo de inmediato: si el descanso terminó afuera, se refleja ya. */
+  private readonly onVisible = () => {
+    if (document.visibilityState === 'visible') this.tick();
+  };
+
   ngOnDestroy() {
+    document.removeEventListener('visibilitychange', this.onVisible);
+    this.presenceRunning = false;
+    void this.presence.stop();
     if (this.ticker) clearInterval(this.ticker);
     void this.wakeLock?.release().catch(() => undefined);
   }
@@ -2094,9 +2290,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
           this.prepareExercise(draft.phase === 'set' || draft.phase === 'timed' ? draft.phase : 'exercise');
         }
         if (this.index() >= day.routine_exercises.length) this.phase.set('finish');
+        else void this.beginPresence();
       } else {
         this.startedAt = new Date().toISOString();
         this.prepareExercise('exercise');
+        // Si se cerró la app a mitad de la movilidad, se retoma en el mismo movimiento.
+        const mob = this.drafts.get<{ index: number; at: number }>(this.mobilityDraftKey());
+        this.mobilityResume.set(mob && Date.now() - mob.at < 12 * 3600_000 ? mob.index : null);
         // Antes del primer ejercicio: resumen, tiempo y movilidad (▶ Empezar).
         this.phase.set('prep');
       }
@@ -2118,7 +2318,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.setNumber.set(Math.min(20, this.doneSetsFor(c.item.exercise_id) + 1));
     this.exerciseStartedAt.set(now);
     this.setStartedAt.set(now);
-    this.pendingRest = 0;
+    this.pendingRest = this.carriedRest;
+    this.carriedRest = 0;
     this.baseWeight = this.weight() ?? c.plan?.load ?? null;
     this.applyStep();
     this.phase.set(c.timed ? 'timed' : 'set');
@@ -2321,10 +2522,20 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.phase.set('rir');
   }
 
+  /**
+   * Pasa al siguiente ejercicio tras calificar el actual. Si hay otro ejercicio, primero viene un descanso entre
+   * ejercicios (con "Saltar") y al terminar se abre la presentación del que sigue. Tras el último no hay descanso.
+   * La duración es la del ejercicio que VIENE, porque el descanso lo prepara para esa carga; si ese no trae dato
+   * (0), se usa la del que acaba de terminar; si ninguno trae, no hay descanso.
+   */
   nextExercise() {
     if (this.rirPending() || this.ratingPending()) return;
+    const finished = this.current();
     this.exerciseStartedAt.set(null);
     this.setStartedAt.set(null);
+    this.restStartedAt = null;
+    this.restBetween.set(false);
+    this.carriedRest = 0;
     this.pendingRest = 0;
     this.rirChosen.set(null);
     this.suggestion.set(null);
@@ -2336,6 +2547,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
       return;
     }
     this.prepareExercise('exercise');
+    const upcoming = this.current();
+    const seconds =
+      upcoming && upcoming.item.rest_seconds > 0 ? upcoming.item.rest_seconds : (finished?.item.rest_seconds ?? 0);
+    if (seconds > 0) {
+      this.restBetween.set(true);
+      this.startRest(seconds);
+    }
   }
 
   // ---------- Navegación entre ejercicios ----------
@@ -2425,6 +2643,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.exerciseStartedAt.set(null);
     this.setStartedAt.set(null);
     this.restStartedAt = null;
+    this.restBetween.set(false);
+    this.carriedRest = 0;
     this.pendingRest = 0;
     this.rirChosen.set(null);
     this.suggestion.set(null);
@@ -2510,6 +2730,14 @@ export class WorkoutPage implements OnInit, OnDestroy {
   endRest() {
     const now = Date.now();
     this.timerEndsAt.set(null);
+    if (this.restBetween()) {
+      // Descanso entre ejercicios: lo tomado se anota como descanso de la primera serie del que sigue.
+      this.carriedRest = secondsBetween(this.restStartedAt, now);
+      this.restStartedAt = null;
+      this.restBetween.set(false);
+      this.phase.set('exercise');
+      return;
+    }
     this.pendingRest = secondsBetween(this.restStartedAt, now);
     this.restStartedAt = null;
     this.setStartedAt.set(now);
@@ -2728,27 +2956,40 @@ export class WorkoutPage implements OnInit, OnDestroy {
     void this.router.navigateByUrl('/progreso', { replaceUrl: true });
   }
 
+  /** Invitado: sale del resumen. El resumen no se guarda, así que no se puede volver a verlo. */
+  leaveGuest() {
+    this.guest.selected.set(null);
+    void this.router.navigateByUrl('/invitado', { replaceUrl: true });
+  }
+
+  /** Invitado: borra todo lo temporal y va al registro. */
+  createAccount() {
+    this.guest.exit();
+    void this.router.navigateByUrl('/registro', { replaceUrl: true });
+  }
+
   async exit() {
+    const home = this.isGuest() ? '/invitado' : '/rutina';
     if (this.phase() === 'done' || this.phase() === 'error') {
-      await this.router.navigateByUrl('/rutina', { replaceUrl: true });
+      await this.router.navigateByUrl(home, { replaceUrl: true });
       return;
     }
     const alert = await this.alerts.create({
       header: '¿Qué quieres hacer?',
       // El borrador de la sesión se guarda en el teléfono en cada cambio de fase (ver el effect de drafts).
-      message: 'Tu avance queda guardado en este teléfono.',
+      message: this.isGuest() ? 'Si sales, pierdes tu avance.' : 'Tu avance queda guardado en este teléfono.',
       buttons: [
         // Con más de dos botones Ionic 9.1 manda al final el que tiene role 'cancel': para que "Seguir entrenando"
         // (la opción segura) siga primero usa un rol propio. Cerrar tocando fuera o con Escape (rol 'backdrop') no hace nada.
         { text: 'Seguir entrenando', role: 'keep' },
-        { text: 'Salir y seguir después', role: 'leave' },
+        { text: this.isGuest() ? 'Salir' : 'Salir y seguir después', role: 'leave' },
         { text: 'Terminar el día ahora', role: 'end' },
       ],
     });
     await alert.present();
     const { role } = await alert.onDidDismiss();
     if (role === 'end') await this.askEndDay();
-    if (role === 'leave') await this.router.navigateByUrl('/rutina', { replaceUrl: true });
+    if (role === 'leave') await this.router.navigateByUrl(home, { replaceUrl: true });
   }
 
   // ---------- Textos ----------
@@ -2866,6 +3107,10 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   private draftKey() {
     return `session.${this.dayId()}`;
+  }
+
+  private mobilityDraftKey() {
+    return `mobility.${this.dayId()}`;
   }
 
   private buildAthlete() {

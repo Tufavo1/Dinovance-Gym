@@ -146,7 +146,9 @@ begin
   select string_agg(p.proname, ', ') into v_fn
   from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.prorettype <> 'trigger'::regtype
-    and has_function_privilege('anon', p.oid, 'execute');
+    and has_function_privilege('anon', p.oid, 'execute')
+    -- Migración 032: las únicas funciones abiertas al invitado son estas cinco, de solo lectura (guest_access.sql).
+    and p.proname <> all (array['guest_area_muscles', 'guest_catalog_contraindications', 'guest_catalog_exercises', 'guest_get_publication', 'guest_list_publications']);
   assert v_fn is null, format('funciones ejecutables por anon: %s', v_fn);
 
   perform pg_temp.anonimo();

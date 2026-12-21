@@ -5,6 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import { environment } from '../../environments/environment';
 import { ExerciseService } from './exercise.service';
 import { isLegacyDraftKey, localStore } from './local-store';
+import { WorkoutPresenceService } from './background/workout-presence.service';
 import { SupabaseService } from './supabase.service';
 
 export interface SignUpMetadata {
@@ -29,6 +30,7 @@ export interface SignOutResult {
 export class AuthService {
   private readonly sb = inject(SupabaseService).client;
   private readonly catalog = inject(ExerciseService);
+  private readonly presence = inject(WorkoutPresenceService);
 
   readonly session = signal<Session | null>(null);
   readonly user = computed(() => this.session()?.user ?? null);
@@ -147,6 +149,8 @@ export class AuthService {
     this.session.set(null);
     localStore.clearUserData();
     this.catalog.reset();
+    // Sin sesión no hay entrenamiento en curso: libera servicio, notificaciones y wake lock (nunca lanza).
+    void this.presence.stop();
     try {
       // supabase-js borra la sesión guardada ANTES de pedir la revocación: sin red, el teléfono
       // igualmente queda sin sesión y solo falla la revocación en el servidor.
