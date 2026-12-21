@@ -1,10 +1,12 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { IonIcon } from '@ionic/angular/ion-icon';
 import { NavController } from '@ionic/angular/nav-controller';
 import { addIcons } from 'ionicons';
 import { barbellOutline, calendarOutline, personCircleOutline, statsChartOutline } from 'ionicons/icons';
 
-export type TabName = 'home' | 'plan' | 'progreso' | 'tu';
+import { GuestModeService } from '../core/guest-mode.service';
+
+export type TabName = 'home' | 'plan' | 'progreso' | 'tu' | 'rutinas';
 
 interface Tab {
   name: TabName;
@@ -14,6 +16,12 @@ interface Tab {
   /** Color de la sección (--pz-sec-*): relleno de la píldora de la pestaña activa. */
   section: 'hoy' | 'plan' | 'progreso' | 'tu';
 }
+
+/** Modo invitado: solo rutinas y "Tú" (cómo funciona, apariencia y versión). */
+const GUEST_TABS: readonly Tab[] = [
+  { name: 'rutinas', section: 'plan', label: 'Rutinas', url: '/invitado', icon: 'barbell-outline' },
+  { name: 'tu', section: 'tu', label: 'Tú', url: '/invitado/tu', icon: 'person-circle-outline' },
+];
 
 const TABS: readonly Tab[] = [
   { name: 'home', section: 'hoy', label: 'Hoy', url: '/home', icon: 'calendar-outline' },
@@ -34,7 +42,7 @@ const TABS: readonly Tab[] = [
   imports: [IonIcon],
   template: `
     <nav aria-label="Navegación principal">
-      @for (t of tabs; track t.name) {
+      @for (t of tabs(); track t.name) {
         <a
           [href]="t.url"
           [attr.aria-label]="t.label"
@@ -150,8 +158,10 @@ const TABS: readonly Tab[] = [
 export class TabBarComponent {
   private readonly nav = inject(NavController);
 
+  private readonly guest = inject(GuestModeService);
+
   readonly active = input.required<TabName>();
-  readonly tabs = TABS;
+  readonly tabs = computed(() => (this.guest.active() ? GUEST_TABS : TABS));
 
   constructor() {
     addIcons({ calendarOutline, barbellOutline, personCircleOutline, statsChartOutline });

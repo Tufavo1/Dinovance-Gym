@@ -617,6 +617,14 @@ const PNG = Buffer.from(
 );
 
 async function boot(page: Page, backend: Backend, opts: { seedSession?: boolean } = {}) {
+  // El permiso de avisos de descanso ya está decidido: la hoja explicativa tiene su propia prueba.
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('dg-presence-perm', 'denied');
+    } catch {
+      /* sin almacenamiento */
+    }
+  });
   await page.route(`${API}/**`, (route) => backend.handle(route));
   await page.route('https://raw.githubusercontent.com/**', (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
@@ -2399,25 +2407,19 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await expect(page.getByText(/Según tu 1RM/)).toHaveCount(0);
   });
 
-  /** Recorre todos los bloques de movilidad (Siguiente bloque ... Terminé la movilidad). */
+  /** Recorre la movilidad guiada: Empezar y un movimiento por pantalla (Listo o Saltar este) hasta "Todo listo". */
   async function walkMobility(page: Page) {
     await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
     await expect(heading(page, 'Movilidad')).toBeVisible(WAIT);
-    const total = Number(
-      /de (\d+)/.exec(
-        await page
-          .getByText(/Bloque \d+ de \d+/)
-          .first()
-          .innerText(),
-      )![1],
-    );
+    await page.getByRole('button', { name: 'Empezar', exact: true }).click();
+    const progress = page.getByTestId('mobility-progress');
+    await expect(progress).toBeVisible(WAIT);
+    const total = Number(/de (\d+)/.exec(await progress.innerText())![1]);
     expect(total).toBeGreaterThan(1);
-    for (let n = 1; n < total; n++) {
-      await expect(page.getByText(`Bloque ${n} de ${total}`)).toBeVisible();
-      await page.getByRole('button', { name: 'Siguiente bloque' }).click();
+    for (let n = 1; n <= total; n++) {
+      await expect(progress).toHaveText(`${n} de ${total}`);
+      await page.getByRole('button', { name: 'Saltar este' }).click();
     }
-    await expect(page.getByText(`Bloque ${total} de ${total}`)).toBeVisible();
-    await page.getByRole('button', { name: 'Terminé la movilidad' }).click();
     await expect(heading(page, 'Todo listo')).toBeVisible();
     await expect(page.getByText('Movilidad hecha.')).toBeVisible();
   }
@@ -2455,7 +2457,7 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     // "Volver" no omite: regresa a la movilidad sin avanzar al Play.
     await page.getByRole('button', { name: 'Volver a la movilidad' }).click();
     await expect(heading(page, 'Movilidad')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Empezar/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /▶/ })).toHaveCount(0);
     await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
     await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
     await expect(page.getByText('Movilidad omitida bajo tu responsabilidad.')).toBeVisible();
@@ -2756,6 +2758,9 @@ test.describe('esfuerzo obligatorio, 1RM, movilidad previa y tiempo (backend sim
     await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
     await darkScan('previa-movilidad');
     await overflow('previa-movilidad');
+    await page.getByRole('button', { name: 'Empezar', exact: true }).click();
+    await darkScan('previa-movimiento');
+    await overflow('previa-movimiento');
     await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
     await darkScan('previa-omitir');
     await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
@@ -2989,6 +2994,10 @@ test.describe('desbordes y símbolos en todas las pantallas', () => {
         await page.getByRole('button', { name: 'Mejor hago el día completo' }).click();
         await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
         await auditScreen(page, 'movilidad', failures);
+        await page.getByRole('button', { name: 'Empezar', exact: true }).click();
+        await auditScreen(page, 'movilidad: movimiento', failures);
+        await page.getByRole('button', { name: 'Empezar ya' }).click();
+        await auditScreen(page, 'movilidad: en curso', failures);
         await page.getByRole('button', { name: 'Omitir la movilidad' }).click();
         await auditScreen(page, 'omitir movilidad', failures);
         await page.getByRole('button', { name: 'Omito la movilidad bajo mi responsabilidad' }).click();
@@ -3202,20 +3211,18 @@ test.describe('apariencia', () => {
 });
 
 test.describe('revisión final a 360 px: pantallas nuevas y pendientes', () => {
-  test('previa de movilidad: Anterior y Siguiente en una línea, Cómo se nota tocable', async ({ page }) => {
+  test('previa de movilidad: botones de 44 px, un movimiento por pantalla y Cómo se nota tocable', async ({ page }) => {
     await boot(page, new Backend());
     await page.setViewportSize({ width: 360, height: 640 });
     await page.goto(`/entrenar/${DAY_ID}`);
     await expect(heading(page, 'Antes de empezar')).toBeVisible(WAIT);
     await page.getByRole('button', { name: 'Seguir con la movilidad' }).click();
     await expect(heading(page, 'Movilidad')).toBeVisible(WAIT);
-    const prev = page.getByRole('button', { name: 'Bloque anterior' });
-    const next = page.getByRole('button', { name: 'Siguiente bloque' });
-    await expect(page.locator('.nav ion-button').nth(1)).toHaveText('Siguiente');
-    for (const b of [prev, next]) {
-      const box = await b.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-      expect(box?.height ?? 99).toBeLessThan(60);
+    await page.getByRole('button', { name: 'Empezar', exact: true }).click();
+    await expect(page.getByTestId('mobility-progress')).toHaveText(/^1 de \d+$/);
+    for (const name of ['Empezar ya', 'Pausa', 'Saltar este']) {
+      const box = await page.getByRole('button', { name }).boundingBox();
+      expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
     }
     await expect(page.locator('.head')).not.toContainText('·');
     const how = page.locator('.step-note summary').first();

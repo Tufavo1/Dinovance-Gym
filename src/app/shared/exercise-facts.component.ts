@@ -57,7 +57,7 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
         <ion-button fill="outline" size="small" (click)="revoke()">Retirar autorización</ion-button>
       </p>
     }
-    @if (strength() && exercise(); as ex) {
+    @if (showOneRm() && strength() && exercise(); as ex) {
       <app-one-rm-card [exerciseId]="ex.id" (changed)="oneRmChanged.emit()"></app-one-rm-card>
     }
     @if (sheet(); as d) {
@@ -185,6 +185,8 @@ import { ExplainComponent } from '../pages/workout/parts/explain.component';
 })
 export class ExerciseFactsComponent {
   readonly exercise = input<Exercise | null | undefined>(null);
+  /** Falso en el modo invitado: el 1RM se guarda en la cuenta. */
+  readonly showOneRm = input(true);
   /** Cambió el 1RM de este ejercicio (para recalcular la sugerencia de carga). */
   readonly oneRmChanged = output();
   private readonly ownUi = inject(OwnExerciseUi);

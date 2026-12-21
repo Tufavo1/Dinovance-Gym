@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { AlertController, ToastController } from '@ionic/angular';
 
+import { WorkoutPresenceService } from '../../core/background/workout-presence.service';
 import { DraftService, type UserDrafts } from '../../core/drafts.service';
 import { AdaptationService } from '../../core/adaptation.service';
 import { ExerciseService } from '../../core/exercise.service';
@@ -67,6 +68,15 @@ function visibleText(el: HTMLElement): string {
 }
 const JARGON = /\b(RIR|RPE|sRPE|1RM|e1RM)\b/i;
 
+const presenceMock = {
+  needsPrompt: vi.fn(async () => false),
+  ensurePermissions: vi.fn(async () => 'granted' as const),
+  decline: vi.fn(),
+  start: vi.fn(async () => undefined),
+  update: vi.fn(async () => undefined),
+  stop: vi.fn(async () => undefined),
+};
+
 describe('WorkoutPage: modos de entrenamiento', () => {
   let saveSession: ReturnType<typeof vi.fn>;
   let plans: Map<string, PlannedExercise>;
@@ -103,6 +113,7 @@ describe('WorkoutPage: modos de entrenamiento', () => {
           },
         },
         { provide: WorkoutService, useValue: { saveSession } },
+        { provide: WorkoutPresenceService, useValue: presenceMock },
         { provide: OneRmService, useValue: { latestMap: async () => new Map() } },
         {
           provide: AdaptationService,

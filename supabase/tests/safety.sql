@@ -174,7 +174,10 @@ declare
     'delete_my_account', 'delete_own_exercise', 'delete_own_gear', 'exercise_block_reasons', 'exercise_is_visible', 'handle_new_user',
     'invite_partner', 'my_partner', 'own_exercise_image_count', 'partner_weekly_summary', 'record_import_usage', 'respond_partner', 'routine_exercises_safety',
     'set_own_exercise_visibility', 'set_partner_sharing', 'share_routine_with_partner', 'update_own_exercise',
-    'copy_published_routine', 'grant_exercise_clearance', 'list_routine_publications', 'publish_routine', 'revoke_exercise_clearance', 'unpublish_routine']) x);
+    'copy_published_routine', 'grant_exercise_clearance', 'list_routine_publications', 'publish_routine', 'revoke_exercise_clearance', 'unpublish_routine',
+    -- Migración 032: lectura del invitado (anon) y tope diario de cuentas.
+    'guest_area_muscles', 'guest_catalog_contraindications', 'guest_catalog_exercises', 'guest_get_publication', 'guest_list_publications',
+    '_register_signup', 'enforce_signup_cap']) x);
   v_bad text;
 begin
   select array_agg(p.proname::text order by p.proname) into v_found
@@ -191,7 +194,9 @@ begin
 
   select string_agg(p.oid::regprocedure::text, ', ') into v_bad
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
+  where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
+    and p.proname <> all (array['guest_area_muscles', 'guest_catalog_contraindications', 'guest_catalog_exercises',
+                                'guest_get_publication', 'guest_list_publications']);
   assert v_bad is null, format('SECURITY DEFINER ejecutable por anon: %s', v_bad);
 end;
 $$;

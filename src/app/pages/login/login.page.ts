@@ -11,6 +11,7 @@ import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { environment } from '../../../environments/environment';
 import { AuthService, translateAuthError } from '../../core/auth.service';
+import { GuestModeService } from '../../core/guest-mode.service';
 
 @Component({
   selector: 'app-login',
@@ -71,6 +72,10 @@ import { AuthService, translateAuthError } from '../../core/auth.service';
           {{ busy() ? 'Entrando...' : 'Entrar' }}
         </ion-button>
 
+        <ion-button type="button" expand="block" fill="outline" [disabled]="busy()" (click)="tryAsGuest()">
+          Probar sin cuenta
+        </ion-button>
+
         @if (native) {
           <!-- El enlace del correo solo funciona en el navegador donde se pidió (PKCE): en la APK se abre el
                navegador del sistema (el WebView de Capacitor envía las URL externas a una app externa). -->
@@ -97,6 +102,7 @@ export class LoginPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly guest = inject(GuestModeService);
 
   /** En la APK la recuperación se hace en el navegador del sistema, en la PWA pública. */
   readonly native = Capacitor.isNativePlatform();
@@ -124,6 +130,18 @@ export class LoginPage implements OnDestroy {
     this.showPassword.set(false);
   }
 
+  /** Modo invitado: sin cuenta y sin guardar nada. Pasa primero por el cuestionario temporal. */
+  async tryAsGuest() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    try {
+      await this.guest.start();
+      await this.router.navigateByUrl('/invitado/cuestionario');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   async submit() {
     if (this.busy()) return;
     const c = this.form.controls;
@@ -149,6 +167,7 @@ export class LoginPage implements OnDestroy {
         this.errors.set({ password: translateAuthError(error.message) });
         return;
       }
+      this.guest.exit();
       await this.router.navigateByUrl('/home', { replaceUrl: true });
     } catch {
       this.errors.set({ password: 'No se pudo conectar. Revisa tu internet.' });

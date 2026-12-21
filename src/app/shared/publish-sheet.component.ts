@@ -55,6 +55,10 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
         <p class="notice" role="note">
           <strong>Todas las cuentas verán la rutina, sus notas y los datos que marques.</strong> La puedes retirar.
         </p>
+        <p class="notice" role="note">
+          El nombre, la descripción y los nombres de los días los ve cualquier persona, incluso sin cuenta. No pongas
+          datos de salud. Las notas de cada ejercicio no se ven sin cuenta.
+        </p>
 
         <div class="pz-field">
           <label class="pz-label" for="pub-alias">Nombre público <small>(opcional)</small></label>
@@ -189,6 +193,9 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
       border: var(--pz-border-control) solid var(--pz-line-strong);
       border-radius: var(--pz-radius-control);
       background: var(--pz-surface);
+    }
+    .notice + .notice {
+      margin-top: var(--pz-space-2);
     }
     .routine {
       margin: 0;

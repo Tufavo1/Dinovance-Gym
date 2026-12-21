@@ -1,13 +1,15 @@
 import { Component, computed, effect, input, output, signal } from '@angular/core';
 import { IonButton } from '@ionic/angular/ion-button';
 
+import { DoneSetsComponent } from './done-sets.component';
+
 const R = 90;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 
-/** Descanso entre series: cuenta regresiva en un anillo que se vacía, ajustes de ±15 s y lo que viene. */
+/** Descanso entre series y entre ejercicios: cuenta regresiva en un anillo que se vacía, ajustes de ±15 s y lo que viene. */
 @Component({
   selector: 'app-rest-panel',
-  imports: [IonButton],
+  imports: [IonButton, DoneSetsComponent],
   template: `
     <h2 class="big">Descansa</h2>
     <section class="phase pz-fill-sky pz-sticker">
@@ -44,6 +46,7 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
         <span>{{ loadText() }}</span>
       }
     </p>
+    <app-done-sets [lines]="doneSets()"></app-done-sets>
     @if (reason(); as r) {
       <p class="rest-reason" data-testid="rest-reason">{{ r }}</p>
     }
@@ -185,6 +188,10 @@ export class RestPanelComponent {
   /** Justificación textual de la carga, tal como la entrega el motor. */
   readonly reason = input<string | null>(null);
   readonly suggestion = input<{ text: string; value: number; label: string } | null>(null);
+  /** Series ya hechas de este ejercicio, ya redactadas. */
+  readonly doneSets = input<readonly string[]>([]);
+  /** Descanso entre ejercicios: "lo que viene" es solo el nombre del ejercicio que sigue. */
+  readonly betweenExercises = input(false);
   readonly useSuggestion = output();
   /** Segundos a sumar (o restar, si es negativo) al descanso. */
   readonly more = output<number>();
@@ -200,6 +207,7 @@ export class RestPanelComponent {
 
   /** "Sentadilla, serie 2 de 3". */
   readonly upNext = computed(() => {
+    if (this.betweenExercises()) return this.exerciseName();
     const t = this.nextTitle();
     const what = t
       ? t.charAt(0).toLowerCase() + t.slice(1)

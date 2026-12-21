@@ -1,6 +1,7 @@
 import type { Routes } from '@angular/router';
 
-import { authGuard, guestGuard, onboardedGuard } from './core/guards';
+import { authGuard, guestGuard, guestModeGuard, guestProfiledGuard, onboardedGuard } from './core/guards';
+import { GUEST_TRAINING_PROVIDERS } from './core/guest/guest-training';
 import { manualLeaveGuard } from './pages/manual/manual-leave.guard';
 import { recoveryGuard } from './pages/reset/recovery.guard';
 
@@ -154,6 +155,50 @@ export const routes: Routes = [
     path: 'glosario',
     canActivate: [authGuard, onboardedGuard],
     loadComponent: () => import('./pages/glossary/glossary.page').then((m) => m.GlossaryPage),
+  },
+  {
+    // Modo invitado: probar la app sin cuenta, solo en memoria. Las pantallas de cuenta quedan fuera (authGuard
+    // redirige aquí). Los servicios de cuenta se sustituyen por fuentes en memoria solo dentro de esta rama.
+    path: 'invitado',
+    canActivate: [guestModeGuard],
+    providers: GUEST_TRAINING_PROVIDERS,
+    children: [
+      {
+        path: 'cuestionario',
+        loadComponent: () => import('./pages/guest/guest-quiz.page').then((m) => m.GuestQuizPage),
+      },
+      {
+        path: '',
+        pathMatch: 'full',
+        canActivate: [guestProfiledGuard],
+        loadComponent: () => import('./pages/guest/guest-home.page').then((m) => m.GuestHomePage),
+      },
+      {
+        path: 'plantilla/:id',
+        canActivate: [guestProfiledGuard],
+        data: { kind: 'plantilla' },
+        loadComponent: () => import('./pages/guest/guest-routine.page').then((m) => m.GuestRoutinePage),
+      },
+      {
+        path: 'comunidad/:id',
+        canActivate: [guestProfiledGuard],
+        data: { kind: 'comunidad' },
+        loadComponent: () => import('./pages/guest/guest-routine.page').then((m) => m.GuestRoutinePage),
+      },
+      {
+        path: 'entrenar/:dayId',
+        canActivate: [guestProfiledGuard],
+        loadComponent: () => import('./pages/workout/workout.page').then((m) => m.WorkoutPage),
+      },
+      {
+        path: 'tu',
+        loadComponent: () => import('./pages/guest/guest-me.page').then((m) => m.GuestMePage),
+      },
+      {
+        path: 'glosario',
+        loadComponent: () => import('./pages/glossary/glossary.page').then((m) => m.GlossaryPage),
+      },
+    ],
   },
   { path: '', redirectTo: 'home', pathMatch: 'full' },
   {
