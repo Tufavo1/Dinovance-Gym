@@ -1,6 +1,14 @@
 import type { Routes } from '@angular/router';
 
-import { authGuard, guestGuard, guestModeGuard, guestProfiledGuard, onboardedGuard } from './core/guards';
+import {
+  authGuard,
+  entryGuard,
+  guestGuard,
+  guestModeGuard,
+  guestProfiledGuard,
+  onboardedGuard,
+  unknownRouteGuard,
+} from './core/guards';
 import { GUEST_TRAINING_PROVIDERS } from './core/guest/guest-training';
 import { manualLeaveGuard } from './pages/manual/manual-leave.guard';
 import { recoveryGuard } from './pages/reset/recovery.guard';
@@ -157,8 +165,8 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/glossary/glossary.page').then((m) => m.GlossaryPage),
   },
   {
-    // Modo invitado: probar la app sin cuenta, solo en memoria. Las pantallas de cuenta quedan fuera (authGuard
-    // redirige aquí). Los servicios de cuenta se sustituyen por fuentes en memoria solo dentro de esta rama.
+    // Modo invitado: probar la app sin cuenta, solo en memoria; es lo que se ve al abrir la app sin sesión. Las
+    // pantallas de cuenta quedan fuera (authGuard redirige aquí). Los servicios de cuenta se sustituyen por fuentes en memoria solo dentro de esta rama.
     path: 'invitado',
     canActivate: [guestModeGuard],
     providers: GUEST_TRAINING_PROVIDERS,
@@ -170,18 +178,15 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        canActivate: [guestProfiledGuard],
         loadComponent: () => import('./pages/guest/guest-home.page').then((m) => m.GuestHomePage),
       },
       {
         path: 'plantilla/:id',
-        canActivate: [guestProfiledGuard],
         data: { kind: 'plantilla' },
         loadComponent: () => import('./pages/guest/guest-routine.page').then((m) => m.GuestRoutinePage),
       },
       {
         path: 'comunidad/:id',
-        canActivate: [guestProfiledGuard],
         data: { kind: 'comunidad' },
         loadComponent: () => import('./pages/guest/guest-routine.page').then((m) => m.GuestRoutinePage),
       },
@@ -200,9 +205,16 @@ export const routes: Routes = [
       },
     ],
   },
-  { path: '', redirectTo: 'home', pathMatch: 'full' },
+  {
+    // Arranque: con sesión a /home; sin sesión, directo al invitado (sin pantalla de entrada).
+    path: '',
+    pathMatch: 'full',
+    canActivate: [entryGuard],
+    children: [],
+  },
   {
     path: '**',
+    canActivate: [unknownRouteGuard],
     loadComponent: () => import('./pages/not-found/not-found.page').then((m) => m.NotFoundPage),
   },
 ];

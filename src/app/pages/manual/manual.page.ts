@@ -467,12 +467,7 @@ function stripDayPrefix(name: string): string {
                     (input)="updateSearch(exerciseSearch.value)"
                   />
                   @if (query()) {
-                    <ion-button
-                      fill="outline"
-                      aria-label="Borrar búsqueda"
-                      (click)="updateSearch(''); exerciseSearch.focus()"
-                      >Borrar</ion-button
-                    >
+                    <ion-button fill="outline" aria-label="Borrar búsqueda" (click)="clearSearch()">Borrar</ion-button>
                   }
                 </div>
 
@@ -1852,6 +1847,26 @@ export class ManualPage implements OnInit {
     this.query.set(query);
     this.limit.set(SEARCH_LIMIT);
     if (!this.searchCatalog() && !this.searchLoading()) void this.loadSearchCatalog();
+  }
+
+  /**
+   * Vacía la búsqueda; el botón "Borrar" desaparece, así que el foco pasa al buscador tras el render (WCAG 2.4.3).
+   * Si un desplegable aún se está cerrando, Ionic le devuelve el foco al terminar (ionDismiss + setFocus):
+   * se espera a ese cierre para que el foco no se pierda ni acabe en el desplegable.
+   */
+  clearSearch() {
+    this.updateSearch('');
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const focusSearch = () =>
+          root.querySelector<HTMLElement>('#manual-exercise-search')?.focus({ preventScroll: true });
+        const closing = root.querySelector<HTMLElement>('ion-select.select-expanded');
+        if (closing) closing.addEventListener('ionDismiss', () => setTimeout(focusSearch), { once: true });
+        else focusSearch();
+      },
+      { injector: this.injector },
+    );
   }
 
   setMuscleFilter(m: string) {

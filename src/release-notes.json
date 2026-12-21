@@ -1,5 +1,6 @@
 {
   "0.0.9": ["Vuelta al Primer", "Comunidad de rutinas", "Registro de 1RM"],
   "0.1.0": ["Textos más cortos", "Análisis semanal con sugerencias", "Apariencia clara u oscura", "Aviso de versión nueva"],
-  "0.2.0": ["Probar sin cuenta", "Descanso entre ejercicios", "Series hechas a la vista", "Movilidad paso a paso"]
+  "0.2.0": ["Probar sin cuenta", "Descanso entre ejercicios", "Series hechas a la vista", "Movilidad paso a paso"],
+  "0.2.1": ["Entra sin cuenta", "Más simple", "Buscador más cómodo"]
 }

@@ -256,6 +256,7 @@ function ageBetween(min: number, max: number) {
           }
 
           <ion-button fill="clear" expand="block" routerLink="/login"> ¿Ya tienes cuenta? Inicia sesión </ion-button>
+          <ion-button fill="clear" expand="block" routerLink="/invitado">Seguir sin cuenta</ion-button>
         </form>
       }
     </ion-content>

@@ -7,7 +7,7 @@ import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { addIcons } from 'ionicons';
-import { chevronForwardOutline, schoolOutline } from 'ionicons/icons';
+import { chevronForwardOutline, createOutline, schoolOutline } from 'ionicons/icons';
 
 import { AppUpdateService } from '../../core/app-update.service';
 import { APP_VERSION, RELEASES_URL } from '../../core/app-version';
@@ -16,7 +16,8 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
 import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
 
 /**
- * "Tú" del invitado: solo cómo funciona la app, la apariencia y la versión, más el llamado a crear cuenta.
+ * "Tú" del invitado: arriba "Crear cuenta" (la única acción destacada) y "Ya tengo cuenta"; debajo, mis respuestas,
+ * apariencia, cómo funciona y la versión.
  * No hay perfil, pareja, mensajes ni datos: no existen sin cuenta.
  */
 @Component({
@@ -31,21 +32,24 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
     <ion-content>
       <div class="page">
         <section class="who pz-fill-section pz-sticker" aria-labelledby="g-who">
-          <h1 id="g-who">Pruebas sin cuenta</h1>
-          <p>Con una cuenta guardas tu progreso, creas rutinas y ves tu plan.</p>
-          <ion-button expand="block" size="large" (click)="createAccount()"
-            >Crear cuenta para guardar tu progreso</ion-button
-          >
+          <h1 id="g-who">Sin cuenta</h1>
+          <p>Con una cuenta guardas tu progreso y creas rutinas.</p>
+          <ion-button expand="block" size="large" (click)="createAccount()">Crear cuenta</ion-button>
+          <ion-button expand="block" fill="outline" routerLink="/login">Ya tengo cuenta</ion-button>
         </section>
 
-        <section class="grp" aria-labelledby="g-how">
-          <h2 id="g-how">Cómo funciona</h2>
-          <a class="row" routerLink="/invitado/glosario">
-            <span class="ico" aria-hidden="true"><ion-icon name="school-outline"></ion-icon></span>
-            <span class="txt"><span class="t">Glosario</span><span class="d">Qué significa cada palabra</span></span>
-            <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
-          </a>
-        </section>
+        @if (profiled()) {
+          <section class="grp" aria-labelledby="g-ans">
+            <h2 id="g-ans">Mis respuestas</h2>
+            <a class="row" routerLink="/invitado/cuestionario" [queryParams]="{ volver: '/invitado/tu' }">
+              <span class="ico" aria-hidden="true"><ion-icon name="create-outline"></ion-icon></span>
+              <span class="txt"
+                ><span class="t">Editar respuestas</span><span class="d">Nivel, lugar y salud</span></span
+              >
+              <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+            </a>
+          </section>
+        }
 
         <section class="grp" aria-labelledby="g-tema">
           <h2 id="g-tema">Apariencia</h2>
@@ -67,6 +71,15 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
               </label>
             }
           </fieldset>
+        </section>
+
+        <section class="grp" aria-labelledby="g-how">
+          <h2 id="g-how">Cómo funciona</h2>
+          <a class="row" routerLink="/invitado/glosario">
+            <span class="ico" aria-hidden="true"><ion-icon name="school-outline"></ion-icon></span>
+            <span class="txt"><span class="t">Glosario</span><span class="d">Qué significa cada palabra</span></span>
+            <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+          </a>
         </section>
 
         <section class="grp" aria-labelledby="g-version">
@@ -97,7 +110,7 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
               @if (update.native) {
                 <a class="dl" [href]="releasesUrl" target="_blank" rel="noopener noreferrer">Descargar</a>
               } @else {
-                <ion-button expand="block" (click)="applyUpdate()">Actualizar</ion-button>
+                <ion-button expand="block" fill="outline" (click)="applyUpdate()">Actualizar</ion-button>
               }
             } @else {
               <ion-button
@@ -110,8 +123,6 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
             }
           </div>
         </section>
-
-        <ion-button expand="block" fill="clear" (click)="leave()">Salir del modo invitado</ion-button>
       </div>
     </ion-content>
     <app-tab-bar active="tu"></app-tab-bar>
@@ -126,6 +137,9 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
       font-size: var(--pz-display-3);
       line-height: 1;
       overflow-wrap: anywhere;
+    }
+    .who ion-button + ion-button {
+      margin-top: var(--pz-space-2);
     }
     .grp {
       margin-top: var(--pz-space-4);
@@ -250,9 +264,8 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
       padding: 0 var(--pz-space-4);
       border: var(--pz-border-card) solid var(--pz-ink);
       border-radius: var(--pz-radius-control);
-      background: var(--pz-accent);
-      color: var(--pz-on-accent);
-      box-shadow: var(--pz-shadow-btn);
+      background: transparent;
+      color: var(--pz-text);
       font-weight: 700;
       text-decoration: none;
     }
@@ -261,6 +274,7 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
 export class GuestMePage implements OnInit {
   private readonly guest = inject(GuestModeService);
   private readonly router = inject(Router);
+  readonly profiled = computed(() => this.guest.profiled());
   readonly theme = inject(ThemeService);
   readonly update = inject(AppUpdateService);
 
@@ -273,7 +287,7 @@ export class GuestMePage implements OnInit {
   });
 
   constructor() {
-    addIcons({ schoolOutline, chevronForwardOutline });
+    addIcons({ schoolOutline, chevronForwardOutline, createOutline });
   }
 
   ngOnInit() {
@@ -291,10 +305,5 @@ export class GuestMePage implements OnInit {
   createAccount() {
     this.guest.exit();
     void this.router.navigateByUrl('/registro');
-  }
-
-  leave() {
-    this.guest.exit();
-    void this.router.navigateByUrl('/login', { replaceUrl: true });
   }
 }

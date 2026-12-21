@@ -4,13 +4,20 @@ import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
 import { IonContent } from '@ionic/angular/ion-content';
+import { IonFooter } from '@ionic/angular/ion-footer';
 import { IonHeader } from '@ionic/angular/ion-header';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 
 import { GuestModeService } from '../../core/guest-mode.service';
 import type { GuestCatalog } from '../../core/guest-data.service';
-import { evaluateGuestSource, type GuestBuild, type GuestSource } from '../../core/guest/guest-profile';
+import {
+  GUEST_ANSWERS_DEFAULT,
+  buildGuestRoutine,
+  evaluateGuestSource,
+  type GuestBuild,
+  type GuestSource,
+} from '../../core/guest/guest-profile';
 import type { CompatibilityResult } from '../../core/library/compatibility';
 import { templateById } from '../../core/library/templates';
 import { exerciseName } from '../../core/routine/exercise-names';
@@ -33,6 +40,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     IonToolbar,
     IonTitle,
     IonContent,
+    IonFooter,
     IonButtons,
     IonBackButton,
     IonButton,
@@ -70,14 +78,16 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
           }
           @if (result(); as r) {
             <app-compat-summary [result]="r" [catalog]="catalogById()"></app-compat-summary>
+          } @else {
+            <p class="hint">Responde 4 preguntas para saber si te conviene.</p>
           }
-          @if (build()!.omitted.length) {
+          @if (profiled() && build()!.omitted.length) {
             <p class="hint" role="status">
               Dejamos fuera {{ build()!.omitted.length }}
               {{ plural(build()!.omitted.length, 'ejercicio', 'ejercicios') }} por tu seguridad.
             </p>
           }
-          @if (build()!.unknown.length) {
+          @if (profiled() && build()!.unknown.length) {
             <p class="hint" role="status">
               {{ build()!.unknown.length }}
               {{
@@ -89,7 +99,7 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
               }}
             </p>
           }
-          @for (d of build()!.routine.routine_days; track d.id) {
+          @for (d of build()!.routine.routine_days; track d.id; let first = $first) {
             <section class="day" [attr.aria-label]="d.name">
               <h2>{{ d.name | plain }}</h2>
               <ol>
@@ -100,14 +110,25 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
                   </li>
                 }
               </ol>
-              <ion-button expand="block" (click)="train(d.id)" [attr.aria-label]="'Entrenar ' + d.name"
-                >Entrenar</ion-button
-              >
+              @if (!first && profiled()) {
+                <ion-button expand="block" fill="outline" (click)="train(d.id)" [attr.aria-label]="'Entrenar ' + d.name"
+                  >Entrenar este día</ion-button
+                >
+              }
             </section>
           }
         }
       </div>
     </ion-content>
+    @if (build()) {
+      <ion-footer class="ion-no-border">
+        <div class="bar">
+          <ion-button expand="block" size="large" (click)="start()" [attr.aria-label]="startLabel()"
+            >Empezar</ion-button
+          >
+        </div>
+      </ion-footer>
+    }
     <app-tab-bar active="rutinas"></app-tab-bar>
   `,
   styles: `
@@ -144,6 +165,12 @@ import { TabBarComponent } from '../../shared/tab-bar.component';
     ion-button {
       min-height: var(--pz-target);
     }
+    .bar {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: var(--pz-space-2) var(--pz-space-4);
+      background: var(--pz-bg);
+    }
   `,
 })
 export class GuestRoutinePage implements OnInit {
@@ -157,11 +184,24 @@ export class GuestRoutinePage implements OnInit {
   readonly build = signal<GuestBuild | null>(null);
   readonly result = signal<CompatibilityResult | null>(null);
   readonly description = signal('');
+  /** Ya respondió el cuestionario: hay veredicto y se puede entrenar. */
+  readonly profiled = computed(() => this.guest.profiled());
+  readonly startLabel = computed(() => {
+    const first = this.build()?.routine.routine_days[0];
+    return first ? `Empezar ${first.name}` : 'Empezar';
+  });
   private readonly catalog = signal<GuestCatalog | null>(null);
   readonly catalogById = computed(() => new Map((this.catalog()?.exercises ?? []).map((e) => [e.id, e])));
 
+  private loadedWith: unknown = undefined;
+
   ngOnInit() {
     void this.load();
+  }
+
+  /** Al volver del cuestionario la página puede reutilizarse: si cambiaron las respuestas, se evalúa de nuevo. */
+  ionViewWillEnter() {
+    if (!this.loading() && this.guest.answers() !== this.loadedWith) void this.load();
   }
 
   async load() {
@@ -169,7 +209,7 @@ export class GuestRoutinePage implements OnInit {
     this.loading.set(true);
     try {
       const answers = this.guest.answers();
-      if (!answers) return;
+      this.loadedWith = answers;
       const id = this.route.snapshot.paramMap.get('id') ?? '';
       const kind = this.route.snapshot.data['kind'] as GuestSource['kind'];
       const catalog = await this.guest.ensureCatalog();
@@ -187,8 +227,14 @@ export class GuestRoutinePage implements OnInit {
         return;
       }
       this.description.set(source.kind === 'comunidad' ? source.publication.description : '');
-      this.result.set(evaluateGuestSource(source, catalog, answers));
-      this.build.set(await this.guest.select(source));
+      if (answers) {
+        this.result.set(evaluateGuestSource(source, catalog, answers));
+        this.build.set(await this.guest.select(source));
+      } else {
+        // Sin cuestionario no hay veredicto ni se puede entrenar: solo se ve la rutina.
+        this.result.set(null);
+        this.build.set(buildGuestRoutine(source, catalog, GUEST_ANSWERS_DEFAULT));
+      }
     } catch {
       this.error.set(true);
     } finally {
@@ -199,6 +245,17 @@ export class GuestRoutinePage implements OnInit {
   nameOf(id: string): string {
     const ex = this.catalogById().get(id);
     return ex ? exerciseName(ex) : 'Ejercicio';
+  }
+
+  /** Con cuestionario respondido entrena el primer día; si no, lo pide (una sola pantalla) y vuelve aquí. */
+  start() {
+    const first = this.build()?.routine.routine_days[0];
+    if (!first) return;
+    if (this.guest.profiled()) {
+      this.train(first.id);
+      return;
+    }
+    void this.router.navigate(['/invitado/cuestionario'], { queryParams: { volver: this.router.url.split('?')[0] } });
   }
 
   train(dayId: string) {

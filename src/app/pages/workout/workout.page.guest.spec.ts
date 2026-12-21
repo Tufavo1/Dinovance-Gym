@@ -127,12 +127,10 @@ describe('WorkoutPage como invitado (fuentes en memoria)', () => {
     page.phase.set('done');
     fixture.detectChanges();
     const main = el.querySelector<HTMLElement>('ion-footer ion-button.main');
-    expect(main?.textContent?.trim()).toBe('Crear cuenta');
+    expect(main?.textContent?.trim()).toBe('Crear cuenta para guardarlo');
     expect(el.textContent).toContain('Este resumen se ve una sola vez');
     expect(el.textContent).not.toContain('Ver mi progreso');
-    const leave = [...el.querySelectorAll<HTMLElement>('ion-button')].find(
-      (b) => b.textContent?.trim() === 'Salir sin guardar',
-    );
+    const leave = [...el.querySelectorAll<HTMLElement>('ion-button')].find((b) => b.textContent?.trim() === 'Salir');
     leave!.click();
     expect(navigateByUrl).toHaveBeenCalledWith('/invitado', { replaceUrl: true });
     // Al salir del resumen se descarta: no queda rutina ni sesión.

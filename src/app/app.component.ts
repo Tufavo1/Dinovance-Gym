@@ -13,7 +13,7 @@ import { ThemeService } from './shared/theme.service';
 /** Cada cuánto se busca una versión nueva con la app abierta (además de al volver a primer plano). */
 export const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 /** Mientras se entrena no se interrumpe con avisos: se ofrece al salir del entrenamiento. */
-const isTraining = (url: string) => url.startsWith('/entrenar');
+const isTraining = (url: string) => /^\/(invitado\/)?entrenar\//.test(url);
 
 @Component({
   selector: 'app-root',

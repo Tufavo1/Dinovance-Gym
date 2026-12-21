@@ -831,10 +831,8 @@ const GUIDE_OPTIONS = [
               [times]="summary().times"
             />
             @if (isGuest()) {
-              <p class="hint center-text" role="status">
-                Este resumen se ve una sola vez. Crea una cuenta para guardar tu progreso.
-              </p>
-              <ion-button expand="block" fill="outline" (click)="leaveGuest()">Salir sin guardar</ion-button>
+              <p class="hint center-text" role="status">Este resumen se ve una sola vez.</p>
+              <ion-button expand="block" fill="outline" (click)="leaveGuest()">Salir</ion-button>
             } @else {
               <ion-button expand="block" fill="outline" (click)="goProgress()">Ver mi progreso</ion-button>
               <p class="hint center-text">
@@ -2209,7 +2207,7 @@ export class WorkoutPage implements OnInit, OnDestroy {
         };
       case 'done':
         return this.isGuest()
-          ? { label: 'Crear cuenta', run: () => void this.createAccount() }
+          ? { label: 'Crear cuenta para guardarlo', run: () => void this.createAccount() }
           : { label: 'Volver a Hoy', run: () => void this.router.navigateByUrl('/home', { replaceUrl: true }) };
       default:
         return null;

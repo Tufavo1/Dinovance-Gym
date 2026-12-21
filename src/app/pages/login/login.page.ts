@@ -72,9 +72,7 @@ import { GuestModeService } from '../../core/guest-mode.service';
           {{ busy() ? 'Entrando...' : 'Entrar' }}
         </ion-button>
 
-        <ion-button type="button" expand="block" fill="outline" [disabled]="busy()" (click)="tryAsGuest()">
-          Probar sin cuenta
-        </ion-button>
+        <ion-button type="button" expand="block" fill="outline" routerLink="/invitado">Seguir sin cuenta</ion-button>
 
         @if (native) {
           <!-- El enlace del correo solo funciona en el navegador donde se pidió (PKCE): en la APK se abre el
@@ -128,18 +126,6 @@ export class LoginPage implements OnDestroy {
 
   ngOnDestroy() {
     this.showPassword.set(false);
-  }
-
-  /** Modo invitado: sin cuenta y sin guardar nada. Pasa primero por el cuestionario temporal. */
-  async tryAsGuest() {
-    if (this.busy()) return;
-    this.busy.set(true);
-    try {
-      await this.guest.start();
-      await this.router.navigateByUrl('/invitado/cuestionario');
-    } finally {
-      this.busy.set(false);
-    }
   }
 
   async submit() {
