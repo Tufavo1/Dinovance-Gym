@@ -31,6 +31,19 @@ export interface PresenceState {
 export const PRESENCE_PERMISSION_KEY = 'dg-presence-perm';
 export const WEB_NOTIFICATION_TAG = 'dg-descanso';
 export const MAX_TITLE = 40;
+/**
+ * Criterio de "sin actividad": si pasan 30 min sin ningún cambio del entrenamiento (serie, descanso,
+ * pausa, ejercicio) se retira la notificación y se suelta la pantalla encendida; el borrador queda
+ * intacto. Al volver a la app o tocar algo, la presencia se retoma sola (sin pedir permiso). Al terminar
+ * el último ejercicio la página llama a `stop()` sin esperar.
+ */
+export const PRESENCE_IDLE_MS = 30 * 60_000;
+/** Única forma de ruta aceptada para volver al entrenamiento (propio o de invitado). */
+const WORKOUT_URL = /^\/(invitado\/)?entrenar\/[A-Za-z0-9_-]{1,64}$/;
+
+export function workoutUrl(raw: unknown): string | null {
+  return typeof raw === 'string' && WORKOUT_URL.test(raw) ? raw : null;
+}
 
 export function shortTitle(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -92,6 +105,10 @@ export class WorkoutPresenceService {
   private listening = false;
   private readonly nativeApi = inject(PRESENCE_NATIVE);
   private memoryPref: 'granted' | 'denied' | null = null;
+  private resumeUrl: string | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** La presencia se detuvo por inactividad (no por terminar): el próximo `update` la retoma. */
+  private idled = false;
 
   private readonly onVisibility = (): void => {
     if (!this.active) return;
@@ -145,10 +162,51 @@ export class WorkoutPresenceService {
     this.writePref('denied', options.remember !== false);
   }
 
+  /** Ruta del entrenamiento en curso (solo `/entrenar/:id` o `/invitado/entrenar/:id`); otra cosa se ignora. */
+  setResumeUrl(url: string | null): void {
+    this.resumeUrl = workoutUrl(url);
+  }
+
+  /** ¿Hay presencia activa? Para quien necesite saber si hay algo que retomar. */
+  isActive(): boolean {
+    return this.active;
+  }
+
+  /**
+   * APK: ¿la persona llegó tocando la notificación? Devuelve la ruta del entrenamiento para navegar a ella,
+   * o null. Solo acepta rutas de entrenar. Responde una sola vez (el nativo limpia la marca).
+   */
+  async consumeOpenRequest(): Promise<string | null> {
+    if (!this.native) return null;
+    try {
+      const r = await this.nativeApi.foreground.consumeOpenRequest();
+      if (!r?.open) return null;
+      return workoutUrl(r.url) ?? this.resumeUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Al abrir la app sin entrenamiento activo: si un servicio nativo siguió vivo sin su pantalla (la actividad
+   * se destruyó pero el proceso no), se detiene. No hace nada si hay presencia activa ni fuera de Android.
+   */
+  stopOrphan(): Promise<void> {
+    if (this.active || !this.native) return this.chain;
+    return this.enqueue(async () => {
+      try {
+        await this.nativeApi.foreground.stop();
+      } catch {
+        /* sin servicio que detener */
+      }
+    });
+  }
+
   /** Empieza a reflejar el entrenamiento. Si ya estaba activo, solo actualiza. */
   start(state: PresenceState): Promise<void> {
     if (!this.active) {
       this.active = true;
+      this.idled = false;
       this.epoch += 1;
       this.addListeners();
       this.enqueue(async () => {
@@ -160,7 +218,11 @@ export class WorkoutPresenceService {
 
   /** Cambia lo que se muestra (descanso, ejercicio, otro). Sin `start()` previo no hace nada. */
   update(state: PresenceState): Promise<void> {
-    if (!this.active) return this.chain;
+    if (!this.active) {
+      // Detenida por inactividad y la persona volvió a actuar: se retoma sin pedir nada.
+      return this.idled ? this.start(state) : this.chain;
+    }
+    this.armIdle();
     const epoch = this.epoch;
     const next: PresenceState = {
       phase: state.phase,
@@ -186,6 +248,8 @@ export class WorkoutPresenceService {
   stop(): Promise<void> {
     const wasActive = this.active;
     this.active = false;
+    this.idled = false;
+    this.clearIdle();
     this.epoch += 1;
     this.state = null;
     this.removeListeners();
@@ -196,6 +260,21 @@ export class WorkoutPresenceService {
         wasActive || this.nativeShown ? this.nativeStop() : Promise.resolve(),
       ]);
     });
+  }
+
+  private armIdle(): void {
+    this.clearIdle();
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (!this.active) return;
+      void this.stop();
+      this.idled = true; // después de stop(), que lo limpia
+    }, PRESENCE_IDLE_MS);
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
   }
 
   /** Ejecuta las operaciones una tras otra; un fallo no rompe la cola. */
@@ -223,7 +302,8 @@ export class WorkoutPresenceService {
       this.writePref('granted', remember);
       return 'granted';
     }
-    if (this.readPref() === 'denied') return 'denied';
+    // Ya respondió antes (o lo revocó en los ajustes del sistema): no se vuelve a insistir.
+    if (this.readPref() !== null) return 'denied';
     const asked = (await this.nativeApi.notifications.requestPermissions()).display;
     this.writePref(asked === 'granted' ? 'granted' : 'denied', remember);
     return asked === 'granted' ? 'granted' : 'denied';
@@ -251,6 +331,7 @@ export class WorkoutPresenceService {
     const granted = (await this.nativeApi.notifications.checkPermissions()).display === 'granted';
     if (!granted || epoch !== this.epoch) return;
     const payload: ForegroundShowOptions = { phase: state.phase, title: state.title };
+    if (this.resumeUrl) payload.url = this.resumeUrl;
     if (state.phase === 'rest' && typeof state.restEndsAt === 'number') {
       payload.restEndsAt = Math.round(state.restEndsAt);
     }
@@ -327,7 +408,7 @@ export class WorkoutPresenceService {
       await registration.showNotification('Descanso', {
         body: `Termina a las ${clockText(s.restEndsAt!)}`,
         tag: WEB_NOTIFICATION_TAG,
-        data: { onActionClick: { default: { operation: 'focusLastFocusedOrOpen', url: '/' } } },
+        data: { onActionClick: { default: { operation: 'focusLastFocusedOrOpen', url: this.resumeUrl ?? '/' } } },
       });
     } catch {
       /* sin service worker o rechazado */

@@ -534,18 +534,18 @@ begin
     assert pg_temp.intenta(format('select public.publish_routine((select val::uuid from ctx where k = ''r_effort''), ''{}'', '''', %L)', v)) like '22023%',
       '9l: alias suplantador permitido: ' || v;
   end loop;
-  -- Nombres normales con tildes y emojis siguen permitidos.
-  perform public.publish_routine(v_r, '{}', 'Con tildes: ñandú, café', 'María José 💪');
-  assert (select alias from public.list_routine_publications() where mine and description like 'Con tildes%') = 'María José 💪', '9m: alias normal';
+  -- Nombres normales con tildes y ñ siguen permitidos (los emojis ya no: 034, solo letras latinas).
+  perform public.publish_routine(v_r, '{}', 'Con tildes: ñandú, café', 'María José Muñoz');
+  assert (select alias from public.list_routine_publications() where mine and description like 'Con tildes%') = 'María José Muñoz', '9m: alias normal';
   reset role;
 
   -- L-4: republicar sin cambios no mueve la publicación; con cambios, sí.
   update public.routine_publications set updated_at = now() - interval '5 days' where owner_id = pg_temp.uid('aa') and routine_id = v_r;
   perform pg_temp.u('aa');
-  perform public.publish_routine(v_r, '{}', 'Con tildes: ñandú, café', 'María José 💪');
+  perform public.publish_routine(v_r, '{}', 'Con tildes: ñandú, café', 'María José Muñoz');
   select updated_at into v_t1 from public.routine_publications where routine_id = v_r;
   assert v_t1 < now() - interval '4 days', '9n: republicar igual no debe tocar updated_at: ' || v_t1::text;
-  perform public.publish_routine(v_r, '{}', 'Otra descripción', 'María José 💪');
+  perform public.publish_routine(v_r, '{}', 'Otra descripción', 'María José Muñoz');
   select updated_at into v_t1 from public.routine_publications where routine_id = v_r;
   assert v_t1 >= now() - interval '1 minute', '9o: republicar con cambios sí actualiza: ' || v_t1::text;
 

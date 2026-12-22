@@ -1,6 +1,6 @@
 {
   "name": "gym-app",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": "Ionic Framework",
   "homepage": "https://ionicframework.com/",
   "scripts": {
@@ -90,7 +90,8 @@
     },
     "@stryker-mutator/core": {
       "minimatch": "^11.0.8"
-    }
+    },
+    "plist": "5.2.2"
   },
   "description": "An Ionic project"
 }

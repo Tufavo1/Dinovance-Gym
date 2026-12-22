@@ -22,6 +22,12 @@ export interface InboxMessage {
   link?: string;
 }
 
+/** Fecha AAAA-MM-DD en la zona horaria local (toISOString usa UTC y corre el día según el huso). */
+function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /**
  * Bandeja de mensajes del entrenador: se generan solos a partir de tus entrenamientos, tu
  * perfil y tu rutina (no hay servidor de mensajes). Aparecen en el ícono de sobre del encabezado.
@@ -82,7 +88,7 @@ export class MessageService {
     const out: InboxMessage[] = [];
     const h = this.profiles.health();
     const profile = this.profiles.profile();
-    const week = mondayOf(new Date()).toISOString().slice(0, 10);
+    const week = localDay(mondayOf(new Date()));
 
     const p = h
       ? buildAthleteProfile(h, this.profiles.injuries(), ageFrom(profile?.birth_date ?? null), profile?.gender ?? null)

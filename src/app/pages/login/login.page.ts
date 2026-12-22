@@ -85,6 +85,7 @@ import { GuestModeService } from '../../core/guest-mode.service';
           <ion-button fill="clear" expand="block" routerLink="/recuperar"> ¿Olvidaste tu contraseña? </ion-button>
         }
         <ion-button fill="clear" expand="block" routerLink="/registro"> ¿No tienes cuenta? Regístrate </ion-button>
+        <ion-button fill="clear" size="small" routerLink="/privacidad">Política de privacidad</ion-button>
       </form>
     </ion-content>
   `,

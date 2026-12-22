@@ -8447,3 +8447,1118 @@ create trigger signup_cap before insert on auth.users
   for each row execute function public.enforce_signup_cap();
 
 notify pgrst, 'reload schema';
+
+-- 033: consentimiento de datos de salud demostrable y revocable, y aceptación versionada de la política de privacidad.
+-- Solo AGREGA (una tabla, una columna, funciones y disparadores) y reemplaza save_onboarding con la misma firma.
+-- Es seguro ejecutarla más de una vez. Reversa: migrations/down/033_consent.down.sql
+--
+--  * public.consent_records: historial APPEND-ONLY de aceptaciones y retiros (kind 'privacy_policy' | 'health_data',
+--    action 'accept' | 'withdraw', version 'AAAA-MM-DD', recorded_at = now() del SERVIDOR). RLS: cada persona solo LEE lo
+--    suyo; nadie escribe directamente (sin INSERT/UPDATE/DELETE para authenticated ni anon): solo las funciones de abajo
+--    y el disparador de health_profiles. Así la persona (o la app) no puede fabricar ni reescribir la prueba de cuándo y
+--    qué versión aceptó. Se borra con la cuenta (cascada).
+--  * health_profiles.consent_health_version: versión de la política con la que se dio el consentimiento. La fecha
+--    (consent_at) la fija un disparador BEFORE con now(): el cliente no puede elegirla (ni con un UPDATE directo).
+--    Un disparador AFTER (SECURITY DEFINER) anota en consent_records cada paso de falso a verdadero (o cambio de
+--    versión) y cada retiro, venga de save_onboarding, del retiro o de una escritura directa.
+--  * accept_privacy_policy(p_version): registra la aceptación de la política (versión validada, fecha del servidor;
+--    idempotente: repetir la misma versión no duplica).
+--  * _wipe_health_data(uid): borrado interno (sin EXECUTE para nadie) de los datos de salud y lo derivado: lesiones,
+--    cirugías y condiciones, autorizaciones de ejercicios, en health_profiles embarazo/condición/notas/sueño/estrés/fase
+--    nutricional, en workout_logs las zonas, la nota y la puntuación de molestia, la instantánea de las publicaciones,
+--    los informes semanales, TODAS las decisiones de adaptación y las recomendaciones de carga que mencionan dolor o
+--    molestia. Conserva cuenta, perfil, rutinas, entrenamientos, series y sus notas libres, peso y medidas.
+--    Lo llaman withdraw_health_consent(), el disparador AFTER en CUALQUIER transición de consentimiento a falso (UPDATE
+--    directo, save_onboarding) y al borrar la fila de health_profiles.
+--  * withdraw_health_consent(): retira el consentimiento y llama a _wipe_health_data (solo la propia cuenta). Deja
+--    constancia en consent_records y en audit_log (sin datos de salud). Idempotente.
+--  * Versiones: LISTA CERRADA (_published_policy_versions; hoy solo '2026-12-21'). Cada cambio de la política exige una
+--    migración nueva que agregue la versión, junto con PRIVACY_POLICY_VERSION. Una versión fuera de la lista falla con
+--    22023 (RPC y UPDATE) o 23514 (CHECK).
+--  * La cuota de consent_records (200) cuenta solo las aceptaciones (_consent_quota): un retiro nunca falla por cuota ni la consume.
+--  * my_consent_status(): estado de la persona con sesión (política vigente aceptada, consentimiento de salud, retiro).
+--  * save_onboarding: igual que en la 026 más 'consent_health_version' (texto AAAA-MM-DD; ausente = no se toca).
+--  * exercise_clearances: el disparador de auditoría ahora REDACTA la nota (antes quedaba en audit_log al revocar o
+--    borrar) y se limpian las notas ya auditadas.
+--  * export_my_data: igual que en la 031 más 'consent_records' (health_profiles ya incluye la columna nueva).
+-- Compatibilidad: la app anterior sigue funcionando (no conoce nada de esto; save_onboarding sin versión no la cambia).
+-- Datos existentes: filas con consent_health_data = true no tienen registro en consent_records (consentimiento
+-- anterior a la 033, sin versión): se muestra como consentimiento sin versión.
+
+-- ---------- 0. Versiones de la política: lista CERRADA ----------
+-- Solo estas versiones existen. Cada cambio de la política exige una migración nueva que agregue su versión aquí, junto con
+-- PRIVACY_POLICY_VERSION (src/app/core/privacy-policy-version.ts). Así nadie puede registrar una versión que no se publicó.
+create or replace function public._published_policy_versions()
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$ select array['2026-12-21']::text[] $$;
+revoke all on function public._published_policy_versions() from public, anon, authenticated;
+grant execute on function public._published_policy_versions() to authenticated;  -- la usan los CHECK y los disparadores (se ejecutan como quien escribe)
+
+create or replace function public._is_policy_version(p text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$ select coalesce(p = any (public._published_policy_versions()), false) $$;
+revoke all on function public._is_policy_version(text) from public, anon, authenticated;
+grant execute on function public._is_policy_version(text) to authenticated;
+
+-- ---------- 1. Historial de consentimientos ----------
+create table if not exists public.consent_records (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind        text not null check (kind in ('privacy_policy', 'health_data')),
+  action      text not null check (action in ('accept', 'withdraw')),
+  version     text check (version is null or public._is_policy_version(version)),
+  recorded_at timestamptz not null default now(),
+  constraint consent_records_policy_version_check
+    check (kind <> 'privacy_policy' or action <> 'accept' or version is not null)
+);
+create index if not exists consent_records_user_idx on public.consent_records (user_id, kind, recorded_at desc, id desc);
+
+alter table public.consent_records enable row level security;
+revoke all on table public.consent_records from public, anon, authenticated;
+grant select on table public.consent_records to authenticated;
+drop policy if exists "propio_lectura" on public.consent_records;
+create policy "propio_lectura" on public.consent_records
+  for select to authenticated using (user_id = (select auth.uid()));
+
+-- Cuota de 200 ACEPTACIONES por persona: los retiros no cuentan ni se bloquean (un retiro nunca falla por cuota y los
+-- retiros acumulados no impiden volver a aceptar).
+create or replace function public._consent_quota()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if new.action = 'accept' and new.user_id is not null
+     and (select count(*) from (select 1 from public.consent_records c
+                                where c.user_id = new.user_id and c.action = 'accept' limit 200) q) >= 200 then
+    raise exception 'Llegaste al máximo de 200 registros de consentimiento guardados'
+      using errcode = 'DG010', detail = 'consent_records';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public._consent_quota() from public, anon, authenticated;
+drop trigger if exists quota_consent_records on public.consent_records;
+create trigger quota_consent_records before insert on public.consent_records
+  for each row execute function public._consent_quota();
+
+-- ---------- 2. Versión del consentimiento de salud, con fecha y registro del servidor ----------
+alter table public.health_profiles
+  add column if not exists consent_health_version text check (consent_health_version is null or public._is_policy_version(consent_health_version));
+
+-- BEFORE: la fecha de consentimiento es del servidor. Se fija al consentir o al cambiar la versión; se conserva si
+-- no cambia (aunque el cliente envíe otra); sin consentimiento no hay fecha ni versión.
+create or replace function public._health_consent_before()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if new.consent_health_version is not null and not public._is_policy_version(new.consent_health_version) then
+    raise exception 'Versión de consentimiento no válida' using errcode = '22023';
+  end if;
+  if not new.consent_health_data then
+    new.consent_at := null;
+    new.consent_health_version := null;
+  elsif tg_op = 'INSERT' or not old.consent_health_data
+        or new.consent_health_version is distinct from old.consent_health_version then
+    new.consent_at := now();
+  else
+    new.consent_at := old.consent_at;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public._health_consent_before() from public, anon, authenticated;
+
+-- Borrado interno de los datos de salud y de lo que se derivó de ellos. SIN EXECUTE para nadie: solo lo llaman el RPC
+-- withdraw_health_consent y el disparador health_consent_after (en cualquier camino hacia consentimiento falso y al borrar
+-- la fila de health_profiles). Borra: lesiones/cirugías/condiciones, autorizaciones de ejercicios (su nota puede tener
+-- salud), en health_profiles embarazo, condición médica, notas, sueño, estrés y fase nutricional, en workout_logs las zonas,
+-- la nota y la puntuación de molestia, el embarazo/lesiones/condiciones de la instantánea de las publicaciones propias,
+-- los informes semanales (pueden citar molestias; se regeneran), TODAS las decisiones de adaptación (justificaciones y
+-- datos usados pueden incluir dolor; separarlas con texto sería frágil; se regeneran) y las recomendaciones de carga cuyo
+-- motivo o evidencia mencionan dolor o molestia. CONSERVA entrenamientos, series y sus notas libres (la persona las escribe y
+-- las borra desde Datos), el peso y las medidas corporales, y las rutinas.
+create or replace function public._wipe_health_data(p_uid uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.injury_records where user_id = p_uid;
+  delete from public.exercise_clearances where user_id = p_uid;
+  update public.workout_logs
+     set discomfort_areas = '{}', discomfort_note = null, discomfort_score = null
+   where user_id = p_uid and (discomfort_areas <> '{}' or discomfort_note is not null or discomfort_score is not null);
+  update public.routine_publications
+     set creator_snapshot = creator_snapshot - 'embarazo' - 'lesiones' - 'condiciones'
+   where owner_id = p_uid and creator_snapshot ?| array['embarazo', 'lesiones', 'condiciones'];
+  delete from public.weekly_reports where user_id = p_uid;
+  delete from public.adaptation_decisions where user_id = p_uid;
+  delete from public.load_recommendations
+   where user_id = p_uid and (reason ~* 'dolor|molest|lesi|pain|discomfort' or evidence::text ~* 'dolor|molest|lesi|pain|discomfort');
+  update public.health_profiles
+     set pregnancy_status = 'no', has_medical_condition = false, medical_notes = null,
+         sleep_hours = null, stress_level = null, nutrition_phase = null
+   where user_id = p_uid
+     and (pregnancy_status <> 'no' or has_medical_condition or medical_notes is not null
+          or sleep_hours is not null or stress_level is not null or nutrition_phase is not null);
+end;
+$$;
+revoke all on function public._wipe_health_data(uuid) from public, anon, authenticated;
+
+-- AFTER: deja constancia en consent_records y BORRA los datos de salud en toda transición de consentimiento a falso
+-- (UPDATE directo, save_onboarding o retiro) y al borrar la fila. SECURITY DEFINER porque nadie escribe esa tabla directamente.
+create or replace function public._health_consent_after()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    perform public._wipe_health_data(old.user_id);
+    return null;
+  end if;
+  if new.consent_health_data
+     and (tg_op = 'INSERT' or not old.consent_health_data
+          or new.consent_health_version is distinct from old.consent_health_version) then
+    insert into public.consent_records (user_id, kind, action, version)
+    values (new.user_id, 'health_data', 'accept', new.consent_health_version);
+  elsif tg_op = 'UPDATE' and old.consent_health_data and not new.consent_health_data then
+    insert into public.consent_records (user_id, kind, action, version)
+    values (new.user_id, 'health_data', 'withdraw', old.consent_health_version);
+    perform public._wipe_health_data(new.user_id);
+  end if;
+  return null;
+end;
+$$;
+revoke all on function public._health_consent_after() from public, anon, authenticated;
+
+drop trigger if exists health_consent_before on public.health_profiles;
+create trigger health_consent_before before insert or update on public.health_profiles
+  for each row execute function public._health_consent_before();
+drop trigger if exists health_consent_after on public.health_profiles;
+create trigger health_consent_after after insert or update or delete on public.health_profiles
+  for each row execute function public._health_consent_after();
+
+-- ---------- 3. Aceptar la política de privacidad ----------
+create or replace function public.accept_privacy_policy(p_version text)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_last public.consent_records;
+  v_at timestamptz;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if not public._is_policy_version(p_version) then
+    raise exception 'Versión de la política no válida' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('consent:' || v_me::text, 0));
+  -- Idempotente: si la última aceptación ya es esta versión, se devuelve su fecha.
+  select * into v_last from public.consent_records c
+   where c.user_id = v_me and c.kind = 'privacy_policy' and c.action = 'accept'
+   order by c.recorded_at desc, c.id desc limit 1;
+  if v_last.id is not null and v_last.version = p_version then
+    return v_last.recorded_at;
+  end if;
+  insert into public.consent_records (user_id, kind, action, version)
+  values (v_me, 'privacy_policy', 'accept', p_version)
+  returning recorded_at into v_at;
+  return v_at;
+end;
+$$;
+revoke all on function public.accept_privacy_policy(text) from public, anon;
+grant execute on function public.accept_privacy_policy(text) to authenticated;
+
+-- ---------- 4. Retirar el consentimiento de salud y borrar esos datos ----------
+create or replace function public.withdraw_health_consent()
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('consent:' || v_me::text, 0));
+
+  -- Borra aunque el consentimiento ya estuviera en falso (datos heredados); si pasa de verdadero a falso, el disparador
+  -- health_consent_after vuelve a llamarla (es idempotente) y anota el retiro.
+  perform public._wipe_health_data(v_me);
+  update public.health_profiles set consent_health_data = false where user_id = v_me;
+
+  -- Constancia sin datos de salud: solo qué se hizo y cuándo.
+  insert into public.audit_log (owner_id, changed_by, table_name, row_id, action, old_data, new_data)
+  values (v_me, v_me, 'health_consent', v_me::text, 'DELETE',
+          jsonb_build_object('redacted', true, 'event', 'withdraw_health_consent',
+            'cleared', jsonb_build_array('injury_records', 'exercise_clearances', 'health_profiles',
+                                         'workout_logs.discomfort', 'routine_publications.creator_snapshot',
+                                         'weekly_reports', 'adaptation_decisions', 'load_recommendations')),
+          null);
+  return now();
+end;
+$$;
+revoke all on function public.withdraw_health_consent() from public, anon;
+grant execute on function public.withdraw_health_consent() to authenticated;
+
+-- ---------- 5. Estado del consentimiento de quien llama ----------
+create or replace function public.my_consent_status()
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_pol public.consent_records;
+  v_acc public.consent_records;
+  v_wd public.consent_records;
+  v_h public.health_profiles;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  select * into v_pol from public.consent_records c
+   where c.user_id = v_me and c.kind = 'privacy_policy' and c.action = 'accept'
+   order by c.recorded_at desc, c.id desc limit 1;
+  select * into v_acc from public.consent_records c
+   where c.user_id = v_me and c.kind = 'health_data' and c.action = 'accept'
+   order by c.recorded_at desc, c.id desc limit 1;
+  select * into v_wd from public.consent_records c
+   where c.user_id = v_me and c.kind = 'health_data' and c.action = 'withdraw'
+   order by c.recorded_at desc, c.id desc limit 1;
+  select * into v_h from public.health_profiles h where h.user_id = v_me;
+  return jsonb_build_object(
+    'policy_version', v_pol.version,
+    'policy_accepted_at', v_pol.recorded_at,
+    'health_consent', coalesce(v_h.consent_health_data, false),
+    'health_consent_version', case when coalesce(v_h.consent_health_data, false) then v_h.consent_health_version end,
+    'health_consent_at', case when coalesce(v_h.consent_health_data, false) then v_h.consent_at end,
+    'health_withdrawn_at', case when not coalesce(v_h.consent_health_data, false) and v_wd.id is not null
+                                 and (v_acc.id is null or v_wd.id > v_acc.id) then v_wd.recorded_at end
+  );
+end;
+$$;
+revoke all on function public.my_consent_status() from public, anon;
+grant execute on function public.my_consent_status() to authenticated;
+
+-- ---------- 6. Auditoría de autorizaciones: la nota (puede ser salud) se redacta ----------
+drop trigger if exists audit_exercise_clearances on public.exercise_clearances;
+create trigger audit_exercise_clearances after update or delete on public.exercise_clearances
+  for each row execute function public.audit_row('user_id', 'id', 'note');
+update public.audit_log a
+   set old_data = (a.old_data - 'note') || jsonb_build_object('redacted_columns', coalesce(a.old_data -> 'redacted_columns', '[]'::jsonb) || '["note"]'::jsonb),
+       new_data = case when a.new_data is null then null else a.new_data - 'note' end
+ where a.table_name = 'exercise_clearances' and a.action in ('UPDATE', 'DELETE')
+   and (a.old_data ? 'note' or coalesce(a.new_data ? 'note', false));
+
+-- ---------- 7. save_onboarding: igual que en la 026 más consent_health_version ----------
+create or replace function public.save_onboarding(p_health jsonb, p_injuries jsonb default null)
+returns void
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_key text;
+  v_type text;
+  v_inj jsonb;
+  v_year numeric;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if p_health is null or jsonb_typeof(p_health) <> 'object' or pg_column_size(p_health) > 20000 then
+    raise exception 'Cuestionario no válido' using errcode = '22023';
+  end if;
+  if p_injuries is not null and (jsonb_typeof(p_injuries) <> 'array' or jsonb_array_length(p_injuries) > 30) then
+    raise exception 'Lista de lesiones no válida' using errcode = '22023';
+  end if;
+
+  -- Tipos de cada campo (null siempre se acepta; los CHECK de la tabla validan los valores).
+  for v_key, v_type in
+    select * from (values
+      ('experience', 'string'), ('days_per_week', 'number'), ('session_minutes', 'number'),
+      ('places', 'array'), ('goal', 'string'), ('secondary_goals', 'array'), ('focus_areas', 'array'),
+      ('goal_detail', 'string'), ('sports', 'array'), ('training_styles', 'array'),
+      ('training_styles_other', 'string'), ('place_equipment', 'object'), ('last_trained', 'string'),
+      ('past_activities', 'array'), ('activity_level', 'string'), ('sleep_hours', 'string'),
+      ('pregnancy_status', 'string'), ('training_approach', 'string'), ('nutrition_phase', 'string'),
+      ('stress_level', 'string'), ('training_mode', 'string'), ('strength_marks', 'object'), ('muscle_frequency', 'object'),
+      ('has_medical_condition', 'boolean'), ('medical_notes', 'string'), ('consent_health_data', 'boolean'),
+      ('consent_health_version', 'string')
+    ) as x(k, t)
+  loop
+    if jsonb_typeof(p_health -> v_key) not in (v_type, 'null') then
+      raise exception 'Campo no válido: %', v_key using errcode = '22023';
+    end if;
+    if v_type = 'array' and jsonb_typeof(p_health -> v_key) = 'array' and (
+      jsonb_array_length(p_health -> v_key) > 30
+      or exists (
+        select 1 from jsonb_array_elements(p_health -> v_key) as e
+        where jsonb_typeof(e) <> 'string' or char_length(e #>> '{}') > 100
+      )
+    ) then
+      raise exception 'Lista no válida: %', v_key using errcode = '22023';
+    end if;
+  end loop;
+  if p_health -> 'consent_health_version' is not null and jsonb_typeof(p_health -> 'consent_health_version') = 'string'
+     and not public._is_policy_version(p_health ->> 'consent_health_version') then
+    raise exception 'Versión de consentimiento no válida' using errcode = '22023';
+  end if;
+  if pg_column_size(p_health -> 'place_equipment') > 8000 then
+    raise exception 'Equipamiento no válido' using errcode = '22023';
+  end if;
+
+  insert into public.health_profiles as h (
+    user_id, experience, days_per_week, session_minutes, places, goal, secondary_goals, focus_areas,
+    goal_detail, sports, training_styles, training_styles_other, place_equipment, last_trained,
+    past_activities, activity_level, sleep_hours, pregnancy_status, training_approach, nutrition_phase,
+    stress_level, training_mode, strength_marks, muscle_frequency, has_medical_condition, medical_notes,
+    consent_health_data, consent_health_version, consent_at
+  )
+  values (
+    v_me,
+    p_health ->> 'experience',
+    (p_health ->> 'days_per_week')::smallint,
+    (p_health ->> 'session_minutes')::smallint,
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'places', '[]'))),
+    p_health ->> 'goal',
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'secondary_goals', '[]'))),
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'focus_areas', '[]'))),
+    p_health ->> 'goal_detail',
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'sports', '[]'))),
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'training_styles', '[]'))),
+    p_health ->> 'training_styles_other',
+    coalesce(nullif(p_health -> 'place_equipment', 'null'), '{}'::jsonb),
+    p_health ->> 'last_trained',
+    array(select jsonb_array_elements_text(coalesce(p_health -> 'past_activities', '[]'))),
+    p_health ->> 'activity_level',
+    p_health ->> 'sleep_hours',
+    coalesce(p_health ->> 'pregnancy_status', 'no'),
+    p_health ->> 'training_approach',
+    p_health ->> 'nutrition_phase',
+    p_health ->> 'stress_level',
+    coalesce(p_health ->> 'training_mode', 'basico'),
+    coalesce(nullif(p_health -> 'strength_marks', 'null'), '{}'::jsonb),
+    coalesce(nullif(p_health -> 'muscle_frequency', 'null'), '{}'::jsonb),
+    coalesce((p_health ->> 'has_medical_condition')::boolean, false),
+    p_health ->> 'medical_notes',
+    coalesce((p_health ->> 'consent_health_data')::boolean, false),
+    p_health ->> 'consent_health_version',
+    now()
+  )
+  on conflict (user_id) do update set
+    experience            = case when p_health ? 'experience' then excluded.experience else h.experience end,
+    days_per_week         = case when p_health ? 'days_per_week' then excluded.days_per_week else h.days_per_week end,
+    session_minutes       = case when p_health ? 'session_minutes' then excluded.session_minutes else h.session_minutes end,
+    places                = case when p_health ? 'places' then excluded.places else h.places end,
+    goal                  = case when p_health ? 'goal' then excluded.goal else h.goal end,
+    secondary_goals       = case when p_health ? 'secondary_goals' then excluded.secondary_goals else h.secondary_goals end,
+    focus_areas           = case when p_health ? 'focus_areas' then excluded.focus_areas else h.focus_areas end,
+    goal_detail           = case when p_health ? 'goal_detail' then excluded.goal_detail else h.goal_detail end,
+    sports                = case when p_health ? 'sports' then excluded.sports else h.sports end,
+    training_styles       = case when p_health ? 'training_styles' then excluded.training_styles else h.training_styles end,
+    training_styles_other = case when p_health ? 'training_styles_other' then excluded.training_styles_other else h.training_styles_other end,
+    place_equipment       = case when p_health ? 'place_equipment' then excluded.place_equipment else h.place_equipment end,
+    last_trained          = case when p_health ? 'last_trained' then excluded.last_trained else h.last_trained end,
+    past_activities       = case when p_health ? 'past_activities' then excluded.past_activities else h.past_activities end,
+    activity_level        = case when p_health ? 'activity_level' then excluded.activity_level else h.activity_level end,
+    sleep_hours           = case when p_health ? 'sleep_hours' then excluded.sleep_hours else h.sleep_hours end,
+    pregnancy_status      = case when p_health ? 'pregnancy_status' then excluded.pregnancy_status else h.pregnancy_status end,
+    training_approach     = case when p_health ? 'training_approach' then excluded.training_approach else h.training_approach end,
+    nutrition_phase       = case when p_health ? 'nutrition_phase' then excluded.nutrition_phase else h.nutrition_phase end,
+    stress_level          = case when p_health ? 'stress_level' then excluded.stress_level else h.stress_level end,
+    strength_marks        = case when p_health ? 'strength_marks' then excluded.strength_marks else h.strength_marks end,
+    muscle_frequency      = case when p_health ? 'muscle_frequency' then excluded.muscle_frequency else h.muscle_frequency end,
+    has_medical_condition = case when p_health ? 'has_medical_condition' then excluded.has_medical_condition else h.has_medical_condition end,
+    medical_notes         = case when p_health ? 'medical_notes' then excluded.medical_notes else h.medical_notes end,
+    consent_health_data   = case when p_health ? 'consent_health_data' then excluded.consent_health_data else h.consent_health_data end,
+    consent_health_version = case when p_health ? 'consent_health_version' then excluded.consent_health_version else h.consent_health_version end,
+    consent_at            = excluded.consent_at;  -- el disparador health_consent_before la fija con now() o la conserva
+
+  -- Lesiones y cirugías: sin lista no se tocan; con lista se reemplaza completa.
+  if p_injuries is null then
+    return;
+  end if;
+  for v_inj in select value from jsonb_array_elements(p_injuries) loop
+    if jsonb_typeof(v_inj) <> 'object'
+       or jsonb_typeof(v_inj -> 'body_area') is distinct from 'string'
+       or jsonb_typeof(v_inj -> 'kind') is distinct from 'string'
+       or jsonb_typeof(v_inj -> 'status') not in ('string', 'null')
+       or jsonb_typeof(v_inj -> 'year') not in ('number', 'null')
+       or jsonb_typeof(v_inj -> 'description') not in ('string', 'null')
+       or char_length(v_inj ->> 'description') > 300 then
+      raise exception 'Lesión no válida' using errcode = '22023';
+    end if;
+    v_year := (v_inj ->> 'year')::numeric;
+    if v_year is not null and (v_year <> trunc(v_year) or v_year < 1950 or v_year > extract(year from now())) then
+      raise exception 'Año de la lesión no válido' using errcode = '22023';
+    end if;
+  end loop;
+  delete from public.injury_records where user_id = v_me;
+  insert into public.injury_records (user_id, body_area, kind, status, year, description)
+  select v_me, i ->> 'body_area', i ->> 'kind', coalesce(i ->> 'status', 'activa'),
+         (i ->> 'year')::smallint, nullif(trim(i ->> 'description'), '')
+  from jsonb_array_elements(p_injuries) as i;
+end;
+$$;
+
+revoke all on function public.save_onboarding(jsonb, jsonb) from public, anon;
+grant execute on function public.save_onboarding(jsonb, jsonb) to authenticated;
+
+-- ---------- 8. Exportación: igual que en la 031 más el historial de consentimientos ----------
+create or replace function public.export_my_data()
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  return jsonb_strip_nulls(jsonb_build_object(
+    'format', 'dinovance-gym',
+    'version', 1,
+    'exported_at', now(),
+    'profile', (select to_jsonb(p) - 'id' from public.profiles p where p.id = v_me),
+    'health_profile', (select to_jsonb(h) - 'user_id' from public.health_profiles h where h.user_id = v_me),
+    'injuries', coalesce((select jsonb_agg(to_jsonb(i) - 'user_id') from public.injury_records i where i.user_id = v_me), '[]'::jsonb),
+    'routines', coalesce((
+      select jsonb_agg(to_jsonb(r) - 'user_id' || jsonb_build_object('days', coalesce((
+        select jsonb_agg(to_jsonb(d) - 'routine_id' || jsonb_build_object('exercises', coalesce((
+          select jsonb_agg(to_jsonb(e) - 'day_id' order by e.position) from public.routine_exercises e where e.day_id = d.id
+        ), '[]'::jsonb)) order by d.day_index)
+        from public.routine_days d where d.routine_id = r.id
+      ), '[]'::jsonb)) order by r.created_at)
+      from public.routines r where r.user_id = v_me
+    ), '[]'::jsonb),
+    'workouts', coalesce((
+      select jsonb_agg(to_jsonb(w) - 'user_id' || jsonb_build_object(
+        'client_id', coalesce(w.client_id, w.id),
+        'sets', coalesce((
+          select jsonb_agg(to_jsonb(s) - 'workout_id' order by s.created_at, s.set_number) from public.set_logs s where s.workout_id = w.id
+        ), '[]'::jsonb),
+        'ratings', coalesce((
+          select jsonb_agg(jsonb_build_object('exercise_id', x.exercise_id, 'rating', x.rating)) from public.exercise_ratings x where x.workout_id = w.id
+        ), '[]'::jsonb)
+      ) order by w.started_at)
+      from public.workout_logs w where w.user_id = v_me
+    ), '[]'::jsonb),
+    'body_metrics', coalesce((select jsonb_agg(to_jsonb(b) - 'user_id' order by b.measured_on) from public.body_metrics b where b.user_id = v_me), '[]'::jsonb),
+    'body_measurements', coalesce((select jsonb_agg(to_jsonb(b) - 'user_id' order by b.measured_on) from public.body_measurements b where b.user_id = v_me), '[]'::jsonb),
+    'fitness_goals', coalesce((select jsonb_agg(to_jsonb(g) - 'user_id') from public.fitness_goals g where g.user_id = v_me), '[]'::jsonb),
+    'load_settings', coalesce((select jsonb_agg(to_jsonb(l) - 'user_id') from public.exercise_load_settings l where l.user_id = v_me), '[]'::jsonb),
+    'exercise_preferences', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id') from public.exercise_preferences x where x.user_id = v_me), '[]'::jsonb),
+    'load_recommendations', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id') from public.load_recommendations x where x.user_id = v_me), '[]'::jsonb),
+    'weekly_reports', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.week_start) from public.weekly_reports x where x.user_id = v_me), '[]'::jsonb),
+    'adaptation_decisions', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.created_at) from public.adaptation_decisions x where x.user_id = v_me), '[]'::jsonb),
+    'own_exercises', coalesce((select jsonb_agg(to_jsonb(x) - 'owner_id' order by x.created_at, x.id) from public.exercises x where x.owner_id = v_me), '[]'::jsonb),
+    'own_gear', coalesce((select jsonb_agg(to_jsonb(g) - 'user_id' order by g.created_at, g.id) from public.own_gear g where g.user_id = v_me), '[]'::jsonb),
+    'exercise_one_rm', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.measured_on, x.created_at, x.id) from public.exercise_one_rm x where x.user_id = v_me), '[]'::jsonb),
+    'routine_publications', coalesce((select jsonb_agg(to_jsonb(x) - 'owner_id' order by x.published_at, x.id) from public.routine_publications x where x.owner_id = v_me), '[]'::jsonb),
+    'exercise_clearances', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.created_at, x.id) from public.exercise_clearances x where x.user_id = v_me), '[]'::jsonb),
+    'consent_records', coalesce((select jsonb_agg(to_jsonb(x) - 'user_id' order by x.recorded_at, x.id) from public.consent_records x where x.user_id = v_me), '[]'::jsonb)
+  ));
+end;
+$$;
+revoke all on function public.export_my_data() from public, anon;
+grant execute on function public.export_my_data() to authenticated;
+
+-- ---------- 9. Tope diario de cuentas: el día se cuenta en hora de Chile (antes UTC) ----------
+-- _signup_day devuelve el día calendario de Chile (America/Santiago) de un instante: a las 23:30 de Chile ya es "el día
+-- siguiente" en UTC, y el tope se reiniciaba antes de medianoche. enforce_signup_cap lo usa en lugar de UTC. Misma firma.
+create or replace function public._signup_day(p_at timestamptz)
+returns date
+language sql
+immutable
+set search_path = ''
+as $$ select (p_at at time zone 'America/Santiago')::date $$;
+revoke all on function public._signup_day(timestamptz) from public, anon, authenticated;
+
+create or replace function public.enforce_signup_cap()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public._register_signup(public._signup_day(now()));
+  return new;
+end;
+$$;
+revoke all on function public.enforce_signup_cap() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- 034: endurecimiento tras la auditoría de seguridad (registro VULN del 2026-12-21).
+-- Reemplaza funciones con la misma firma (my_partner no cambia: la versión con el correo enmascarado es my_partner_v2) y AGREGA una tabla, funciones, restricciones
+-- y disparadores. Es seguro ejecutarla más de una vez. Reversa: migrations/down/034_hardening.down.sql
+--
+--  * VULN-002 handle_new_user: el metadato del registro (nombre, teléfono, nacimiento, sexo, peso, estatura, país) se
+--    copiaba a profiles pero quedaba también en auth.users.raw_user_meta_data y, por tanto, en cada JWT. Un disparador
+--    BEFORE INSERT en auth.users guarda ese metadato en una variable de la transacción (una por usuario) y lo quita de la fila;
+--    el disparador AFTER existente (handle_new_user) lo lee de ahí y crea el perfil. (El perfil no se puede crear en el
+--    BEFORE: su clave foránea exige que la fila de auth.users ya exista.) Sin la variable (otro origen) usa NEW como antes.
+--    GoTrue hace después un UPDATE con el metadato completo: el disparador también actúa en UPDATE de ese campo y, si el
+--    perfil ya existe, vuelve a quitar las claves. Las cuentas existentes se limpian con un UPDATE de esas claves (los datos
+--    ya están en profiles); si el rol que migra no tiene permiso, solo avisa (hay SQL manual en la documentación).
+--  * VULN-003 topes de longitud (NOT VALID + VALIDATE) en columnas de escritura directa: profiles.country, listas de
+--    health_profiles, place_equipment, injury_records.body_area, routines.goal/place, fitness_goals.measure_kind y
+--    exercise_id de las tablas con escritura directa. Si hay filas anteriores fuera de rango la restricción queda NOT VALID
+--    (rige para lo nuevo) con un aviso.
+--  * VULN-006 publish_routine: el alias solo admite letras latinas (con tildes y ñ), dígitos, espacio, punto y guion; la
+--    lista de bloqueo (dinovance, oficial, admin, soporte) se aplica tras normalizar (tildes, separadores, 0/1/3/4/5).
+--  * VULN-010 invitaciones de pareja: my_partner_v2() devuelve lo mismo que my_partner() más partner_email_masked (correo del emisor enmascarado, solo en la
+--    invitación entrante pendiente) y invite_partner limita a 5 invitaciones por emisor y 24 h (DG010, tabla
+--    partner_invite_log sin acceso directo). mask_email(text) es una función pura.
+--  * VULN-011 delete_my_account: antes de borrar anonimiza routines.shared_by_name de lo que compartí.
+--  * VULN-014 privilegios: se quitan INSERT/UPDATE de partner_links (nada los usa: la escritura es por RPC definer) y todo
+--    lo de app_migrations para authenticated.
+--  * Consentimiento (riesgo de la 033): los disparadores health_consent_guard (health_profiles) e injury_consent_guard
+--    (injury_records) rechazan con DG012, a quien escribe como authenticated, datos de salud sin consentimiento vigente.
+--    En una fila anterior que ya los traía solo se rechaza lo que se CAMBIA a un valor no vacío; vaciar siempre se puede.
+-- Compatibilidad: la app anterior sigue funcionando (my_partner() no cambia; el alias normal pasa).
+
+-- ---------- 0. Funciones auxiliares ----------
+-- Lista de textos acotada: como mucho p_max_n elementos de p_max_len caracteres (para CHECK; no admite subconsultas).
+create or replace function public._text_array_ok(p_a text[], p_max_n integer, p_max_len integer)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_a is null or (cardinality(p_a) <= p_max_n and not exists (select 1 from unnest(p_a) e where char_length(e) > p_max_len));
+$$;
+revoke all on function public._text_array_ok(text[], integer, integer) from public, anon, authenticated;
+grant execute on function public._text_array_ok(text[], integer, integer) to authenticated;
+
+-- Correo enmascarado: 'jose@gmail.com' -> 'jo***@g***.com'. Parte local: 2 letras (1 si tiene menos de 3); dominio: la
+-- inicial y el último tramo. Entradas que no son un correo (sin @, con varios, vacías) devuelven null.
+create or replace function public.mask_email(p_email text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v text := lower(btrim(coalesce(p_email, '')));
+  v_local text;
+  v_domain text;
+  v_tld text;
+begin
+  if v = '' or char_length(v) > 254 or char_length(v) - char_length(replace(v, '@', '')) <> 1 then
+    return null;
+  end if;
+  v_local := split_part(v, '@', 1);
+  v_domain := split_part(v, '@', 2);
+  if v_local = '' or v_domain = '' then
+    return null;
+  end if;
+  v_tld := case when position('.' in v_domain) > 0 then '.' || (regexp_match(v_domain, '([^.]*)$'))[1] else '' end;
+  return left(v_local, case when char_length(v_local) >= 3 then 2 else 1 end) || '***@' || left(v_domain, 1) || '***' || v_tld;
+end;
+$$;
+revoke all on function public.mask_email(text) from public, anon, authenticated;
+
+-- ---------- 1. VULN-002: el metadato de registro no se queda en auth.users ----------
+create or replace function public.scrub_new_user_metadata()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_keys constant text[] := array['full_name', 'phone', 'birth_date', 'gender', 'weight_kg', 'height_cm', 'country'];
+begin
+  if new.raw_user_meta_data is null or not (new.raw_user_meta_data ?| c_keys) then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    -- Una variable por usuario (is_local = true: vive solo en esta transacción), porque una sentencia puede crear varios.
+    perform set_config('dinovance.signup_' || replace(new.id::text, '-', ''), new.raw_user_meta_data::text, true);
+    new.raw_user_meta_data := new.raw_user_meta_data - c_keys;
+  elsif exists (select 1 from public.profiles p where p.id = new.id) then
+    -- GoTrue, después del INSERT, hace un UPDATE con el metadato completo: si el perfil ya existe, los datos ya están
+    -- copiados y se vuelven a quitar.
+    new.raw_user_meta_data := new.raw_user_meta_data - c_keys;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.scrub_new_user_metadata() from public, anon, authenticated;
+drop trigger if exists scrub_user_metadata on auth.users;
+create trigger scrub_user_metadata before insert or update of raw_user_meta_data on auth.users
+  for each row execute function public.scrub_new_user_metadata();
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_meta jsonb;
+begin
+  begin
+    v_meta := coalesce(
+      nullif(current_setting('dinovance.signup_' || replace(new.id::text, '-', ''), true), '')::jsonb,
+      new.raw_user_meta_data, '{}'::jsonb);
+    insert into public.profiles (id, full_name, phone, birth_date, gender, weight_kg, height_cm, country)
+    values (
+      new.id,
+      nullif(left(btrim(v_meta ->> 'full_name'), 120), ''),
+      nullif(left(btrim(v_meta ->> 'phone'), 30), ''),
+      nullif(v_meta ->> 'birth_date', '')::date,
+      nullif(v_meta ->> 'gender', ''),
+      nullif(v_meta ->> 'weight_kg', '')::numeric,
+      nullif(v_meta ->> 'height_cm', '')::numeric,
+      nullif(left(btrim(v_meta ->> 'country'), 60), '')
+    );
+  exception when others then
+    insert into public.profiles (id) values (new.id);
+  end;
+  return new;
+end;
+$$;
+
+-- Cuentas existentes: los datos ya están en profiles; se quitan del metadato (y de los JWT que se emitan desde ahora).
+-- Si el rol que migra no puede escribir en auth.users (Supabase alojado), no se aborta el despliegue: se avisa y la
+-- limpieza se hace a mano con el SQL de respaldo de docs/SEGURIDAD-Y-DATOS.md (sección 6.6).
+do $$
+begin
+  update auth.users u
+     set raw_user_meta_data = u.raw_user_meta_data - array['full_name', 'phone', 'birth_date', 'gender', 'weight_kg', 'height_cm', 'country']
+   where u.raw_user_meta_data ?| array['full_name', 'phone', 'birth_date', 'gender', 'weight_kg', 'height_cm', 'country']
+     and exists (select 1 from public.profiles p where p.id = u.id);
+exception when insufficient_privilege then
+  raise notice 'No se pudo limpiar auth.users.raw_user_meta_data de las cuentas existentes (permiso insuficiente): hazlo a mano, ver docs/SEGURIDAD-Y-DATOS.md 6.6';
+end;
+$$;
+
+-- ---------- 2. VULN-003: topes de longitud (NOT VALID + intento de validar) ----------
+do $$
+declare
+  c record;
+begin
+  for c in
+    select * from (values
+      ('profiles',            'profiles_country_len_check',               'country is null or char_length(country) <= 60'),
+      ('health_profiles',     'health_profiles_places_len_check',         'public._text_array_ok(places, 30, 80)'),
+      ('health_profiles',     'health_profiles_past_activities_len_check', 'public._text_array_ok(past_activities, 30, 80)'),
+      ('health_profiles',     'health_profiles_sports_len_check',         'public._text_array_ok(sports, 30, 80)'),
+      ('health_profiles',     'health_profiles_place_equipment_size_check', 'jsonb_typeof(place_equipment) = ''object'' and pg_column_size(place_equipment) < 8000'),
+      ('injury_records',      'injury_records_body_area_len_check',       'char_length(body_area) <= 60'),
+      ('routines',            'routines_goal_len_check',                  'goal is null or char_length(goal) <= 120'),
+      ('routines',            'routines_place_len_check',                 'place is null or char_length(place) <= 120'),
+      ('fitness_goals',       'fitness_goals_measure_kind_len_check',     'measure_kind is null or char_length(measure_kind) <= 60'),
+      ('fitness_goals',       'fitness_goals_exercise_id_len_check',      'exercise_id is null or char_length(exercise_id) <= 80'),
+      ('adaptation_decisions', 'adaptation_decisions_exercise_id_len_check', 'char_length(exercise_id) <= 80'),
+      ('exercise_load_settings', 'exercise_load_settings_exercise_id_len_check', 'char_length(exercise_id) <= 80'),
+      ('exercise_one_rm',     'exercise_one_rm_exercise_id_len_check',    'char_length(exercise_id) <= 80'),
+      ('exercise_preferences', 'exercise_preferences_exercise_id_len_check', 'char_length(exercise_id) <= 80'),
+      ('exercise_ratings',    'exercise_ratings_exercise_id_len_check',   'char_length(exercise_id) <= 80'),
+      ('load_recommendations', 'load_recommendations_exercise_id_len_check', 'char_length(exercise_id) <= 80'),
+      ('routine_exercises',   'routine_exercises_exercise_id_len_check',  'char_length(exercise_id) <= 80'),
+      ('set_logs',            'set_logs_exercise_id_len_check',           'char_length(exercise_id) <= 80')
+    ) as x(tbl, name, expr)
+  loop
+    if not exists (
+      select 1 from pg_constraint where conname = c.name and conrelid = ('public.' || c.tbl)::regclass
+    ) then
+      execute format('alter table public.%I add constraint %I check (%s) not valid', c.tbl, c.name, c.expr);
+    end if;
+    if exists (
+      select 1 from pg_constraint
+      where conname = c.name and conrelid = ('public.' || c.tbl)::regclass and not convalidated
+    ) then
+      begin
+        execute format('alter table public.%I validate constraint %I', c.tbl, c.name);
+      exception when others then
+        raise notice 'La restricción public.%.% queda NOT VALID: hay filas existentes fuera de rango (%). Corrígelas y ejecuta ALTER TABLE ... VALIDATE CONSTRAINT.', c.tbl, c.name, sqlerrm;
+      end;
+    end if;
+  end loop;
+end;
+$$;
+
+-- ---------- 3. VULN-006: alias de publicación ----------
+create or replace function public.publish_routine(
+  p_routine_id uuid, p_fields text[], p_description text, p_alias text default null)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  c_allowed constant text[] := array['edad', 'sexo', 'peso', 'estatura', 'nivel', 'objetivo', 'dias',
+                                     'lesiones', 'condiciones', 'embarazo'];
+  v_fields text[];
+  v_r public.routines%rowtype;
+  v_desc text;
+  v_alias text;
+  v_payload jsonb;
+  v_snap jsonb;
+  v_own text[];
+  v_id uuid;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if not coalesce((select h.consent_health_data from public.health_profiles h where h.user_id = v_me), false) then
+    raise exception 'Para publicar una rutina debes aceptar el consentimiento de datos de salud en tu perfil'
+      using errcode = 'DG012';
+  end if;
+  if p_fields is not null and (
+       cardinality(p_fields) > 20
+       or exists (select 1 from unnest(p_fields) f where f is null or not (f = any (c_allowed)))) then
+    raise exception 'Campo de datos del creador no permitido' using errcode = '22023';
+  end if;
+  select coalesce(array_agg(distinct f order by f), '{}'::text[]) into v_fields from unnest(coalesce(p_fields, '{}'::text[])) f;
+
+  v_desc := btrim(coalesce(p_description, ''));
+  if char_length(v_desc) > 500 or translate(v_desc, E'\n\r\t', '') ~ '[[:cntrl:]]'
+     or v_desc ~ '[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]' then
+    raise exception 'La descripción admite hasta 500 caracteres, sin caracteres invisibles' using errcode = '22023';
+  end if;
+  v_alias := coalesce(nullif(btrim(p_alias), ''), 'Anónimo');
+  -- Solo letras latinas (con tildes y ñ), dígitos, espacio, punto y guion: sin homógrafos (cirílico, griego...), emojis,
+  -- caracteres de control ni invisibles.
+  if char_length(v_alias) > 40 or v_alias !~ '^[A-Za-z0-9ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇáàâäãéèêëíìîïóòôöõúùûüñç .-]+$' then
+    raise exception 'El nombre público admite hasta 40 caracteres: letras latinas, dígitos, espacio, punto y guion'
+      using errcode = '22023';
+  end if;
+  -- Lista de bloqueo sobre el alias normalizado: minúsculas, sin tildes, sin separadores (espacio, punto, guion) y con los
+  -- dígitos y letras que imitan a otras (0 o, 1 i, 3 e, 4 a, 5 s, 7 t, l i): se pliegan a una sola forma antes de comparar.
+  if translate(lower(translate(v_alias, 'ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ', 'AAAAAEEEEIIIIOOOOOUUUUNC')),
+               'áàâäãéèêëíìîïóòôöõúùûüñç013457l .-', 'aaaaaeeeeiiiiooooouuuuncoieasti')
+       ~ '(dinovance|oficiai|admin|soporte)' then
+    raise exception 'Ese nombre público no está permitido' using errcode = '22023';
+  end if;
+
+  select * into v_r from public.routines r where r.id = p_routine_id and r.user_id = v_me;
+  if not found then
+    raise exception 'Rutina no encontrada' using errcode = 'P0002';
+  end if;
+  -- Un ejercicio propio no existe para las demás cuentas: solo se publican rutinas con ejercicios del catálogo.
+  select array_agg(distinct re.exercise_id order by re.exercise_id) into v_own
+  from public.routine_days d
+  join public.routine_exercises re on re.day_id = d.id
+  join public.exercises e on e.id = re.exercise_id
+  where d.routine_id = p_routine_id and e.owner_id is not null;
+  if v_own is not null then
+    raise exception 'La rutina tiene ejercicios propios: solo se pueden publicar rutinas con ejercicios del catálogo'
+      using errcode = 'DG001', detail = to_json(v_own)::text;
+  end if;
+  if not exists (select 1 from public.routine_days d join public.routine_exercises re on re.day_id = d.id
+                 where d.routine_id = p_routine_id) then
+    raise exception 'La rutina no tiene ejercicios' using errcode = '22023';
+  end if;
+  v_payload := public._routine_structure(p_routine_id);
+
+  -- Instantánea con SOLO los campos elegidos, leídos aquí de los datos reales de quien publica.
+  select jsonb_strip_nulls(jsonb_build_object(
+    'edad',      case when 'edad' = any (v_fields) then public._band(extract(year from age(current_date, p.birth_date)), 5) end,
+    'sexo',      case when 'sexo' = any (v_fields) then p.gender end,
+    'peso_kg',   case when 'peso' = any (v_fields) then public._band(p.weight_kg, 5) end,
+    'estatura_cm', case when 'estatura' = any (v_fields) then public._band(p.height_cm, 5) end,
+    'nivel',     case when 'nivel' = any (v_fields) then h.experience end,
+    'objetivo',  case when 'objetivo' = any (v_fields) then h.goal end,
+    'dias',      case when 'dias' = any (v_fields) then h.days_per_week end,
+    'embarazo',  case when 'embarazo' = any (v_fields) then coalesce(h.pregnancy_status, 'no') end,
+    'lesiones',  case when 'lesiones' = any (v_fields) then coalesce((
+                   select jsonb_agg(jsonb_build_object('zona', i.body_area, 'tipo', i.kind, 'estado', i.status)
+                                    order by i.body_area, i.kind, i.id)
+                   from public.injury_records i where i.user_id = v_me and i.kind <> 'condicion'), '[]'::jsonb) end,
+    'condiciones', case when 'condiciones' = any (v_fields) then jsonb_build_object(
+                   'medica', coalesce(h.has_medical_condition, false),
+                   'afectadas', coalesce((
+                     select jsonb_agg(jsonb_build_object('zona', i.body_area, 'estado', i.status)
+                                      order by i.body_area, i.id)
+                     from public.injury_records i where i.user_id = v_me and i.kind = 'condicion'), '[]'::jsonb)) end
+  )) into v_snap
+  from (select 1) one
+  left join public.profiles p on p.id = v_me
+  left join public.health_profiles h on h.user_id = v_me;
+
+  -- Volver a publicar la misma rutina actualiza su publicación; dos publicaciones simultáneas se serializan.
+  perform pg_advisory_xact_lock(hashtextextended('publish:' || v_me::text, 0));
+  select id into v_id from public.routine_publications where owner_id = v_me and routine_id = p_routine_id;
+  if v_id is not null then
+    -- Volver a publicar sin cambios no mueve la publicación al principio de la lista (updated_at).
+    update public.routine_publications
+       set alias = v_alias, name = left(v_r.name, 120), description = v_desc, payload = v_payload,
+           creator_snapshot = coalesce(v_snap, '{}'::jsonb), require_effort = v_r.require_effort, updated_at = now()
+     where id = v_id
+       and (alias, name, description, payload, creator_snapshot, require_effort)
+           is distinct from (v_alias, left(v_r.name, 120), v_desc, v_payload, coalesce(v_snap, '{}'::jsonb), v_r.require_effort);
+  else
+    insert into public.routine_publications
+      (owner_id, routine_id, alias, name, description, payload, creator_snapshot, require_effort)
+    values (v_me, p_routine_id, v_alias, left(v_r.name, 120), v_desc, v_payload,
+            coalesce(v_snap, '{}'::jsonb), v_r.require_effort)
+    returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+revoke all on function public.publish_routine(uuid, text[], text, text) from public, anon;
+grant execute on function public.publish_routine(uuid, text[], text, text) to authenticated;
+
+-- ---------- 4. VULN-010: correo enmascarado y tope diario de invitaciones ----------
+create table if not exists public.partner_invite_log (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index if not exists partner_invite_log_user_idx on public.partner_invite_log (user_id, created_at desc);
+alter table public.partner_invite_log enable row level security;
+-- Sin políticas ni privilegios: solo invite_partner (SECURITY DEFINER) lee y escribe.
+revoke all on table public.partner_invite_log from public, anon, authenticated;
+
+create or replace function public.invite_partner(p_email text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_other uuid;
+  v_id uuid;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+  if v_email = '' or char_length(v_email) > 254 then
+    raise exception 'Correo no válido' using errcode = '22023';
+  end if;
+  if exists (select 1 from auth.users where id = v_me and lower(email) = v_email) then
+    raise exception 'No puedes vincularte contigo' using errcode = '22023';
+  end if;
+  -- Solo cuentas con el correo confirmado: nadie puede vincularse con un correo ajeno sin demostrar que es suyo.
+  select u.id into v_other from auth.users u
+  where lower(u.email) = v_email and u.email_confirmed_at is not null limit 1;
+  -- Tope diario por emisor (VULN-010): 5 invitaciones que responden (incluidas las neutras) en 24 horas. Los intentos que
+  -- fallan después revierten su fila del registro. Se serializa por emisor para que dos llamadas simultáneas no se pasen.
+  perform pg_advisory_xact_lock(hashtextextended('invite:' || v_me::text, 0));
+  delete from public.partner_invite_log where user_id = v_me and created_at < now() - interval '2 days';
+  if (select count(*) from public.partner_invite_log
+      where user_id = v_me and created_at > now() - interval '24 hours') >= 5 then
+    raise exception 'Llegaste al máximo de 5 invitaciones de pareja por día' using errcode = 'DG010', detail = 'partner_invite_log';
+  end if;
+  insert into public.partner_invite_log (user_id) values (v_me);
+  -- Las invitaciones pendientes caducadas (7 días) no bloquean a nadie: se borran.
+  delete from public.partner_links l
+  where l.status = 'pendiente' and l.created_at < now() - interval '7 days'
+    and (v_me in (l.requester_id, l.partner_id) or (v_other is not null and v_other in (l.requester_id, l.partner_id)));
+  -- Errores que solo dependen de quien invita: vínculo aceptado, o ya tiene una invitación enviada pendiente.
+  if exists (select 1 from public.partner_links
+             where requester_id = v_me or (status = 'aceptada' and partner_id = v_me)) then
+    raise exception 'Ya tienes un vínculo de pareja' using errcode = '23505';
+  end if;
+  -- Respuesta neutra (un id cualquiera) si no existe, no está confirmada, ya tiene pareja o ya recibió 5
+  -- invitaciones pendientes. Una invitación pendiente de un tercero NO impide invitarla.
+  if v_other is null
+     or exists (select 1 from public.partner_links where status = 'aceptada' and v_other in (requester_id, partner_id))
+     or (select count(*) from public.partner_links where status = 'pendiente' and partner_id = v_other) >= 5 then
+    return gen_random_uuid();
+  end if;
+  insert into public.partner_links (requester_id, partner_id) values (v_me, v_other)
+  on conflict do nothing
+  returning id into v_id;
+  return coalesce(v_id, gen_random_uuid());
+end;
+$$;
+
+-- my_partner() NO cambia (la app anterior la sigue usando y las migraciones 017/019/028 se reaplican sin error: cambiar su
+-- tipo de retorno lo impediría). La versión con el correo enmascarado es my_partner_v2().
+create or replace function public.my_partner_v2()
+returns table (
+  link_id uuid,
+  partner_user_id uuid,
+  partner_name text,
+  status text,
+  i_invited boolean,
+  i_share boolean,
+  partner_shares boolean,
+  partner_email_masked text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    l.id,
+    case
+      when l.status = 'pendiente' and l.requester_id = auth.uid() then null
+      when l.requester_id = auth.uid() then l.partner_id
+      else l.requester_id
+    end,
+    case
+      when l.status = 'pendiente' and l.requester_id = auth.uid() then 'Invitación pendiente'
+      else coalesce(nullif(p.full_name, ''), 'Tu pareja')
+    end,
+    l.status,
+    l.requester_id = auth.uid(),
+    case when l.requester_id = auth.uid() then l.requester_shares_stats else l.partner_shares_stats end,
+    case when l.requester_id = auth.uid() then l.partner_shares_stats else l.requester_shares_stats end,
+    -- Solo en la invitación ENTRANTE pendiente: el correo de quien invita, enmascarado (nunca completo).
+    case when l.status = 'pendiente' and l.requester_id <> auth.uid() then public.mask_email(u.email) end
+  from public.partner_links l
+  left join public.profiles p
+    on p.id = case when l.requester_id = auth.uid() then l.partner_id else l.requester_id end
+  left join auth.users u
+    on u.id = l.requester_id
+  where auth.uid() in (l.requester_id, l.partner_id)
+    and (l.status = 'aceptada' or l.created_at > now() - interval '7 days')
+  order by (l.status = 'aceptada') desc, l.created_at desc;
+$$;
+
+revoke all on function public.invite_partner(text) from public, anon;
+revoke all on function public.my_partner_v2() from public, anon;
+grant execute on function public.invite_partner(text) to authenticated;
+grant execute on function public.my_partner_v2() to authenticated;
+
+-- ---------- 5. VULN-011: borrar la cuenta anonimiza el nombre en lo compartido ----------
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_me uuid := auth.uid();
+  r record;
+  v_name text;
+begin
+  if v_me is null then
+    raise exception 'Sin sesión' using errcode = '42501';
+  end if;
+
+  -- VULN-011: las rutinas que compartí con mi pareja guardan mi nombre (shared_by_name) y la clave foránea shared_from
+  -- pasa a null al borrar la cuenta: se anonimiza ANTES, mientras todavía se pueden identificar.
+  update public.routines set shared_by_name = 'tu pareja' where shared_from = v_me and shared_by_name is distinct from 'tu pareja';
+
+  -- Ejercicios propios que usa otra persona (la pareja): se traspasan a quien los usa.
+  for r in
+    select e.id, e.name, h.user_id as heir
+    from public.exercises e
+    cross join lateral (
+      select u.user_id from public._exercise_usage(e.id) u
+      where u.user_id <> v_me
+      order by u.user_id::text
+      limit 1
+    ) h
+    where e.owner_id = v_me
+  loop
+    v_name := r.name;
+    if exists (select 1 from public.exercises x where x.owner_id = r.heir and lower(x.name) = lower(v_name)) then
+      v_name := left(r.name, 40) || ' (traspasado)';
+    end if;
+    if exists (select 1 from public.exercises x where x.owner_id = r.heir and lower(x.name) = lower(v_name)) then
+      v_name := left(r.name, 40) || ' (traspasado ' || substr(md5(r.id), 1, 4) || ')';
+    end if;
+    update public.exercises
+    set owner_id = r.heir, visibility = 'personal', images = '{}', name = v_name
+    where id = r.id;
+  end loop;
+
+  -- Orden explícito: las claves foráneas hacia exercises no tienen cascada, y en la cascada de auth.users la
+  -- fila del ejercicio podría borrarse antes que las rutinas o series que lo usan. Se quita primero lo que
+  -- referencia a mis ejercicios (rutinas, entrenamientos con sus series, calificaciones, preferencias)...
+  delete from public.workout_logs where user_id = v_me;
+  delete from public.exercise_ratings where user_id = v_me;
+  delete from public.routines where user_id = v_me;
+  delete from public.exercise_preferences where user_id = v_me;
+  -- ...luego mis ejercicios propios que quedan (los que usa otra persona ya se traspasaron)...
+  delete from public.exercises where owner_id = v_me;
+  -- ...y la cascada de claves foráneas borra el resto (perfil, salud, mensajes, vínculo de pareja...).
+  delete from auth.users where id = v_me;
+end;
+$$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------- 6. VULN-014: privilegios mínimos ----------
+-- partner_links: la escritura es por RPC definer y el cliente solo borra (política vinculo_borrar).
+revoke insert, update on table public.partner_links from authenticated;
+-- app_migrations: solo la gestiona el despliegue (service_role / postgres).
+revoke all on table public.app_migrations from authenticated;
+
+-- ---------- 7. Consentimiento de salud exigido por la base ----------
+-- Solo actúa sobre escrituras hechas como authenticated (cliente o RPC SECURITY INVOKER como save_onboarding); las RPC
+-- SECURITY DEFINER, service_role y las migraciones quedan fuera. Código DG012 (el mismo de publish_routine).
+create or replace function public._health_consent_guard()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  -- Filas de otra persona: no es asunto de esta guarda; la política de RLS las rechaza (42501).
+  if current_user <> 'authenticated' or new.user_id is distinct from auth.uid() then
+    return new;
+  end if;
+  if tg_table_name = 'injury_records' then
+    if not exists (select 1 from public.health_profiles h where h.user_id = new.user_id and h.consent_health_data) then
+      raise exception 'Para guardar datos de salud debes aceptar el consentimiento de datos de salud' using errcode = 'DG012';
+    end if;
+    return new;
+  end if;
+  -- health_profiles. En un INSERT ... ON CONFLICT la fila nueva puede no traer la clave de consentimiento: si ya existe
+  -- una fila con consentimiento, ese consentimiento sigue vigente (el UPDATE posterior vuelve a validar).
+  if new.consent_health_data
+     or (tg_op = 'INSERT' and exists (select 1 from public.health_profiles h where h.user_id = new.user_id and h.consent_health_data)) then
+    return new;
+  end if;
+  if (new.pregnancy_status <> 'no' and (tg_op = 'INSERT' or new.pregnancy_status is distinct from old.pregnancy_status))
+     or (new.has_medical_condition and (tg_op = 'INSERT' or new.has_medical_condition is distinct from old.has_medical_condition))
+     or (nullif(btrim(new.medical_notes), '') is not null and (tg_op = 'INSERT' or new.medical_notes is distinct from old.medical_notes))
+     or (new.sleep_hours is not null and (tg_op = 'INSERT' or new.sleep_hours is distinct from old.sleep_hours))
+     or (new.stress_level is not null and (tg_op = 'INSERT' or new.stress_level is distinct from old.stress_level))
+     or (new.nutrition_phase is not null and (tg_op = 'INSERT' or new.nutrition_phase is distinct from old.nutrition_phase)) then
+    raise exception 'Para guardar datos de salud debes aceptar el consentimiento de datos de salud' using errcode = 'DG012';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public._health_consent_guard() from public, anon, authenticated;
+
+drop trigger if exists health_consent_guard on public.health_profiles;
+create trigger health_consent_guard before insert or update on public.health_profiles
+  for each row execute function public._health_consent_guard();
+drop trigger if exists injury_consent_guard on public.injury_records;
+create trigger injury_consent_guard before insert or update on public.injury_records
+  for each row execute function public._health_consent_guard();
+
+notify pgrst, 'reload schema';

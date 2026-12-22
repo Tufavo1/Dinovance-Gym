@@ -9,6 +9,8 @@ export interface ForegroundShowOptions {
   title: string;
   /** Epoch ms. Solo en 'rest'. */
   restEndsAt?: number;
+  /** Ruta del entrenamiento en curso: la notificación lleva ahí al tocarla. Solo rutas de entrenar. */
+  url?: string;
 }
 
 /**
@@ -19,6 +21,8 @@ export interface ForegroundShowOptions {
 export interface WorkoutForegroundPlugin {
   show(options: ForegroundShowOptions): Promise<{ ok: boolean }>;
   stop(): Promise<{ ok: boolean }>;
+  /** ¿Se llegó tocando la notificación? Responde una sola vez y limpia la marca. */
+  consumeOpenRequest(): Promise<{ open: boolean; url: string }>;
 }
 
 export const WorkoutForeground = registerPlugin<WorkoutForegroundPlugin>('WorkoutForeground');

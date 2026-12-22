@@ -62,6 +62,9 @@ export class AuthService {
       .then(({ data }) => {
         this.apply(data.session);
       })
+      // Si la sesión guardada no se puede leer, la app igual arranca (modo invitado): las guardas esperan
+      // esta promesa y, si rechazara, la pantalla quedaría en blanco. No se registra el error (datos de sesión).
+      .catch(() => this.apply(null))
       .then(() => recoveryEvent);
     // Importante: aquí no se llama a Supabase de forma asíncrona; solo se guarda la sesión y se
     // limpia el almacenamiento local (operaciones síncronas).

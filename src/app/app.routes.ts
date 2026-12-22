@@ -15,6 +15,11 @@ import { recoveryGuard } from './pages/reset/recovery.guard';
 
 export const routes: Routes = [
   {
+    // Política de privacidad: pública, se abre con y sin sesión (y en modo invitado).
+    path: 'privacidad',
+    loadComponent: () => import('./pages/privacy/privacy.page').then((m) => m.PrivacyPage),
+  },
+  {
     path: 'login',
     canActivate: [guestGuard],
     loadComponent: () => import('./pages/login/login.page').then((m) => m.LoginPage),

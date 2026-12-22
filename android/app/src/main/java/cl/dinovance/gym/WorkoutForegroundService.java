@@ -38,6 +38,9 @@ public class WorkoutForegroundService extends Service {
     static final String EXTRA_PHASE = "phase";
     static final String EXTRA_TITLE = "title";
     static final String EXTRA_REST_ENDS_AT = "restEndsAt";
+    static final String EXTRA_URL = "url";
+    /** Marca del PendingIntent de la notificación: la app lo lee para volver al entrenamiento en curso. */
+    static final String EXTRA_OPEN_WORKOUT = "cl.dinovance.gym.workout.OPEN";
 
     static final String CHANNEL_ONGOING = "dg_workout_ongoing";
     static final String CHANNEL_REST_DONE = "dg_rest_done";
@@ -48,11 +51,30 @@ public class WorkoutForegroundService extends Service {
     /** Un descanso nunca supera esto: protege el WakeLock de una hora de fin absurda. */
     static final long MAX_REST_MS = 15L * 60_000L;
     static final long ALERT_TIMEOUT_MS = 60_000L;
+    /**
+     * Sin ninguna actualización de la app durante este tiempo, el servicio se detiene solo: no deja
+     * "Entrenando" eternamente. La app (JS) ya corta a los 30 min; esto es la red de seguridad si el
+     * WebView estuviera dormido. Cada SHOW reinicia el plazo.
+     */
+    static final long IDLE_TIMEOUT_MS = 35L * 60_000L;
+
+    /** Hay (o se pidió) un servicio en marcha. Permite que stop() no arranque uno solo para detenerlo. */
+    static volatile boolean requested = false;
+    /** La app está visible: el aviso de fin de descanso no suena si ya estás mirando la pantalla. */
+    static volatile boolean appInForeground = true;
+
+    /** Ruta de un entrenamiento (propia o de invitado) o vacío: nada más se acepta como destino. */
+    static String sanitizeUrl(String raw) {
+        if (raw == null) return "";
+        return raw.matches("^/(invitado/)?entrenar/[A-Za-z0-9_-]{1,64}$") ? raw : "";
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private Runnable restDone;
+    private Runnable idleStop;
     private String title = "";
+    private String url = "";
 
     /** Fase válida o "other". */
     static String sanitizePhase(String phase) {
@@ -78,6 +100,7 @@ public class WorkoutForegroundService extends Service {
         }
         String phase = sanitizePhase(intent.getStringExtra(EXTRA_PHASE));
         title = sanitizeTitle(intent.getStringExtra(EXTRA_TITLE));
+        url = sanitizeUrl(intent.getStringExtra(EXTRA_URL));
         long restEndsAt = intent.getLongExtra(EXTRA_REST_ENDS_AT, 0L);
         long remaining = restEndsAt - System.currentTimeMillis();
         boolean resting = "rest".equals(phase) && remaining > 0 && remaining <= MAX_REST_MS;
@@ -89,6 +112,7 @@ public class WorkoutForegroundService extends Service {
         startInForeground(notification);
 
         if (resting) scheduleRestDone(remaining);
+        scheduleIdleStop();
         return START_NOT_STICKY;
     }
 
@@ -100,6 +124,8 @@ public class WorkoutForegroundService extends Service {
 
     @Override
     public void onDestroy() {
+        requested = false;
+        cancelIdleStop();
         cancelPendingAlert();
         cancelRestDoneNotification();
         super.onDestroy();
@@ -120,6 +146,9 @@ public class WorkoutForegroundService extends Service {
         Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (launch == null) launch = new Intent();
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Al tocar la notificación la app vuelve al entrenamiento en curso, no al inicio.
+        launch.putExtra(EXTRA_OPEN_WORKOUT, true);
+        launch.putExtra(EXTRA_URL, url);
         return PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -131,7 +160,8 @@ public class WorkoutForegroundService extends Service {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(resting, restEndsAt))
             .setPriority(NotificationCompat.PRIORITY_LOW);
         if (resting) {
             b.setContentTitle("Descanso")
@@ -147,6 +177,28 @@ public class WorkoutForegroundService extends Service {
         return b.build();
     }
 
+    /**
+     * Versión que se ve en la pantalla bloqueada: genérica, sin el nombre del ejercicio (puede ser un ejercicio
+     * propio con datos de salud). Solo dice "Entrenando" o "Descanso" con la cuenta regresiva.
+     */
+    private Notification publicVersion(boolean resting, long restEndsAt) {
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ONGOING)
+            .setSmallIcon(R.drawable.ic_stat_workout)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW);
+        if (resting) {
+            b.setContentTitle("Descanso")
+                .setShowWhen(true)
+                .setWhen(restEndsAt)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true);
+        } else {
+            b.setContentTitle("Entrenando").setShowWhen(false);
+        }
+        return b.build();
+    }
+
     private void scheduleRestDone(long delayMs) {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
@@ -155,7 +207,8 @@ public class WorkoutForegroundService extends Service {
             wakeLock.acquire(delayMs + 10_000L);
         }
         restDone = () -> {
-            publishRestDone();
+            // Con la app a la vista (volviste antes de que acabara) la propia pantalla avisa: sin notificación.
+            if (!appInForeground) publishRestDone();
             // Vuelve a "Entrenando": el cronómetro ya llegó a cero.
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.notify(ID_ONGOING, buildOngoing(false, 0L));
@@ -174,7 +227,11 @@ public class WorkoutForegroundService extends Service {
             .setAutoCancel(true)
             .setTimeoutAfter(ALERT_TIMEOUT_MS)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(new NotificationCompat.Builder(this, CHANNEL_REST_DONE)
+                .setSmallIcon(R.drawable.ic_stat_workout)
+                .setContentTitle("Descanso terminado")
+                .build())
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .build();
@@ -199,12 +256,27 @@ public class WorkoutForegroundService extends Service {
         releaseWakeLock();
     }
 
+    private void scheduleIdleStop() {
+        cancelIdleStop();
+        idleStop = this::shutdown;
+        handler.postDelayed(idleStop, IDLE_TIMEOUT_MS);
+    }
+
+    private void cancelIdleStop() {
+        if (idleStop != null) {
+            handler.removeCallbacks(idleStop);
+            idleStop = null;
+        }
+    }
+
     private void releaseWakeLock() {
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         wakeLock = null;
     }
 
     private void shutdown() {
+        requested = false;
+        cancelIdleStop();
         cancelPendingAlert();
         cancelRestDoneNotification();
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -220,14 +292,14 @@ public class WorkoutForegroundService extends Service {
         ongoing.setSound(null, null);
         ongoing.enableVibration(false);
         ongoing.setShowBadge(false);
-        ongoing.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        ongoing.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(ongoing);
 
         NotificationChannel done = new NotificationChannel(CHANNEL_REST_DONE, "Fin del descanso", NotificationManager.IMPORTANCE_HIGH);
         done.setDescription("Avisa con sonido y vibración cuando termina el descanso.");
         done.enableVibration(true);
         done.setShowBadge(false);
-        done.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        done.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         nm.createNotificationChannel(done);
     }
 }

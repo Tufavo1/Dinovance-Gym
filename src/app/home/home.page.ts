@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AlertController } from '@ionic/angular/alert-controller';
 import { IonButton } from '@ionic/angular/ion-button';
@@ -30,6 +30,7 @@ import { goalLabel } from '../shared/goal-label';
 import { count, plural } from '../shared/plural';
 import { requestErrorText } from '../shared/request-feedback';
 import { SkeletonComponent } from '../shared/skeleton.component';
+import { PolicyUpdateSheetComponent } from '../shared/policy-update-sheet.component';
 import { StateMessageComponent } from '../shared/state-message.component';
 import { TabBarComponent } from '../shared/tab-bar.component';
 
@@ -66,9 +67,11 @@ const WEEK_DAYS = [
     HeaderActionsComponent,
     SkeletonComponent,
     StateMessageComponent,
+    PolicyUpdateSheetComponent,
   ],
 })
 export class HomePage implements ViewWillEnter {
+  private readonly policySheet = viewChild(PolicyUpdateSheetComponent);
   private readonly profiles = inject(ProfileService);
   private readonly routines = inject(RoutineService);
   private readonly workouts = inject(WorkoutService);
@@ -207,6 +210,7 @@ export class HomePage implements ViewWillEnter {
   /** Se recarga cada vez que se vuelve a Inicio (por ejemplo, después de terminar un día). */
   ionViewWillEnter() {
     void this.load();
+    void this.policySheet()?.check();
   }
 
   async refresh(ev: RefresherCustomEvent) {
@@ -225,6 +229,7 @@ export class HomePage implements ViewWillEnter {
     void this.workouts
       .flushPending()
       .then((r) => this.unsupportedCount.set(r.unsupported))
+      // Auxiliar: el envío pendiente se reintenta solo; la carga principal no depende de él.
       .catch(() => undefined)
       .finally(() => this.rejectedCount.set(this.workouts.rejectedWorkouts().length));
     try {
@@ -236,6 +241,7 @@ export class HomePage implements ViewWillEnter {
       this.progress.set(routine && !offline ? await this.workouts.progress(routine) : null);
       // Análisis semanal automático: cierra en segundo plano los informes de las semanas ya
       // terminadas que falten (no hay tarea programada en el servidor).
+      // Auxiliar: los informes faltantes se vuelven a intentar en la próxima visita.
       if (!offline) void this.reports.ensureReports().catch(() => undefined);
       this.accessDenied.set(false);
     } catch (error) {

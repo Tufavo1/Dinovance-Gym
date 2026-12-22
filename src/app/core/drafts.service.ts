@@ -14,7 +14,8 @@ export interface UserDrafts {
   /** Persona dueña de estos borradores (null = sin sesión: no se guarda ni se lee nada). */
   readonly owner: string | null;
   get<T>(name: string): T | null;
-  set(name: string, value: unknown): void;
+  /** true si quedó guardado (o no había nada que guardar); false si el almacenamiento falló (p. ej. lleno). */
+  set(name: string, value: unknown): boolean;
   remove(name: string): void;
 }
 
@@ -25,9 +26,7 @@ export function userDrafts(owner: string | null): UserDrafts {
   return {
     owner,
     get: <T>(name: string) => (owner ? localStore.get<T>(keyOf(owner, name)) : null),
-    set: (name, value) => {
-      if (owner) localStore.set(keyOf(owner, name), value);
-    },
+    set: (name, value) => (owner ? localStore.set(keyOf(owner, name), value) : true),
     remove: (name) => {
       if (owner) localStore.remove(keyOf(owner, name));
     },

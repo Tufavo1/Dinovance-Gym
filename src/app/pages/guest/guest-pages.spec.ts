@@ -128,6 +128,15 @@ describe('cuestionario temporal del invitado', () => {
     });
   });
 
+  it('dice que las respuestas no salen del teléfono y enlaza a la política', async () => {
+    await setup();
+    const f = TestBed.createComponent(GuestQuizPage);
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Tus respuestas no salen de este teléfono.');
+    expect(el.querySelector('a[href="/privacidad"]')).not.toBeNull();
+  });
+
   it('no vuelve a direcciones fuera del invitado', async () => {
     const { navigate } = await setup({ snapshot: { queryParamMap: { get: () => 'https://malo.example/x' } } });
     const f = TestBed.createComponent(GuestQuizPage);
@@ -334,6 +343,13 @@ describe('barra de pestañas y "Tú" del invitado', () => {
     expect(text.indexOf('Crear cuenta')).toBeLessThan(text.indexOf('Apariencia'));
     for (const t of ['Cómo funciona', 'Apariencia', 'Versión de la app']) expect(text).toContain(t);
     expect(text).not.toContain('Mis respuestas');
+  });
+
+  it('"Tú" del invitado enlaza a la política de privacidad', async () => {
+    await setup();
+    const f = TestBed.createComponent(GuestMePage);
+    await settle(f);
+    expect((f.nativeElement as HTMLElement).querySelector('a[href="/privacidad"]')).not.toBeNull();
   });
 
   it('"Tú" ofrece "Mis respuestas" solo si ya respondió el cuestionario', async () => {

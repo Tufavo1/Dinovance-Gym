@@ -15,10 +15,18 @@ updates:
           - '@angular-eslint/*'
       ionic:
         patterns: ['@ionic/*', 'ionicons']
+      capacitor:
+        patterns:
+          - '@capacitor/*'
+          - '@capacitor-community/*'
       desarrollo:
         dependency-type: development
         update-types: [minor, patch]
         exclude-patterns:
+          - '@capacitor/*'
+          - '@capacitor-community/*'
+          - '@ionic/*'
+          - 'ionicons'
           - '@angular/*'
           - '@angular-devkit/*'
           - '@schematics/angular'
@@ -28,3 +36,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      acciones:
+        patterns: ['*']

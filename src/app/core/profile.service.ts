@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 import type { EffortScale } from './training/effort-scale';
 import type { HealthInput, HealthProfile, InjuryDraft, InjuryRecord, Profile, TrainingMode } from './models';
+import { PRIVACY_POLICY_VERSION } from './privacy-policy-version';
 import { SupabaseService } from './supabase.service';
 
 @Injectable({ providedIn: 'root' })
@@ -59,8 +60,12 @@ export class ProfileService {
    */
   async saveOnboarding(health: HealthInput, injuries: InjuryDraft[]): Promise<void> {
     if (!this.auth.user()?.id) throw new Error('Sin sesión');
+    // Al dar el consentimiento de salud se envía la versión vigente de la política; la fecha la pone el servidor.
+    const payload: HealthInput = health.consent_health_data
+      ? { ...health, consent_health_version: health.consent_health_version ?? PRIVACY_POLICY_VERSION }
+      : health;
     const { error } = await this.sb.rpc('save_onboarding', {
-      p_health: health,
+      p_health: payload,
       p_injuries: injuries.map((i) => ({
         body_area: i.body_area,
         kind: i.kind,

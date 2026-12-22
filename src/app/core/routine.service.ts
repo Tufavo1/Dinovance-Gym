@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 
 import { AuthService } from './auth.service';
 import { PLACE_PRESETS } from './equipment';
@@ -124,6 +124,9 @@ export class RoutineService {
   private readonly clearanceService = inject(ExerciseClearanceService);
   private readonly progression = inject(ProgressionService);
 
+  /** Verdadero si un guardado salió bien pero no se pudo refrescar la copia local: se reintenta al volver. */
+  readonly snapshotStale = signal(false);
+
   /**
    * Rutina activa. Ante una falla transitoria usa la copia guardada, si está disponible.
    * Un rechazo de acceso invalida la copia de esa cuenta.
@@ -142,6 +145,7 @@ export class RoutineService {
       if (error) throw postgrestFailure(error, status);
       const routine = data ? normalize(data as unknown as StoredRoutine) : null;
       this.saveSnapshot(routine);
+      this.snapshotStale.set(false);
       return { routine, offline: false };
     } catch (error) {
       if (snapshotKey !== this.snapshotKey()) throw new RoutineReadAccountChangedError();
@@ -195,7 +199,9 @@ export class RoutineService {
     if (missing.length > 0) throw new MissingRoutineDataError(missing);
 
     // La rutina tiene en cuenta el historial real de ESTA persona y lo que ya trae su rutina actual.
+    // Auxiliar: sin historial la rutina se arma igual con el perfil.
     input.history = await this.trainingHistory().catch(() => undefined);
+    // Auxiliar: sin la rutina actual solo se pierde evitar repetir sus ejercicios.
     const active = await this.loadActive().catch(() => null);
     input.previous = active?.routine?.routine_days.flatMap((d) => d.routine_exercises.map((e) => e.exercise_id)) ?? [];
     const generated = generateRoutine(input);
@@ -228,7 +234,21 @@ export class RoutineService {
       p_routine: persistableForUpdate(routine),
     });
     if (error) throw error;
-    if (this.readSnapshot()?.routine.id === id) await this.loadActive().catch(() => undefined);
+    if (this.readSnapshot()?.routine.id === id) await this.refreshSnapshot();
+  }
+
+  /**
+   * Tras guardar en el servidor, trae la rutina de nuevo. Si falla, la copia local ya es vieja: se descarta (no se
+   * ofrece sin conexión como si estuviera al día) y se marca para que la próxima carga la reintente.
+   */
+  private async refreshSnapshot(): Promise<void> {
+    try {
+      await this.loadActive();
+    } catch {
+      const key = this.snapshotKey();
+      if (key) localStore.remove(key);
+      this.snapshotStale.set(true);
+    }
   }
 
   /** La rutina guardada como `GeneratedRoutine` editable (con el id de cada día). Ver `storedToEditable`. */
@@ -290,7 +310,7 @@ export class RoutineService {
     if (error) throw error;
     this.avoidCache = null;
     // Refresca la copia local para que el cambio se vea también sin conexión.
-    await this.loadActive().catch(() => undefined);
+    await this.refreshSnapshot();
   }
 
   /** Reemplaza todos los ejercicios de un día (agregar, quitar, reordenar o cambiar series). */
@@ -301,7 +321,7 @@ export class RoutineService {
       p_minutes: minutes,
     });
     if (error) throw error;
-    await this.loadActive().catch(() => undefined);
+    await this.refreshSnapshot();
   }
 
   /** Ejercicios que sirven a la persona en este lugar y prescripción recomendada para uno nuevo. */

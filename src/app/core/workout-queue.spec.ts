@@ -150,4 +150,47 @@ describe('Cola de entrenamientos: versión, contadores, descarte y vaciado autom
       expect(rpc).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('retiro del consentimiento: pendientes sin datos de salud', () => {
+    it('vacía zonas, nota y puntaje de molestia de los pendientes del usuario actual y conserva el resto', async () => {
+      const svc = TestBed.inject(WorkoutService);
+      replies = [reply(0), reply(0)];
+      const withPain = (n: number) =>
+        payload(n, { discomfort_areas: ['rodilla', 'hombro'], discomfort_note: 'me duele', discomfort_score: 6 });
+      await svc.saveSession(withPain(1));
+      await svc.saveSession(withPain(2));
+      const other = `avanza.pending-workouts.otra-persona`;
+      localStorage.setItem(other, JSON.stringify([withPain(3)]));
+
+      expect(svc.clearHealthDataFromPending()).toBe(2);
+
+      for (const p of stored()) {
+        expect(p.discomfort_areas).toEqual([]);
+        expect(p.discomfort_note).toBeNull();
+        expect(p.discomfort_score).toBeNull();
+        expect(p.sets).toHaveLength(1);
+        expect(p.client_id).toBeTruthy();
+      }
+      expect(svc.pendingCount()).toBe(2);
+      expect(JSON.parse(localStorage.getItem(other)!)[0].discomfort_areas).toEqual(['rodilla', 'hombro']);
+    });
+
+    it('lo que se envía después ya no lleva datos de salud', async () => {
+      const svc = TestBed.inject(WorkoutService);
+      replies = [reply(0)];
+      await svc.saveSession(payload(1, { discomfort_areas: ['rodilla'], discomfort_note: 'x' }));
+      svc.clearHealthDataFromPending();
+      await svc.flushPending();
+      const sent = (rpc.mock.calls.at(-1)?.[1] as { p_workout: Record<string, unknown> }).p_workout;
+      expect(sent['discomfort_areas']).toEqual([]);
+      expect(sent['discomfort_note']).toBeNull();
+    });
+
+    it('sin sesión o sin pendientes no hace nada y devuelve 0', () => {
+      const svc = TestBed.inject(WorkoutService);
+      expect(svc.clearHealthDataFromPending()).toBe(0);
+      user.set(null);
+      expect(svc.clearHealthDataFromPending()).toBe(0);
+    });
+  });
 });

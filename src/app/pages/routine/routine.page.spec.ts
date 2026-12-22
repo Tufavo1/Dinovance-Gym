@@ -107,4 +107,23 @@ describe('RoutinePage', () => {
     expect(pickerContext).toHaveBeenCalledTimes(1);
     expect(page.draft().map((e) => e.exercise_id)).toEqual(['own-1']);
   });
+
+  it('ERR-005: si la carga falla muestra el error y Reintentar vuelve a cargar', async () => {
+    Element.prototype.scrollTo = () => undefined;
+    const loadActive = vi
+      .fn()
+      .mockRejectedValueOnce({ status: 503, message: 'detalle interno' })
+      .mockResolvedValue({ routine: broken, offline: false });
+    const fixture = setup({ loadActive });
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(fixture.componentInstance.loading()).toBe(false));
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const alert = el.querySelector('app-state-message [role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).not.toContain('detalle interno');
+    (alert?.querySelector('ion-button') as HTMLElement).click();
+    await vi.waitFor(() => expect(loadActive).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(fixture.componentInstance.loadError()).toBe(''));
+  });
 });

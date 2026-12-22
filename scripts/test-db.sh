@@ -11,6 +11,12 @@
 #
 # Uso:  scripts/test-db.sh            (requiere `npm run db:start`)
 #       MIGRATIONS_BASE=012 scripts/test-db.sh   (migraciones que ya trae la base copiada)
+#       TEST_DB_BOOTSTRAP=1 scripts/test-db.sh   (CI: base Supabase recién creada, ver abajo)
+#
+# TEST_DB_BOOTSTRAP=1: si la base `postgres` del contenedor no tiene public.health_profiles (está
+# vacía de nuestro esquema), carga primero supabase/tests/base/000_base_012.sql (esquema en la 012 +
+# catálogo público, sin datos personales). Si ya tiene el esquema (la base local del dueño) no hace
+# nada. Solo usar en CI o en un stack desechable: escribe en `postgres`.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +62,15 @@ snapshot_fns() {
 PRE026=""
 PRE028=""
 PRE031=""
+PRE033=""
+PRE034=""
+# Funciones que la reversa de la 034 debe dejar idénticas a como estaban antes de aplicarla.
+SNAP_FNS_034="'handle_new_user','publish_routine','invite_partner','my_partner','delete_my_account'"
+snapshot_fns_034() {
+  psqlc -d "$DB" -At -c "select p.oid::regprocedure::text || ' ' || md5(pg_get_functiondef(p.oid))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ($SNAP_FNS_034) order by 1"
+}
 # Funciones que la reversa de la 031 debe dejar idénticas a como estaban antes de aplicarla.
 SNAP_FNS_031="'_exercise_restrictions_for','save_routine','update_routine','log_workout','share_routine_with_partner','accept_routine_share','export_my_data','import_my_workouts'"
 snapshot_fns_031() {
@@ -71,6 +86,8 @@ apply_migrations() {
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 026_* ]] && PRE026="$(snapshot_fns)"
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 028_* ]] && PRE028="$(snapshot_fns)"
     [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 031_* ]] && PRE031="$(snapshot_fns_031)"
+    [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 033_* ]] && PRE033="$(snapshot_fns_031)$(snapshot_fns)"
+    [[ "$tag" == "1.ª pasada" && "$(basename "$f")" == 034_* ]] && PRE034="$(snapshot_fns_034)"
     run_step "$tag $(basename "$f")" --single-transaction -o /dev/null < "$f"
   done
 }
@@ -81,6 +98,19 @@ run_tests() {
     run_step "$tag $(basename "$t")" -At < "$t" && grep -v '^NOTICE' <<< "$LAST_OUT" | tail -1 | sed 's/^/        /'
   done
 }
+
+# Base vacía (CI): construir el estado de la migración 012 una sola vez.
+if [[ "${TEST_DB_BOOTSTRAP:-}" == "1" ]]; then
+  has="$(psqlc -d postgres -At -c "select to_regclass('public.health_profiles') is not null")" || exit 1
+  if [[ "$has" == "f" ]]; then
+    echo "0/5 Base vacía: cargando el estado base de la migración 012…"
+    if ! out="$(psqlc -d postgres -o /dev/null < "$ROOT/supabase/tests/base/000_base_012.sql" 2>&1)"; then
+      echo "No se pudo cargar la base de la 012:" >&2; echo "$out" >&2; exit 1
+    fi
+  else
+    echo "   (TEST_DB_BOOTSTRAP: la base ya tiene el esquema; no se carga nada)"
+  fi
+fi
 
 echo "0/5 Reglas de seguridad: el SQL debe coincidir con contraindications.ts…"
 node "$ROOT/scripts/build-safety-sql.mjs" --check >/dev/null 2>&1 || { echo "   FALLA  020_safety_validation.sql desactualizado" >&2; FAILED+=("safety --check"); }
@@ -166,6 +196,36 @@ for down in $(ls "$MIG"/down/[0-9][0-9][0-9]_*.down.sql | sort -r); do
     n="$(psqlc -d "$DB" -At -c "select (select count(*) from public.safety_rules where value like '%rope climb%') + (select count(*) from pg_proc where proname in ('audit_insert','_band','list_routine_publications')) + (select count(*) from pg_constraint where conname = 'audit_log_action_check' and pg_get_constraintdef(oid) like '%INSERT%')")"
     if [[ "$n" == 0 ]]; then echo "   ok  la reversa 031 quitó reglas de seguridad, funciones de auditoría y el CHECK ampliado"
     else echo "   FALLA  reversa 031: quedaron $n restos (safety_rules, audit_insert, _band, list_routine_publications, CHECK)" >&2; FAILED+=("reversa 031 restos"); fi
+  fi
+  # La reversa de la 033 debe dejar save_onboarding y export_my_data idénticas a como estaban antes (026 y 031) y quitar
+  # la tabla, la columna y las funciones de consentimiento.
+  if [[ "$(basename "$down")" == 033_* ]]; then
+    post="$(snapshot_fns_031)$(snapshot_fns)"
+    if [[ -n "$PRE033" && "$PRE033" == "$post" ]]; then
+      echo "   ok  la reversa 033 restauró las funciones (md5 de definiciones iguales)"
+    else
+      echo "   FALLA  la reversa 033 cambió funciones respecto a antes de la 033" >&2
+      diff <(echo "$PRE033") <(echo "$post") >&2
+      FAILED+=("reversa 033 conserva funciones")
+    fi
+    n="$(psqlc -d "$DB" -At -c "select (select count(*) from pg_proc where proname in ('accept_privacy_policy','withdraw_health_consent','my_consent_status','_is_policy_version','_health_consent_before','_health_consent_after')) + (select count(*) from information_schema.columns where table_schema = 'public' and column_name = 'consent_health_version') + (select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'consent_records')")"
+    if [[ "$n" == 0 ]]; then echo "   ok  la reversa 033 quitó funciones, columna y tabla de consentimiento"
+    else echo "   FALLA  reversa 033: quedaron $n restos" >&2; FAILED+=("reversa 033 restos"); fi
+  fi
+  # La reversa de la 034 debe dejar handle_new_user, publish_routine, invite_partner, my_partner y delete_my_account idénticas
+  # a como estaban antes de aplicarla y quitar sus disparadores, tabla, restricciones y funciones nuevas.
+  if [[ "$(basename "$down")" == 034_* ]]; then
+    post="$(snapshot_fns_034)"
+    if [[ -n "$PRE034" && "$PRE034" == "$post" ]]; then
+      echo "   ok  la reversa 034 restauró las funciones (md5 de $(wc -l <<< "$post") definiciones iguales)"
+    else
+      echo "   FALLA  la reversa 034 cambió funciones respecto a antes de la 034" >&2
+      diff <(echo "$PRE034") <(echo "$post") >&2
+      FAILED+=("reversa 034 conserva funciones")
+    fi
+    n="$(psqlc -d "$DB" -At -c "select (select count(*) from pg_proc where proname in ('mask_email','_text_array_ok','scrub_new_user_metadata','_health_consent_guard')) + (select count(*) from pg_trigger where tgname in ('scrub_user_metadata','health_consent_guard','injury_consent_guard') and not tgisinternal) + (select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'partner_invite_log') + (select count(*) from pg_constraint where conname like '%\_len\_check' and conrelid::regclass::text in ('profiles','health_profiles','injury_records','routines','fitness_goals','adaptation_decisions','exercise_load_settings','exercise_one_rm','exercise_preferences','exercise_ratings','load_recommendations','routine_exercises','set_logs') and conname in ('profiles_country_len_check','health_profiles_places_len_check','routines_goal_len_check','set_logs_exercise_id_len_check','injury_records_body_area_len_check')) + (case when has_table_privilege('authenticated', 'public.partner_links', 'INSERT') and has_table_privilege('authenticated', 'public.app_migrations', 'SELECT') then 0 else 1 end)")"
+    if [[ "$n" == 0 ]]; then echo "   ok  la reversa 034 quitó disparadores, tabla, restricciones y funciones, y devolvió los privilegios"
+    else echo "   FALLA  reversa 034: quedaron $n restos" >&2; FAILED+=("reversa 034 restos"); fi
   fi
   if [[ "$(basename "$down")" == 026_* ]]; then
     post="$(snapshot_fns)"

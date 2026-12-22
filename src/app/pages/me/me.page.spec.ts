@@ -24,6 +24,8 @@ describe('MePage: cerrar sesión', () => {
   const alerts: { header?: string; message?: string; buttons?: { text: string; role?: string }[] }[] = [];
   const signOut = vi.fn(async () => ({ revokedOnServer: true }));
   const discardPending = vi.fn();
+  const flushPending = vi.fn(async () => ({ sent: 1, rejected: [], pending: 0, unsupported: 0 }));
+  let toastMessages: string[];
 
   function setup() {
     TestBed.configureTestingModule({
@@ -35,7 +37,16 @@ describe('MePage: cerrar sesión', () => {
         { provide: AuthService, useValue: { signOut } },
         { provide: ProfileService, useValue: { profile: () => null, health: () => null, reset: vi.fn() } },
         { provide: MessageService, useValue: { unread: () => 0, refresh: async () => undefined, reset: vi.fn() } },
-        { provide: WorkoutService, useValue: { pendingCount: () => pending, discardPending } },
+        { provide: WorkoutService, useValue: { pendingCount: () => pending, discardPending, flushPending } },
+        {
+          provide: ToastController,
+          useValue: {
+            create: async (o: { message: string }) => {
+              toastMessages.push(o.message);
+              return { present: async () => undefined };
+            },
+          },
+        },
         { provide: ModalController, useValue: {} },
         {
           provide: AlertController,
@@ -58,6 +69,8 @@ describe('MePage: cerrar sesión', () => {
     alerts.length = 0;
     signOut.mockClear();
     discardPending.mockClear();
+    flushPending.mockClear();
+    toastMessages = [];
   });
 
   it('sin pendientes mantiene la confirmación simple', async () => {
@@ -69,30 +82,52 @@ describe('MePage: cerrar sesión', () => {
     expect(navigate).toHaveBeenCalledWith('/login', { replaceUrl: true });
   });
 
-  it('con pendientes avisa de cuántos son y ofrece las tres opciones', async () => {
+  it('"Tú" enlaza a la política de privacidad', () => {
+    const { page } = setup();
+    expect(page.groups.flatMap((g) => g.links).some((l) => l.url === '/privacidad')).toBe(true);
+  });
+
+  it('con pendientes avisa de cuántos son y ofrece Enviar ahora (principal) o Descartar y salir', async () => {
     pending = 2;
     roles = ['cancel'];
     const { page } = setup();
     await page.logout();
-    expect(alerts[0].message).toBe(
-      'Tienes 2 entrenamientos sin enviar. Si cierras sesión quedarán guardados en este teléfono hasta que vuelvas a entrar.',
-    );
-    expect(alerts[0].buttons?.map((b) => b.text)).toEqual([
-      'Cancelar',
-      'Cerrar sesión',
-      'Descartarlos y cerrar sesión',
-    ]);
+    expect(alerts[0].message).toBe('Tienes 2 entrenamientos sin enviar.');
+    expect(alerts[0].buttons?.map((b) => b.text)).toEqual(['Cancelar', 'Descartar y salir', 'Enviar ahora']);
     expect(signOut).not.toHaveBeenCalled();
     expect(discardPending).not.toHaveBeenCalled();
+    expect(flushPending).not.toHaveBeenCalled();
   });
 
-  it('"Cerrar sesión" conserva los pendientes', async () => {
+  it('"Enviar ahora" envía y, si no queda nada, cierra sesión', async () => {
     pending = 1;
     roles = ['confirm'];
+    const { page, navigate } = setup();
+    await page.logout();
+    expect(flushPending).toHaveBeenCalledTimes(1);
+    expect(discardPending).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/login', { replaceUrl: true });
+  });
+
+  it('"Enviar ahora" sin red: error corto y NO cierra sesión', async () => {
+    pending = 1;
+    roles = ['confirm'];
+    flushPending.mockResolvedValueOnce({ sent: 0, rejected: [], pending: 1, unsupported: 0 });
     const { page } = setup();
     await page.logout();
-    expect(signOut).toHaveBeenCalledTimes(1);
-    expect(discardPending).not.toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(toastMessages).toEqual(['No se pudo enviar. Revisa tu internet.']);
+  });
+
+  it('"Enviar ahora" que falla con una excepción tampoco cierra sesión', async () => {
+    pending = 1;
+    roles = ['confirm'];
+    flushPending.mockRejectedValueOnce(new Error('red'));
+    const { page } = setup();
+    await page.logout();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(toastMessages).toEqual(['No se pudo enviar. Revisa tu internet.']);
   });
 
   it('descartar pide una segunda confirmación', async () => {

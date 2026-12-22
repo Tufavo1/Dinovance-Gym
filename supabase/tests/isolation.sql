@@ -67,7 +67,8 @@ insert into personal_tables values
   ('audit_log',              $$owner_id = '00000000-0000-4000-a000-0000000000a1'$$),
   ('own_gear',               $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
   ('exercise_one_rm',        $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
-  ('exercise_clearances',    $$user_id = '00000000-0000-4000-a000-0000000000a1'$$);
+  ('exercise_clearances',    $$user_id = '00000000-0000-4000-a000-0000000000a1'$$),
+  ('consent_records',        $$user_id = '00000000-0000-4000-a000-0000000000a1'$$);
 create temp table fingerprints (tbl text primary key, n bigint not null, digest text);
 grant select on personal_tables to authenticated, anon;
 
@@ -385,8 +386,12 @@ begin
   end;
 
   -- Tampoco puede aceptar ni forzar el vínculo de otras personas.
-  update public.partner_links set status = 'aceptada', partner_shares_stats = true, requester_shares_stats = true;
-  assert not found, 'Beto modificó un vínculo ajeno';
+  -- Desde la 034 authenticated no tiene UPDATE sobre partner_links: se rechaza con 42501 (antes: 0 filas por RLS).
+  begin
+    update public.partner_links set status = 'aceptada', partner_shares_stats = true, requester_shares_stats = true;
+    assert not found, 'Beto modificó un vínculo ajeno';
+  exception when insufficient_privilege then null;
+  end;
   assert (public.partner_weekly_summary(8) ->> 'available')::boolean = false, 'Beto obtuvo un resumen sin vínculo';
 end;
 $$;

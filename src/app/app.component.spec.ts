@@ -2,7 +2,16 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideServiceWorker } from '@angular/service-worker';
 
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { Router } from '@angular/router';
+import { SwUpdate } from '@angular/service-worker';
+
 import { AppComponent, UPDATE_CHECK_MS } from './app.component';
+import { WorkoutPresenceService } from './core/background/workout-presence.service';
+import { AppUpdateService } from './core/app-update.service';
+
+vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(() => Promise.resolve({ remove: vi.fn() })) } }));
 
 describe('AppComponent', () => {
   it('should create the app', async () => {
@@ -80,5 +89,76 @@ describe('AppComponent: actualizaciones de la PWA', () => {
     router.url = '/home';
     routerEvents.next(new NavigationEnd(2, '/home', '/home'));
     await vi.waitFor(() => expect(toasts.create).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('AppComponent: notificación del entrenamiento (APK)', () => {
+  let stateCb: (s: { isActive: boolean }) => void;
+  const presence = { consumeOpenRequest: vi.fn(), stopOrphan: vi.fn(async () => undefined) };
+  const router = {
+    url: '/home',
+    events: { pipe: () => ({ subscribe: () => undefined }) },
+    navigateByUrl: vi.fn(async () => true),
+  };
+
+  beforeEach(() => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    vi.mocked(App.addListener).mockImplementation(((_e: string, cb: typeof stateCb) => {
+      stateCb = cb;
+      return Promise.resolve({ remove: vi.fn() });
+    }) as never);
+    presence.consumeOpenRequest.mockReset();
+    presence.stopOrphan.mockClear();
+    router.navigateByUrl.mockClear();
+    router.url = '/home';
+    TestBed.configureTestingModule({
+      imports: [AppComponent],
+      providers: [
+        { provide: SwUpdate, useValue: { isEnabled: false } },
+        { provide: Router, useValue: router },
+        { provide: WorkoutPresenceService, useValue: presence },
+        { provide: AppUpdateService, useValue: { native: true, dailyNativeCheck: async () => null } },
+      ],
+    });
+    TestBed.overrideComponent(AppComponent, { set: { template: '', imports: [] } });
+  });
+  afterEach(() => vi.mocked(Capacitor.isNativePlatform).mockRestore());
+
+  const flushAll = () => new Promise((r) => setTimeout(r, 0));
+
+  it('al abrir sin tocar la notificación detiene un servicio huérfano', async () => {
+    presence.consumeOpenRequest.mockResolvedValue(null);
+    TestBed.createComponent(AppComponent);
+    await flushAll();
+    expect(presence.stopOrphan).toHaveBeenCalledTimes(1);
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+  });
+
+  it('al abrir tocando la notificación navega al entrenamiento y no detiene nada', async () => {
+    presence.consumeOpenRequest.mockResolvedValue('/invitado/entrenar/d1');
+    TestBed.createComponent(AppComponent);
+    await flushAll();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/invitado/entrenar/d1');
+    expect(presence.stopOrphan).not.toHaveBeenCalled();
+  });
+
+  it('al volver a primer plano navega solo si no está ya en el entrenamiento', async () => {
+    presence.consumeOpenRequest.mockResolvedValue(null);
+    TestBed.createComponent(AppComponent);
+    await flushAll();
+    presence.consumeOpenRequest.mockResolvedValue('/entrenar/d1');
+    router.url = '/entrenar/d1';
+    stateCb({ isActive: true });
+    await flushAll();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    router.url = '/home';
+    stateCb({ isActive: true });
+    await flushAll();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/entrenar/d1');
+    presence.stopOrphan.mockClear();
+    presence.consumeOpenRequest.mockResolvedValue(null);
+    stateCb({ isActive: true });
+    await flushAll();
+    expect(presence.stopOrphan).not.toHaveBeenCalled();
   });
 });

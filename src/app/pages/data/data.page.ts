@@ -20,6 +20,8 @@ import type { ViewDidEnter } from '@ionic/angular';
 import { Router } from '@angular/router';
 
 import { AccountService } from '../../core/account.service';
+import { ConsentService } from '../../core/consent.service';
+import { ReauthService } from '../../core/reauth.service';
 import { MessageService } from '../../core/message.service';
 import { DataService, type AuditEntry, type ImportResult } from '../../core/data.service';
 import { ExerciseService } from '../../core/exercise.service';
@@ -249,6 +251,14 @@ const FIELD_LABEL: Record<string, string> = {
             </ion-card-content>
           </ion-card>
 
+          <section class="danger" aria-labelledby="health-h">
+            <h2 id="health-h">Permiso de salud</h2>
+            <p class="hint">Borra tus datos de salud y la app te los vuelve a pedir.</p>
+            <ion-button expand="block" fill="outline" color="danger" [disabled]="busy()" (click)="withdrawHealth()">{{
+              busy() ? 'Retirando…' : 'Retirar permiso de salud'
+            }}</ion-button>
+          </section>
+
           <section class="danger" aria-labelledby="del-h">
             <h2 id="del-h">Eliminar mi cuenta</h2>
             <p class="hint">Borra tu cuenta y todos tus datos. No se puede deshacer.</p>
@@ -264,7 +274,7 @@ const FIELD_LABEL: Record<string, string> = {
       [open]="deleting()"
       [busy]="deletingBusy()"
       [error]="deleteError()"
-      (confirmed)="deleteAccount()"
+      (confirmed)="deleteAccount($event)"
       (closed)="closeDelete()"
     ></app-delete-account-modal>
 
@@ -414,6 +424,8 @@ export class DataPage implements ViewDidEnter {
   private readonly toasts = inject(ToastController);
   private readonly alerts = inject(AlertController);
   private readonly account = inject(AccountService);
+  private readonly reauth = inject(ReauthService);
+  private readonly consent = inject(ConsentService);
   private readonly messages = inject(MessageService);
   private readonly router = inject(Router);
 
@@ -592,11 +604,23 @@ export class DataPage implements ViewDidEnter {
     this.deleteError.set('');
   }
 
-  async deleteAccount() {
+  async deleteAccount(password: string) {
     if (this.deletingBusy()) return;
     this.deletingBusy.set(true);
     this.deleteError.set('');
     try {
+      // VULN-004: antes de borrar se vuelve a verificar la contraseña. Un fallo de red no cuenta como "incorrecta".
+      let verified: boolean;
+      try {
+        verified = await this.reauth.verifyPassword(password);
+      } catch {
+        this.deleteError.set('No se pudo verificar. Revisa tu internet.');
+        return;
+      }
+      if (!verified) {
+        this.deleteError.set('Contraseña incorrecta.');
+        return;
+      }
       await this.account.deleteAccount();
     } catch {
       this.deleteError.set('No se pudo eliminar tu cuenta. Revisa tu internet e inténtalo de nuevo.');
@@ -609,6 +633,29 @@ export class DataPage implements ViewDidEnter {
     this.messages.reset();
     await this.router.navigateByUrl('/login', { replaceUrl: true });
     await this.toast('Tu cuenta y tus datos se eliminaron.');
+  }
+
+  /** Retira el permiso de datos de salud: se borran en el servidor y la app vuelve a pedirlos. */
+  async withdrawHealth() {
+    if (this.busy()) return;
+    if (
+      !(await this.confirm(
+        'Retirar permiso de salud',
+        'Se borrarán tus lesiones, condiciones, embarazo, notas médicas y molestias anotadas. Se conservan tu cuenta, tus rutinas y tus entrenamientos. Para seguir, la app te pedirá tus datos de salud otra vez.',
+        'Retirar permiso',
+      ))
+    )
+      return;
+    this.busy.set(true);
+    try {
+      await this.consent.withdrawHealthConsent();
+    } catch {
+      await this.toast('No se pudo retirar. Revisa tu internet.', 'warning');
+      return;
+    } finally {
+      this.busy.set(false);
+    }
+    await this.router.navigateByUrl('/onboarding', { replaceUrl: true });
   }
 
   async importFile(ev: Event) {
