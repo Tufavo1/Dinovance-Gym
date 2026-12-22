@@ -19,7 +19,9 @@ import { addIcons } from 'ionicons';
 import { eyeOffOutline, eyeOutline } from 'ionicons/icons';
 
 import { AuthService, translateAuthError } from '../../core/auth.service';
+import { ConsentService } from '../../core/consent.service';
 import { GuestModeService } from '../../core/guest-mode.service';
+import { todayLocalIso } from '../../core/one-rm.service';
 import { SIGNUP_CAP_USER_MESSAGE, isSignupCapError } from '../../core/signup-cap';
 import { BrandLogoComponent } from '../../shared/brand-logo.component';
 import { ChoiceCardsComponent } from '../../shared/choice-cards.component';
@@ -248,6 +250,7 @@ function ageBetween(min: number, max: number) {
               }
             </div>
           </section>
+          <p class="legal">Al crear tu cuenta aceptas la <a routerLink="/privacidad">Política de privacidad</a>.</p>
           <ion-button type="submit" expand="block" size="large" [disabled]="busy()" [attr.aria-busy]="busy()">
             {{ busy() ? 'Creando cuenta...' : 'Crear cuenta' }}
           </ion-button>
@@ -271,6 +274,18 @@ function ageBetween(min: number, max: number) {
       margin-top: var(--pz-space-3);
     }
     /* Cada bloque del formulario lleva su pastel en la pastilla del título. */
+    .legal {
+      margin: 0 0 var(--pz-space-3);
+      text-align: center;
+      font-size: var(--pz-text-sm);
+      color: var(--pz-text-2);
+    }
+    .legal a {
+      display: inline-block;
+      padding-block: var(--pz-space-3);
+      color: var(--pz-accent-text);
+      font-weight: 700;
+    }
     h2.a::after {
       background: var(--pz-sky);
     }
@@ -284,10 +299,12 @@ export class RegisterPage implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly guest = inject(GuestModeService);
+  private readonly consent = inject(ConsentService);
 
   readonly genders = GENDER_OPTIONS;
   readonly countries = COUNTRY_OPTIONS;
-  readonly today = new Date().toISOString().slice(0, 10);
+  /** Fecha de hoy en la zona del teléfono (ERR-003: con UTC, de noche en Chile salía mañana). */
+  readonly today = todayLocalIso();
   readonly busy = signal(false);
   readonly showPassword = signal(false);
   /** Error general del envío (red o respuesta del servidor), sobre el botón. */
@@ -363,7 +380,8 @@ export class RegisterPage implements OnDestroy {
     this.busy.set(true);
     try {
       const v = this.form.getRawValue();
-      const { data, error } = await this.auth.signUp(v.email!.trim().toLowerCase(), v.password!, {
+      const email = v.email!.trim().toLowerCase();
+      const { data, error } = await this.auth.signUp(email, v.password!, {
         full_name: v.fullName!.trim(),
         birth_date: v.birthDate!,
         gender: v.gender!,
@@ -379,9 +397,12 @@ export class RegisterPage implements OnDestroy {
       // Ya hay cuenta: lo temporal del modo invitado no se conserva.
       this.guest.exit();
       if (!data.session) {
+        // Falta confirmar el correo: no se guarda nada en el teléfono; en su primer ingreso la hoja de Inicio pide la política.
         this.checkEmail.set(true);
         return;
       }
+      // Al crear la cuenta aceptó la política; si no se puede registrar ahora, la hoja de Inicio la vuelve a pedir.
+      await this.consent.acceptPolicy().catch(() => undefined);
       await this.router.navigateByUrl('/onboarding', { replaceUrl: true });
     } catch {
       this.formError.set('No se pudo conectar. Revisa tu internet.');

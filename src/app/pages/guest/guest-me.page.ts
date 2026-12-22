@@ -7,7 +7,7 @@ import { IonIcon } from '@ionic/angular/ion-icon';
 import { IonTitle } from '@ionic/angular/ion-title';
 import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { addIcons } from 'ionicons';
-import { chevronForwardOutline, createOutline, schoolOutline } from 'ionicons/icons';
+import { chevronForwardOutline, createOutline, schoolOutline, shieldCheckmarkOutline } from 'ionicons/icons';
 
 import { AppUpdateService } from '../../core/app-update.service';
 import { APP_VERSION, RELEASES_URL } from '../../core/app-version';
@@ -78,6 +78,15 @@ import { THEME_OPTIONS, ThemeService } from '../../shared/theme.service';
           <a class="row" routerLink="/invitado/glosario">
             <span class="ico" aria-hidden="true"><ion-icon name="school-outline"></ion-icon></span>
             <span class="txt"><span class="t">Glosario</span><span class="d">Qué significa cada palabra</span></span>
+            <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
+          </a>
+        </section>
+
+        <section class="grp" aria-labelledby="g-priv">
+          <h2 id="g-priv">Tu privacidad</h2>
+          <a class="row" routerLink="/privacidad">
+            <span class="ico" aria-hidden="true"><ion-icon name="shield-checkmark-outline"></ion-icon></span>
+            <span class="txt"><span class="t">Privacidad</span><span class="d">Cómo cuidamos tus datos</span></span>
             <ion-icon name="chevron-forward-outline" class="chev" aria-hidden="true"></ion-icon>
           </a>
         </section>
@@ -287,7 +296,7 @@ export class GuestMePage implements OnInit {
   });
 
   constructor() {
-    addIcons({ schoolOutline, chevronForwardOutline, createOutline });
+    addIcons({ schoolOutline, chevronForwardOutline, createOutline, shieldCheckmarkOutline });
   }
 
   ngOnInit() {

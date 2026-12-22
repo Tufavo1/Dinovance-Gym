@@ -75,6 +75,8 @@ const presenceMock = {
   start: vi.fn(async () => undefined),
   update: vi.fn(async () => undefined),
   stop: vi.fn(async () => undefined),
+  stopOrphan: vi.fn(async () => undefined),
+  setResumeUrl: vi.fn(),
 };
 
 describe('WorkoutPage: modos de entrenamiento', () => {
@@ -86,7 +88,7 @@ describe('WorkoutPage: modos de entrenamiento', () => {
     const drafts: UserDrafts = {
       owner: 'u1',
       get: <T>(n: string) => (store.has(n) ? (store.get(n) as T) : null),
-      set: (n, v) => void store.set(n, JSON.parse(JSON.stringify(v))),
+      set: (n, v) => store.set(n, JSON.parse(JSON.stringify(v))) && true,
       remove: (n) => void store.delete(n),
     };
     saveSession = vi.fn(async (_p: SessionPayload) => 'saved' as const);

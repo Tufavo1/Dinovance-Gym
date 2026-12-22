@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import type { ForegroundShowOptions } from './workout-foreground.plugin';
 import {
+  PRESENCE_IDLE_MS,
   PRESENCE_NATIVE,
   PRESENCE_PERMISSION_KEY,
   WEB_NOTIFICATION_TAG,
@@ -15,6 +16,7 @@ const native = {
   foreground: {
     show: vi.fn(async (_o: ForegroundShowOptions) => ({ ok: true })),
     stop: vi.fn(async () => ({ ok: true })),
+    consumeOpenRequest: vi.fn(async () => ({ open: false, url: '' })),
   },
   notifications: { checkPermissions: vi.fn(), requestPermissions: vi.fn() },
 };
@@ -370,5 +372,126 @@ describe('WorkoutPresenceService — web', () => {
       ln.checkPermissions.mockResolvedValue({ display: 'granted' });
       expect(await service().needsPrompt()).toBe(false);
     });
+  });
+});
+
+describe('WorkoutPresenceService — reanudación, inactividad y notificación', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('Android: la ruta del entrenamiento viaja al servicio nativo; otra ruta se ignora', async () => {
+    setNative(true);
+    ln.checkPermissions.mockResolvedValue({ display: 'granted' });
+    const svc = service();
+    svc.setResumeUrl('https://evil.example/x');
+    await svc.start({ phase: 'exercise', title: 'a' });
+    expect(fg.show.mock.calls[0][0].url).toBeUndefined();
+    svc.setResumeUrl('/invitado/entrenar/abc-123');
+    await svc.update({ phase: 'exercise', title: 'a' });
+    expect(fg.show.mock.calls[1][0].url).toBe('/invitado/entrenar/abc-123');
+    svc.setResumeUrl('//evil.example');
+    await svc.update({ phase: 'exercise', title: 'a' });
+    expect(fg.show.mock.calls[2][0].url).toBeUndefined();
+  });
+
+  it('Android: consumeOpenRequest devuelve la ruta una sola vez y rechaza rutas ajenas', async () => {
+    setNative(true);
+    const svc = service();
+    fg.consumeOpenRequest.mockResolvedValueOnce({ open: true, url: '/entrenar/d1' });
+    expect(await svc.consumeOpenRequest()).toBe('/entrenar/d1');
+    expect(await svc.consumeOpenRequest()).toBeNull();
+    fg.consumeOpenRequest.mockResolvedValueOnce({ open: true, url: '/ajustes' });
+    expect(await svc.consumeOpenRequest()).toBeNull();
+    fg.consumeOpenRequest.mockRejectedValueOnce(new Error('x'));
+    expect(await svc.consumeOpenRequest()).toBeNull();
+    setNative(false);
+    expect(await service().consumeOpenRequest()).toBeNull();
+  });
+
+  it('stopOrphan detiene el nativo solo en Android y sin presencia activa', async () => {
+    setNative(false);
+    await service().stopOrphan();
+    expect(fg.stop).not.toHaveBeenCalled();
+    setNative(true);
+    ln.checkPermissions.mockResolvedValue({ display: 'granted' });
+    const svc = service();
+    await svc.stopOrphan();
+    expect(fg.stop).toHaveBeenCalledTimes(1);
+    await svc.start({ phase: 'exercise', title: 'a' });
+    fg.stop.mockClear();
+    await svc.stopOrphan();
+    expect(fg.stop).not.toHaveBeenCalled();
+  });
+
+  it('Android: permiso revocado en los ajustes no vuelve a preguntar ni lanza', async () => {
+    setNative(true);
+    localStorage.setItem(PRESENCE_PERMISSION_KEY, 'granted');
+    ln.checkPermissions.mockResolvedValue({ display: 'denied' });
+    const svc = service();
+    expect(await svc.needsPrompt()).toBe(false);
+    expect(await svc.ensurePermissions()).toBe('denied');
+    expect(ln.requestPermissions).not.toHaveBeenCalled();
+    await svc.start({ phase: 'exercise', title: 'a' });
+    expect(fg.show).not.toHaveBeenCalled();
+  });
+
+  it('invitado: la pregunta no se repite en la misma sesión de app y no escribe storage', async () => {
+    setNative(true);
+    const set = vi.spyOn(Storage.prototype, 'setItem');
+    ln.checkPermissions.mockResolvedValue({ display: 'prompt' });
+    const svc = service();
+    expect(await svc.needsPrompt()).toBe(true);
+    svc.decline({ remember: false });
+    expect(await svc.needsPrompt()).toBe(false);
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
+  });
+
+  it('tras 30 min sin cambios se detiene (borrador intacto) y el siguiente cambio la retoma sin permiso', async () => {
+    vi.useFakeTimers();
+    setNative(true);
+    ln.checkPermissions.mockResolvedValue({ display: 'granted' });
+    const svc = service();
+    await svc.start({ phase: 'exercise', title: 'a' });
+    await vi.advanceTimersByTimeAsync(PRESENCE_IDLE_MS - 1000);
+    expect(fg.stop).not.toHaveBeenCalled();
+    await svc.update({ phase: 'exercise', title: 'a' }); // actividad: reinicia el plazo
+    await vi.advanceTimersByTimeAsync(PRESENCE_IDLE_MS - 1000);
+    expect(fg.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fg.stop).toHaveBeenCalledTimes(1);
+    expect(svc.isActive()).toBe(false);
+    fg.show.mockClear();
+    await svc.update({ phase: 'exercise', title: 'b' });
+    expect(svc.isActive()).toBe(true);
+    expect(fg.show).toHaveBeenCalledTimes(1);
+    expect(ln.requestPermissions).not.toHaveBeenCalled();
+    await svc.stop();
+    await vi.advanceTimersByTimeAsync(PRESENCE_IDLE_MS * 2);
+    expect(fg.stop).toHaveBeenCalledTimes(2);
+    await svc.update({ phase: 'exercise', title: 'c' }); // detenida a propósito: no revive
+    expect(svc.isActive()).toBe(false);
+  });
+
+  it('web: la inactividad libera el wake lock', async () => {
+    vi.useFakeTimers();
+    const { sentinels } = mockWakeLock();
+    const svc = service();
+    await svc.start({ phase: 'exercise', title: 'a' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sentinels).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(PRESENCE_IDLE_MS + 10);
+    expect(sentinels[0].release).toHaveBeenCalled();
+  });
+
+  it('web: tocar la notificación abre la ruta del entrenamiento', async () => {
+    const { registration } = mockServiceWorker();
+    mockNotification('granted');
+    const svc = service();
+    svc.setResumeUrl('/entrenar/d1');
+    await svc.start({ phase: 'rest', restEndsAt: Date.now() + 60_000, title: 'a' });
+    setVisibility('hidden');
+    await flush();
+    const opts = registration.showNotification.mock.calls[0] as unknown as [string, { data: unknown }];
+    expect(JSON.stringify(opts[1].data)).toContain('/entrenar/d1');
   });
 });

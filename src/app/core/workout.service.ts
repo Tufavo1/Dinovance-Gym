@@ -270,6 +270,24 @@ export class WorkoutService {
     return n;
   }
 
+  /**
+   * Retiro del consentimiento de salud: deja sin datos de salud los entrenamientos pendientes de la persona con
+   * sesión (zonas, nota y puntaje de molestia), para que no lleguen al servidor después del retiro. Conserva el
+   * resto del entrenamiento. Devuelve cuántos pendientes revisó.
+   */
+  clearHealthDataFromPending(): number {
+    const owner = this.auth.user()?.id;
+    if (!owner) return 0;
+    const list = localStore.get<SessionPayload[]>(pendingKey(owner)) ?? [];
+    if (list.length === 0) return 0;
+    localStore.set(
+      pendingKey(owner),
+      list.map((p) => ({ ...p, discomfort_areas: [], discomfort_note: null, discomfort_score: null })),
+    );
+    this.queueVersion.update((v) => v + 1);
+    return list.length;
+  }
+
   /** Vaciados de la cola en curso: se encadenan para que nunca corran dos a la vez. */
   private flushing: Promise<unknown> = Promise.resolve();
 

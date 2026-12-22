@@ -1,3 +1,5 @@
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { WorkoutPresenceService } from '../../core/background/workout-presence.service';
 import { OneRmService } from '../../core/one-rm.service';
 import type { ComponentFixture } from '@angular/core/testing';
@@ -107,7 +109,11 @@ const presenceMock = {
   start: vi.fn(async () => undefined),
   update: vi.fn(async () => undefined),
   stop: vi.fn(async () => undefined),
+  stopOrphan: vi.fn(async () => undefined),
+  setResumeUrl: vi.fn(),
 };
+
+vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(() => Promise.resolve({ remove: vi.fn() })) } }));
 
 describe('WorkoutPage: caracterización', () => {
   let drafts: UserDrafts;
@@ -122,6 +128,9 @@ describe('WorkoutPage: caracterización', () => {
   let planError: boolean;
   let history: Map<string, ExerciseSession[]>;
   let fixtureRef: ComponentFixture<WorkoutPage>;
+  let loadGate: Promise<void> | null = null;
+  let draftFails = false;
+  const toastCreate = vi.fn(async (_o: { message: string }) => ({ present: async () => undefined }));
 
   const alt = {
     exercise: altEx,
@@ -134,7 +143,11 @@ describe('WorkoutPage: caracterización', () => {
     drafts = {
       owner: 'u1',
       get: <T>(n: string) => (store.has(n) ? (store.get(n) as T) : null),
-      set: (n, v) => void store.set(n, JSON.parse(JSON.stringify(v))),
+      set: (n, v) => {
+        if (draftFails) return false;
+        store.set(n, JSON.parse(JSON.stringify(v)));
+        return true;
+      },
       remove: (n) => void store.delete(n),
     };
     saveSession = vi.fn(async (_p: SessionPayload) => 'saved' as const);
@@ -165,7 +178,10 @@ describe('WorkoutPage: caracterización', () => {
         {
           provide: RoutineService,
           useValue: {
-            loadActive: async () => ({ routine: day ? { ...ROUTINE, routine_days: [day] } : null, offline: false }),
+            loadActive: async () => {
+              if (loadGate) await loadGate;
+              return { routine: day ? { ...ROUTINE, routine_days: [day] } : null, offline: false };
+            },
             alternatives,
             swapExercise,
           },
@@ -202,7 +218,7 @@ describe('WorkoutPage: caracterización', () => {
             create: async () => ({ present: async () => undefined, onDidDismiss: async () => ({ role: alertRole }) }),
           },
         },
-        { provide: ToastController, useValue: { create: async () => ({ present: async () => undefined }) } },
+        { provide: ToastController, useValue: { create: toastCreate } },
       ],
     });
     const router = TestBed.inject(Router);
@@ -275,6 +291,9 @@ describe('WorkoutPage: caracterización', () => {
 
   beforeEach(() => {
     day = DAY;
+    loadGate = null;
+    draftFails = false;
+    toastCreate.mockClear();
     plans = new Map();
     planError = false;
     history = new Map();
@@ -853,6 +872,60 @@ describe('WorkoutPage: caracterización', () => {
       page.phase.set('done');
       fixture.detectChanges();
       expect(presenceMock.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('indica la ruta del entrenamiento para que la notificación vuelva ahí', async () => {
+      const { fixture } = await setup();
+      fixture.detectChanges();
+      expect(presenceMock.setResumeUrl).toHaveBeenCalledWith('/entrenar/day-1');
+    });
+
+    it('sin borrador activo detiene un servicio nativo huérfano', async () => {
+      const { fixture } = await setup(undefined, { keepPrep: true });
+      fixture.detectChanges();
+      expect(presenceMock.stopOrphan).toHaveBeenCalled();
+    });
+
+    describe('vuelta a primer plano (APK)', () => {
+      let stateCb: ((s: { isActive: boolean }) => void) | null;
+      let remove: ReturnType<typeof vi.fn>;
+      beforeEach(() => {
+        stateCb = null;
+        remove = vi.fn(async () => undefined);
+        vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+        vi.mocked(App.addListener).mockImplementation(((_e: string, cb: (s: { isActive: boolean }) => void) => {
+          stateCb = cb;
+          return Promise.resolve({ remove });
+        }) as never);
+      });
+      afterEach(() => {
+        vi.mocked(Capacitor.isNativePlatform).mockRestore();
+      });
+
+      it('appStateChange activo recalcula y vuelve a reflejar la fase; visibilitychange simultáneo no duplica', async () => {
+        const { fixture } = await setup();
+        fixture.detectChanges();
+        await settle(fixture, 1000);
+        expect(stateCb).not.toBeNull();
+        presenceMock.update.mockClear();
+        stateCb!({ isActive: false });
+        expect(presenceMock.update).not.toHaveBeenCalled();
+        stateCb!({ isActive: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(presenceMock.update).toHaveBeenCalledTimes(1);
+        expect(lastCall(presenceMock.update)).toEqual({ phase: 'exercise', title: 'Press de banca' });
+        await settle(fixture, 400);
+        stateCb!({ isActive: true });
+        expect(presenceMock.update).toHaveBeenCalledTimes(2);
+      });
+
+      it('suelta el listener al salir', async () => {
+        const { fixture } = await setup();
+        fixture.detectChanges();
+        await settle(fixture, 0);
+        fixture.destroy();
+        expect(remove).toHaveBeenCalled();
+      });
     });
 
     it('al salir de la pantalla se detiene', async () => {
@@ -2622,9 +2695,106 @@ describe('WorkoutPage: caracterización', () => {
     });
   });
 
-  it.skip('estado "loading" observable dentro de init(): no se puede fijar sin cambiar producción (init es asíncrono y no expone hooks)', () =>
-    undefined);
-  it.skip('sonido/vibración de la cuenta regresiva: beep/buzz usan Web Audio y vibrate, no aislables sin cambiar producción', () =>
-    undefined);
-  it.skip('wake lock de pantalla: depende de navigator.wakeLock, ausente en jsdom', () => undefined);
+  describe('ERR-004 aviso si no se puede guardar el avance', () => {
+    it('avisa UNA sola vez, sin bloquear, aunque cada guardado falle', async () => {
+      draftFails = true;
+      const { fixture, page } = await setup();
+      await start(fixture);
+      page.finishSet();
+      await settle(fixture, 1000);
+      page.goTo(1);
+      await settle(fixture, 1000);
+      const avisos = toastCreate.mock.calls.filter((c) => c[0].message.includes('No se pudo guardar el avance'));
+      expect(avisos).toHaveLength(1);
+      expect(avisos[0][0].message).toBe('No se pudo guardar el avance en este teléfono. Libera espacio.');
+      expect(page.phase()).not.toBe('error');
+    });
+
+    it('si guardar funciona, no avisa', async () => {
+      const { fixture } = await setup();
+      await start(fixture);
+      await settle(fixture, 1000);
+      expect(toastCreate.mock.calls.filter((c) => c[0].message.includes('avance'))).toHaveLength(0);
+    });
+  });
+
+  describe('estado de carga, sonido y pantalla encendida', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined });
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: undefined });
+    });
+
+    it('mientras loadActive no responde, la fase es loading y al responder pasa a otra', async () => {
+      let open!: () => void;
+      loadGate = new Promise<void>((r) => (open = r));
+      const { fixture, page } = await setup(undefined, { keepPrep: true });
+      expect(page.phase()).toBe('loading');
+      open();
+      await settle(fixture);
+      expect(page.phase()).not.toBe('loading');
+    });
+
+    it('la cuenta regresiva suena y vibra: 3 avisos cortos y uno largo', async () => {
+      const vibrate = vi.fn((_p: number | number[]) => true);
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+      const freqs: number[] = [];
+      class FakeAudio {
+        state = 'running';
+        currentTime = 0;
+        destination = {};
+        resume = vi.fn();
+        createOscillator = () => ({
+          frequency: {
+            set value(v: number) {
+              freqs.push(v);
+            },
+          },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        });
+        createGain = () => ({ gain: { value: 0 }, connect: vi.fn() });
+      }
+      vi.stubGlobal('AudioContext', FakeAudio);
+      const { fixture, page } = await setup();
+      page.goTo(1);
+      await start(fixture);
+      expect(vibrate.mock.calls.map((c) => c[0])).toEqual([60, 60, 60, 200]);
+      expect(freqs.slice(0, 4)).toEqual([660, 660, 660, 1040]);
+    });
+
+    it('pide el bloqueo de pantalla y lo libera al salir', async () => {
+      const release = vi.fn(async () => undefined);
+      const request = vi.fn(async () => ({ release }));
+      Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+      const { fixture } = await setup();
+      expect(request).toHaveBeenCalledWith('screen');
+      fixture.destroy();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('ERR-002: si el sistema lo concede DESPUÉS de salir de la pantalla, se libera y no queda retenido', async () => {
+      let grant!: (s: { release: () => Promise<void> }) => void;
+      const release = vi.fn(async () => undefined);
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: { request: () => new Promise((r) => (grant = r)) },
+      });
+      const { fixture } = await setup();
+      fixture.destroy();
+      grant({ release });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin soporte de wake lock o si la solicitud falla, la pantalla funciona igual', async () => {
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: { request: async () => Promise.reject(new Error('denegado')) },
+      });
+      const { page } = await setup();
+      expect(page.phase()).not.toBe('error');
+    });
+  });
 });

@@ -54,6 +54,9 @@ grant execute on all functions in schema pg_temp to authenticated, anon;
 
 -- Ana: lesión de rodilla ACTIVA con una descripción privada que nadie más debe ver.
 select pg_temp.ana();
+-- Desde la 034 la base exige el consentimiento de salud para guardar lesiones.
+insert into public.health_profiles (user_id, consent_health_data) values ('00000000-0000-4000-a000-0000000000a5', true)
+  on conflict (user_id) do update set consent_health_data = true;
 insert into public.injury_records (body_area, kind, description, status)
 values ('rodilla', 'lesion', 'LESION-PRIVADA-SINTETICA-DE-ANA', 'activa');
 
@@ -177,7 +180,11 @@ declare
     'copy_published_routine', 'grant_exercise_clearance', 'list_routine_publications', 'publish_routine', 'revoke_exercise_clearance', 'unpublish_routine',
     -- Migración 032: lectura del invitado (anon) y tope diario de cuentas.
     'guest_area_muscles', 'guest_catalog_contraindications', 'guest_catalog_exercises', 'guest_get_publication', 'guest_list_publications',
-    '_register_signup', 'enforce_signup_cap']) x);
+    '_register_signup', 'enforce_signup_cap',
+    -- Migración 033: consentimiento (retiro y aceptación; el disparador anota en una tabla que nadie escribe directamente).
+    'accept_privacy_policy', 'withdraw_health_consent', '_health_consent_after',
+    -- Migración 034: limpieza del metadato de registro (disparador) y la lista de pareja con el correo enmascarado.
+    'scrub_new_user_metadata', 'my_partner_v2', '_wipe_health_data']) x);
   v_bad text;
 begin
   select array_agg(p.proname::text order by p.proname) into v_found

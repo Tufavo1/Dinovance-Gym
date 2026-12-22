@@ -13,6 +13,11 @@ export interface PartnerLink {
   i_invited: boolean;
   i_share: boolean;
   partner_shares: boolean;
+  /**
+   * Solo en la invitación ENTRANTE pendiente: correo de quien invita, enmascarado por el servidor ('an***@e***.cl').
+   * Sirve para distinguir a dos cuentas con el mismo nombre. En el resto de los vínculos es null.
+   */
+  partner_email_masked: string | null;
 }
 
 export interface PartnerSummary {
@@ -62,7 +67,7 @@ export class PartnerService {
    * la más nueva primero. Las invitaciones caducan a los 7 días.
    */
   async links(): Promise<PartnerLink[]> {
-    const { data, error } = await this.sb.rpc('my_partner');
+    const { data, error } = await this.sb.rpc('my_partner_v2');
     if (error) throw error;
     return (data ?? []) as PartnerLink[];
   }

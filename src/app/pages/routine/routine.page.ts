@@ -749,6 +749,7 @@ export class RoutinePage implements OnInit, ViewWillEnter {
     this.loading.set(true);
     this.loadError.set('');
     try {
+      // Auxiliares: la rutina se muestra igual; sin perfil o catálogo la generación avisa qué falta.
       await this.profiles.load().catch(() => undefined);
       await this.catalog.ensureLoaded().catch(() => undefined);
       const id = this.id();

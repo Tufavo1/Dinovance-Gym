@@ -126,6 +126,7 @@ export class ReportService {
     if (existing.error) throw existing.error;
     const workoutDates = (dates.data ?? []).map((r) => r.started_at as string);
     const hasPriorActivity = workoutDates.some((date) => new Date(date) < current);
+    // Auxiliar: sin la rutina solo se decide si se incluye la última semana vacía.
     const active = hasPriorActivity ? null : await this.routines.loadActive().catch(() => null);
     if (this.auth.user()?.id !== owner) return 0;
     const createdAt = active?.routine?.created_at;

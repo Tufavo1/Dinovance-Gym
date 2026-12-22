@@ -17,6 +17,7 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 import { ToastController } from '@ionic/angular/toast-controller';
 import type { ViewDidEnter } from '@ionic/angular';
 
+import { quotaMessage } from '../../core/quota-error';
 import { ExerciseService } from '../../core/exercise.service';
 import { OwnExerciseUi } from '../../shared/own-exercise-ui.service';
 import { exerciseName } from '../../core/routine/exercise-names';
@@ -111,6 +112,9 @@ interface CompareRow {
                   @for (r of received(); track r.link_id) {
                     <li>
                       <p>{{ inviterName(r) }} quiere vincular su cuenta con la tuya.</p>
+                      @if (r.partner_email_masked) {
+                        <p class="hint inviter-mail">Correo: {{ r.partner_email_masked }}</p>
+                      }
                       <p class="hint">
                         Es el nombre que esa cuenta eligió: no está verificado. Acepta solo si esperabas esta
                         invitación.
@@ -603,7 +607,9 @@ export class PartnerPage implements ViewDidEnter {
     const ok = await this.run(
       () => this.partner.invite(email),
       'Listo. Si existe una cuenta libre con ese correo, recibirá la invitación.',
-      'No se pudo enviar: revisa que no sea tu propio correo y que no tengas ya un vínculo o una invitación.',
+      (e) =>
+        quotaMessage(e) ??
+        'No se pudo enviar: revisa que no sea tu propio correo y que no tengas ya un vínculo o una invitación.',
     );
     if (ok) {
       this.email.set('');
@@ -719,7 +725,7 @@ export class PartnerPage implements ViewDidEnter {
   private async run(
     action: () => Promise<void>,
     ok: string,
-    fail = 'No se pudo completar. Inténtalo de nuevo.',
+    fail: string | ((error: unknown) => string) = 'No se pudo completar. Inténtalo de nuevo.',
   ): Promise<boolean> {
     this.busy.set(true);
     try {
@@ -727,8 +733,8 @@ export class PartnerPage implements ViewDidEnter {
       this.links.set(await this.partner.links());
       await this.toast(ok);
       return true;
-    } catch {
-      await this.toast(fail, 'warning');
+    } catch (e) {
+      await this.toast(typeof fail === 'function' ? fail(e) : fail, 'warning');
       return false;
     } finally {
       this.busy.set(false);

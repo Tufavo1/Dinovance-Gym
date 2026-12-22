@@ -8,11 +8,13 @@ import { provideIonicAngular } from '@ionic/angular/provide';
 
 import { AppComponent } from './app/app.component';
 import { routes } from './app/app.routes';
+import { provideAppErrorHandling } from './app/core/error-handler';
 import { IdlePreloadStrategy } from './app/idle-preload';
 
 bootstrapApplication(AppComponent, {
   providers: [
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
+    provideAppErrorHandling(),
     provideIonicAngular(),
     provideRouter(routes, withPreloading(IdlePreloadStrategy), withComponentInputBinding()),
     provideServiceWorker('ngsw-worker.js', {

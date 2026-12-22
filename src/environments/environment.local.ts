@@ -8,5 +8,6 @@ export const environment = {
   // URL pública de la PWA (sin barra final). La APK la usa para el enlace de recuperar contraseña; vacía = se
   // usa la Site URL del panel de Supabase. En la web se usa el origen actual.
   publicAppUrl: 'http://localhost:4200',
-  exerciseImagesBaseUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/',
+  exerciseImagesBaseUrl:
+    'https://raw.githubusercontent.com/yuhonas/free-exercise-db/a304abf2afcf2d2e89db658431f2a1ae52b5ebf1/exercises/',
 };

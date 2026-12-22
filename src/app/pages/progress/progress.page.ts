@@ -597,6 +597,7 @@ export class ProgressPage implements ViewWillEnter {
     this.loading.set(true);
     this.error.set('');
     try {
+      // Auxiliar: sin perfil solo faltan las metas por músculo; el catálogo y las estadísticas sí muestran error.
       await this.profiles.load().catch(() => undefined);
       await this.catalog.ensureLoaded();
       this.s.set(await this.stats.load());

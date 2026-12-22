@@ -479,7 +479,15 @@ class Backend {
       return this.json(route, this.history ? [EX_BENCH] : []);
     }
     if (path === '/rest/v1/rpc/catalog_fingerprint') return this.json(route, 'e2e-fingerprint');
-    if (path === '/rest/v1/rpc/my_partner' && this.partnerOffers)
+    if (path === '/rest/v1/rpc/my_consent_status') {
+      // Política de privacidad ya aceptada: la hoja de volver a aceptar tiene su propia prueba (e2e/privacy.spec.ts).
+      return this.json(route, {
+        policy_version: '2026-12-21',
+        policy_accepted_at: '2026-01-01T00:00:00Z',
+        health_consent: true,
+      });
+    }
+    if ((path === '/rest/v1/rpc/my_partner' || path === '/rest/v1/rpc/my_partner_v2') && this.partnerOffers)
       return this.json(route, [
         {
           link_id: 'link-1',
@@ -2066,6 +2074,8 @@ test.describe('cuenta: recuperación, registro sin teléfono, aviso de exportaci
     await modal.locator('#del-confirm').fill('eliminar');
     await expect(confirmBtn).toBeDisabled();
     await modal.locator('#del-confirm').fill('ELIMINAR');
+    await expect(confirmBtn).toBeDisabled(); // falta la contraseña (VULN-004)
+    await modal.locator('#del-password').fill('Clave123');
     await expect(confirmBtn).toBeEnabled();
     await modal.locator('#del-confirm').fill('ELIMINA');
     await expect(confirmBtn).toBeDisabled();

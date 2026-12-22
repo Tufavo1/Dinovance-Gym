@@ -20,9 +20,10 @@ on:
       - 'tsconfig*.json'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
+# Los registros de esta corrida son públicos: no se imprime la conexión a la base, ni la salida cruda de las
+# migraciones, ni cabeceras o cuerpos de respuesta del sitio. Los secretos solo se pasan al paso que los usa.
 # Un despliegue a la vez; uno nuevo espera al que está corriendo.
 concurrency:
   group: deploy-production
@@ -33,13 +34,19 @@ jobs:
     name: Build y despliegue
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Solo desde main (workflow_dispatch desde otra rama no despliega); el entorno exige aprobación.
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
     environment:
       name: production
       url: ${{ vars.SITE_URL || 'https://avanza.dinovance.cl' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           cache: npm
@@ -63,6 +70,12 @@ jobs:
           test -s www/version.json
           node -e "const p=require('./package.json').version;const v=JSON.parse(require('fs').readFileSync('www/version.json','utf8')).version;if(v!==p){console.error('version.json ('+v+') no coincide con package.json ('+p+')');process.exit(1)}"
 
+      - name: Revisar el build (sin mapas de código ni secretos)
+        run: node scripts/check-build.mjs www
+
+      - name: Revisar la CSP (solo destinos aprobados)
+        run: node scripts/check-csp.mjs src/_headers
+
       # Antes de publicar la app: las migraciones solo agregan columnas, tablas y funciones, así que la
       # versión anterior sigue funcionando mientras se despliega la nueva. Si una migración falla,
       # no se despliega nada.
@@ -70,12 +83,26 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          psql --version
-          scripts/migrate.sh --dry-run
-          scripts/migrate.sh
+          # Enmascarar el servidor de la base (derivado del secreto) por si algún mensaje lo nombrara.
+          rest="${SUPABASE_DB_URL#*@}"
+          host="${rest%%[:/?]*}"
+          [ -n "$host" ] && echo "::add-mask::$host"
+          [ -n "${host%%.*}" ] && echo "::add-mask::${host%%.*}"
+          log="$RUNNER_TEMP/migraciones.log"
+          # La salida de psql puede traer detalles de filas o del servidor: se guarda y solo se muestra un resumen.
+          if ! { scripts/migrate.sh --dry-run && scripts/migrate.sh; } > "$log" 2>&1; then
+            echo "Falló la migración. No se despliega. Mensajes de error (sin detalles):"
+            grep -E 'ERROR:' "$log" | sed -E 's/^.*(ERROR:[^"]{0,120}).*$/\1/' | head -5 || true
+            grep -E '^  \+ aplicando' "$log" | tail -1 || true
+            rm -f "$log"
+            exit 1
+          fi
+          grep -E '^(Migraciones aplicadas|Primer uso)' "$log" || true
+          echo "Migraciones pendientes revisadas: $(grep -c '(se aplicaría)' "$log" || true)"
+          rm -f "$log"
 
       - name: Desplegar con Wrangler
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -89,8 +116,8 @@ jobs:
         run: |
           set -euo pipefail
           sleep 10
-          code=$(curl -s -o /dev/null -w "%{http_code}" "$SITE_URL/")
-          echo "HTTP $code en $SITE_URL"
+          code=$(curl -s --max-time 20 --retry 3 --retry-delay 5 --retry-connrefused -o /dev/null -w "%{http_code}" "$SITE_URL/")
+          echo "HTTP $code"
           test "$code" = "200"
           headers=$(curl -sI "$SITE_URL/")
           for h in content-security-policy strict-transport-security x-frame-options x-content-type-options; do

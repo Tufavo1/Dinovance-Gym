@@ -16,8 +16,9 @@ export function matchesDeleteWord(text: string): boolean {
 }
 
 /**
- * Confirmación fuerte del borrado de la cuenta: explica qué se borra y exige escribir ELIMINAR.
- * No borra nada por sí sola: avisa con `confirmed` y quien la usa llama al servicio.
+ * Confirmación fuerte del borrado de la cuenta: explica qué se borra, exige escribir ELIMINAR y volver a poner la
+ * contraseña (VULN-004). No borra nada por sí sola: avisa con `confirmed` (con la contraseña escrita) y quien la usa
+ * la verifica y llama al servicio.
  */
 @Component({
   selector: 'app-delete-account-modal',
@@ -62,6 +63,20 @@ export function matchesDeleteWord(text: string): boolean {
               [value]="typed()"
               [disabled]="busy()"
               (input)="typed.set($any($event.target).value)"
+              [attr.aria-describedby]="error() ? 'del-error' : null"
+              [attr.aria-invalid]="error() ? 'true' : null"
+            />
+          </div>
+          <div class="pz-field">
+            <label class="pz-label" for="del-password">Tu contraseña</label>
+            <input
+              id="del-password"
+              class="pz-input"
+              type="password"
+              autocomplete="current-password"
+              [value]="password()"
+              [disabled]="busy()"
+              (input)="password.set($any($event.target).value)"
               [attr.aria-describedby]="error() ? 'del-error' : null"
               [attr.aria-invalid]="error() ? 'true' : null"
             />
@@ -114,20 +129,22 @@ export class DeleteAccountModalComponent {
   readonly open = input(false);
   readonly busy = input(false);
   readonly error = input('');
-  readonly confirmed = output<void>();
+  readonly confirmed = output<string>();
   readonly closed = output<void>();
 
   readonly word = DELETE_CONFIRM_WORD;
   readonly typed = signal('');
-  readonly ready = computed(() => matchesDeleteWord(this.typed()));
+  readonly password = signal('');
+  readonly ready = computed(() => matchesDeleteWord(this.typed()) && this.password().trim() !== '');
 
   submit() {
     if (!this.ready() || this.busy()) return;
-    this.confirmed.emit();
+    this.confirmed.emit(this.password());
   }
 
   dismissed() {
     this.typed.set('');
+    this.password.set('');
     this.closed.emit();
   }
 }

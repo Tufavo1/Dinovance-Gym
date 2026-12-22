@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -28,6 +28,7 @@ const INJURY_OPTIONS = [
 @Component({
   selector: 'app-guest-quiz',
   imports: [
+    RouterLink,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -91,6 +92,7 @@ const INJURY_OPTIONS = [
           (choose)="pregnancyValue.set($event.value)"
         ></app-choice-cards>
         <p class="hint">Esto no reemplaza a tu profesional de salud.</p>
+        <p class="hint">Tus respuestas no salen de este teléfono. <a routerLink="/privacidad">Privacidad</a></p>
       </div>
     </ion-content>
     <ion-footer class="ion-no-border">
@@ -100,6 +102,12 @@ const INJURY_OPTIONS = [
     </ion-footer>
   `,
   styles: `
+    .hint a {
+      display: inline-block;
+      padding-block: var(--pz-space-3);
+      color: var(--pz-accent-text);
+      font-weight: 700;
+    }
     .bar {
       max-width: 640px;
       margin: 0 auto;

@@ -80,6 +80,9 @@ grant execute on all functions in schema pg_temp to authenticated, anon;
 
 -- Lesión ACTIVA de hombro de A.
 select pg_temp.u('a7');
+-- Desde la 034 la base exige el consentimiento de salud para guardar lesiones.
+insert into public.health_profiles (user_id, consent_health_data) values ('00000000-0000-4000-a000-0000000000a7', true)
+  on conflict (user_id) do update set consent_health_data = true;
 insert into public.injury_records (body_area, kind, description, status)
 values ('hombro', 'lesion', 'LESION-PRIVADA-SINTETICA-DE-ANA', 'activa');
 reset role;

@@ -238,6 +238,18 @@ describe('RoutineService.updateRoutine / toEditable', () => {
     await service.saveManual(withNote);
     expect(rpc.mock.calls[0][1].p_routine.days[0].exercises[0].notes).toBe(long);
   });
+
+  it('ERR-005: si la copia local no se puede refrescar tras guardar, queda marcada como desactualizada', async () => {
+    localStore.set('routine.u1', { routine: STORED, exercises: [] });
+    maybeSingle.mockRejectedValue(new Error('sin red'));
+    await service.updateRoutine('r1', service.toEditable(STORED));
+    expect(service.snapshotStale()).toBe(true);
+    // La copia vieja ya no se ofrece como si estuviera al día.
+    expect(localStore.get('routine.u1')).toBeNull();
+    maybeSingle.mockResolvedValue({ data: STORED, error: null, status: 200 });
+    await service.loadActive();
+    expect(service.snapshotStale()).toBe(false);
+  });
 });
 
 describe('RoutineService.assertSafe con autorizaciones de un profesional', () => {

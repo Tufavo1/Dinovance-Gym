@@ -24,6 +24,7 @@ import {
   type PublishField,
 } from '../core/routine-library.service';
 import { CreatorFactsComponent } from './creator-facts.component';
+import { ALIAS_ERROR, isValidAlias } from './alias-rule';
 import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
 
 /**
@@ -70,9 +71,14 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
             [maxLength]="limits.aliasMax"
             [placeholder]="defaultAlias"
             [value]="alias()"
+            [attr.aria-invalid]="aliasError() ? 'true' : null"
+            [attr.aria-describedby]="aliasError() ? 'pub-alias-error pub-alias-hint' : 'pub-alias-hint'"
             (input)="alias.set($any($event.target).value)"
           />
-          <p class="hint">Si lo dejas vacío, se verá "{{ defaultAlias }}".</p>
+          @if (aliasError()) {
+            <p class="err" id="pub-alias-error" role="alert">{{ aliasError() }}</p>
+          }
+          <p class="hint" id="pub-alias-hint">Si lo dejas vacío, se verá "{{ defaultAlias }}".</p>
         </div>
 
         <div class="pz-field">
@@ -92,6 +98,7 @@ import { PUBLISH_FIELD_INFO, previewCreator } from './publish-preview';
         <fieldset class="fields">
           <legend>Datos tuyos a mostrar</legend>
           <p class="hint">Opcionales: todos empiezan sin marcar.</p>
+          <p class="hint">Los datos de salud que marques los ve cualquier persona con cuenta.</p>
           @for (f of fieldList; track f) {
             <div class="check">
               <ion-checkbox
@@ -304,6 +311,8 @@ export class PublishSheetComponent implements OnInit {
   readonly fields = signal<PublishField[]>([]);
   readonly alias = signal('');
   readonly description = signal('');
+  /** Error de la regla del nombre público (la misma del servidor), solo mientras haya texto inválido. */
+  readonly aliasError = computed(() => (isValidAlias(this.alias()) ? '' : ALIAS_ERROR));
   readonly busy = signal(false);
   readonly error = signal('');
   readonly consentMissing = signal(false);
@@ -350,7 +359,7 @@ export class PublishSheetComponent implements OnInit {
   }
 
   async publish() {
-    if (this.busy()) return;
+    if (this.busy() || this.aliasError()) return;
     this.busy.set(true);
     this.error.set('');
     this.consentMissing.set(false);
@@ -362,7 +371,7 @@ export class PublishSheetComponent implements OnInit {
       if (/consentimiento/i.test(err.message) || err.errorCode === 'sin_consentimiento') {
         this.consentMissing.set(true);
       }
-      this.error.set(err.message);
+      this.error.set(err.errorCode === 'invalido' && /nombre público/i.test(err.message) ? ALIAS_ERROR : err.message);
     } finally {
       this.busy.set(false);
     }

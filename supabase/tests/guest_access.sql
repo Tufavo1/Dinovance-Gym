@@ -220,11 +220,19 @@ begin
     s = 'DG020|Límite diario de cuentas nuevas alcanzado', s);
   perform pg_temp.check('S4 la cuenta rechazada no queda creada ni cuenta en el contador',
     not exists (select 1 from auth.users where email = 'tope21@example.test')
-    and (select n from public.signup_counters where day = (now() at time zone 'utc')::date) = 20);
+    and (select n from public.signup_counters where day = public._signup_day(now())) = 20);
 
   -- Otro día: el contador se reinicia
-  perform public._register_signup(((now() at time zone 'utc')::date + 1));
-  perform pg_temp.check('S5 otro día acepta de nuevo', (select n from public.signup_counters where day = (now() at time zone 'utc')::date + 1) = 1);
+  perform public._register_signup((public._signup_day(now()) + 1));
+  perform pg_temp.check('S5 otro día acepta de nuevo', (select n from public.signup_counters where day = public._signup_day(now()) + 1) = 1);
+
+  -- El día se cuenta en hora de Chile: 23:30 en Chile (verano UTC-3, invierno UTC-4) ya es el día siguiente en UTC.
+  perform pg_temp.check('S5b 23:30 de Chile (verano) cuenta como el día de Chile, no el siguiente de UTC',
+    public._signup_day('2027-01-15 23:30:00-03') = date '2027-01-15' and ('2027-01-15 23:30:00-03'::timestamptz at time zone 'utc')::date = date '2027-01-16');
+  perform pg_temp.check('S5c 23:30 de Chile (invierno) también',
+    public._signup_day('2027-07-15 23:30:00-04') = date '2027-07-15' and ('2027-07-15 23:30:00-04'::timestamptz at time zone 'utc')::date = date '2027-07-16');
+  perform pg_temp.check('S5d a medianoche de Chile el contador cambia de día',
+    public._signup_day('2027-01-16 00:00:00-03') = date '2027-01-16' and public._signup_day('2027-01-15 23:59:59-03') = date '2027-01-15');
 
   -- El tope se cambia con un solo valor
   update public.app_limits set value = 21 where key = 'signups_per_day';
@@ -245,7 +253,7 @@ begin
   -- Borrar cuentas no devuelve cupo (el contador no baja)
   delete from auth.users where email = 'tope1@example.test';
   perform pg_temp.check('S8 borrar una cuenta no devuelve cupo al día',
-    (select n from public.signup_counters where day = (now() at time zone 'utc')::date) = 21);
+    (select n from public.signup_counters where day = public._signup_day(now())) = 21);
   perform pg_temp.check('S9 las tablas del tope no son accesibles por authenticated',
     not exists (select 1 from information_schema.role_table_grants
                 where table_schema = 'public' and table_name in ('app_limits', 'signup_counters')
@@ -272,7 +280,7 @@ begin
       values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tope-gotrue@example.test')$q$);
     perform set_config('role', 'postgres', true);
     perform pg_temp.check('S10 el trigger corre cuando inserta supabase_auth_admin (sin permiso propio sobre las tablas del tope)',
-      s = 'ok' and (select n from public.signup_counters where day = (now() at time zone 'utc')::date) = 22, s);
+      s = 'ok' and (select n from public.signup_counters where day = public._signup_day(now())) = 22, s);
     perform set_config('role', 'supabase_auth_admin', true);
     s := pg_temp.sqlstate_of($q$insert into auth.users (id, instance_id, aud, role, email)
       values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'tope-gotrue2@example.test')$q$);

@@ -24,6 +24,15 @@ describe('HomePage', () => {
   });
 });
 
+describe('HomePage: hoja de volver a aceptar la política', () => {
+  it('incluye la hoja para quien no aceptó la versión vigente', () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(HomePage);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-policy-update-sheet')).not.toBeNull();
+  });
+});
+
 describe('HomePage: entrenamientos pendientes y rechazados', () => {
   let rejected: RejectedWorkout[];
   let flush: FlushResult;

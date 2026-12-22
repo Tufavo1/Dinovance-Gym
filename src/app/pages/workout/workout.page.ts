@@ -52,6 +52,8 @@ import {
 
 import { ExerciseService } from '../../core/exercise.service';
 import { DraftService } from '../../core/drafts.service';
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { WorkoutPresenceService } from '../../core/background/workout-presence.service';
 import { GuestModeService } from '../../core/guest-mode.service';
 import type { Exercise } from '../../core/models';
@@ -1625,6 +1627,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
 
   /** Empezó el entrenamiento: activa la presencia y, si falta, explica el permiso de avisos. */
   private async beginPresence() {
+    // La notificación (y la PWA al tocarla) vuelve a esta misma ruta.
+    this.presence.setResumeUrl(`${this.isGuest() ? '/invitado' : ''}/entrenar/${this.dayId()}`);
     this.presenceArmed.set(true);
     if (await this.presence.needsPrompt()) this.presenceAsk.set(true);
   }
@@ -1879,7 +1883,11 @@ export class WorkoutPage implements OnInit, OnDestroy {
         ...(this.mobilityStatus() ? { mobility: this.mobilityStatus()! } : {}),
         availableMinutes: this.availableMinutes(),
       };
-      this.drafts.set(this.draftKey(), draft);
+      if (!this.drafts.set(this.draftKey(), draft) && !this.draftWarned) {
+        // Almacenamiento lleno o bloqueado: se avisa una sola vez, sin interrumpir el entrenamiento.
+        this.draftWarned = true;
+        untracked(() => void this.toast('No se pudo guardar el avance en este teléfono. Libera espacio.', 'warning'));
+      }
     });
   }
 
@@ -2221,14 +2229,51 @@ export class WorkoutPage implements OnInit, OnDestroy {
     this.ticker = setInterval(() => this.tick(), 1000);
     void this.keepScreenOn();
     document.addEventListener('visibilitychange', this.onVisible);
+    // APK: el WebView no siempre emite visibilitychange al volver; el estado de la app de Capacitor sí.
+    if (Capacitor.isNativePlatform()) {
+      void App.addListener('appStateChange', (s) => {
+        if (s.isActive) this.resumeFromBackground();
+      })
+        .then((h) => {
+          if (this.destroyed) void h.remove();
+          else this.appStateHandle = h;
+        })
+        .catch(() => undefined);
+    }
   }
+
+  private destroyed = false;
+  private draftWarned = false;
+  private appStateHandle: { remove: () => Promise<void> } | null = null;
+  private lastResumeAt = 0;
 
   /** Al volver a la app se recalcula todo de inmediato: si el descanso terminó afuera, se refleja ya. */
   private readonly onVisible = () => {
-    if (document.visibilityState === 'visible') this.tick();
+    if (document.visibilityState === 'visible') this.resumeFromBackground();
   };
 
+  /**
+   * Vuelta a primer plano. Llegan varios avisos a la vez (visibilitychange y appStateChange): el segundo,
+   * en menos de 300 ms, se descarta. Recalcula la fase y vuelve a reflejarla fuera de la app (si la presencia
+   * se detuvo por inactividad, se retoma). No pide permisos.
+   */
+  private resumeFromBackground() {
+    const t = Date.now();
+    if (t - this.lastResumeAt < 300) return;
+    this.lastResumeAt = t;
+    this.tick();
+    this.syncPresence(
+      this.presenceArmed(),
+      this.phase(),
+      this.paused(),
+      this.timerEndsAt(),
+      this.current()?.name ?? '',
+    );
+  }
+
   ngOnDestroy() {
+    this.destroyed = true;
+    void this.appStateHandle?.remove().catch(() => undefined);
     document.removeEventListener('visibilitychange', this.onVisible);
     this.presenceRunning = false;
     void this.presence.stop();
@@ -2292,6 +2337,8 @@ export class WorkoutPage implements OnInit, OnDestroy {
       } else {
         this.startedAt = new Date().toISOString();
         this.prepareExercise('exercise');
+        // Sin borrador activo no hay entrenamiento que mostrar: un servicio nativo huérfano se detiene.
+        void this.presence.stopOrphan();
         // Si se cerró la app a mitad de la movilidad, se retoma en el mismo movimiento.
         const mob = this.drafts.get<{ index: number; at: number }>(this.mobilityDraftKey());
         this.mobilityResume.set(mob && Date.now() - mob.at < 12 * 3600_000 ? mob.index : null);
@@ -3218,7 +3265,13 @@ export class WorkoutPage implements OnInit, OnDestroy {
       const nav = navigator as Navigator & {
         wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> };
       };
-      this.wakeLock = (await nav.wakeLock?.request('screen')) ?? null;
+      const lock = (await nav.wakeLock?.request('screen')) ?? null;
+      if (lock && this.destroyed) {
+        // La persona salió antes de que el sistema lo concediera: se libera y no se retiene.
+        void lock.release().catch(() => undefined);
+        return;
+      }
+      this.wakeLock = lock;
     } catch {
       this.wakeLock = null;
     }

@@ -124,6 +124,50 @@ describe('PartnerPage: ofertas de rutina', () => {
     expect(text).toContain('no está verificado');
   });
 
+  it('VULN-010: la invitación entrante muestra el correo enmascarado junto al nombre', async () => {
+    setup();
+    partner.links.mockResolvedValue([
+      {
+        link_id: 'a',
+        status: 'pendiente',
+        i_invited: false,
+        partner_name: 'Ana',
+        partner_email_masked: 'an***@e***.cl',
+      },
+    ] as never);
+    const fixture = TestBed.createComponent(PartnerPage);
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('an***@e***.cl');
+  });
+
+  it('sin correo enmascarado no muestra línea de correo', async () => {
+    setup();
+    partner.links.mockResolvedValue([
+      { link_id: 'a', status: 'pendiente', i_invited: false, partner_name: 'Ana', partner_email_masked: null },
+    ] as never);
+    const fixture = TestBed.createComponent(PartnerPage);
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.inviter-mail')).toBeNull();
+  });
+
+  it('VULN-010: al invitar con el tope diario (DG010) muestra el mensaje del servidor, no el genérico', async () => {
+    const page = setup();
+    page.email.set('ella@example.test');
+    partner.invite.mockRejectedValueOnce({ code: 'DG010', message: 'Llegaste al máximo de 5 invitaciones por día' });
+    await page.invite();
+    expect(page.toastSpy).toHaveBeenCalledWith('Llegaste al máximo de 5 invitaciones por día', 'warning');
+  });
+
+  it('otro error al invitar mantiene el mensaje genérico', async () => {
+    const page = setup();
+    page.email.set('ella@example.test');
+    partner.invite.mockRejectedValueOnce(new Error('x'));
+    await page.invite();
+    expect(page.toastSpy).toHaveBeenCalledWith(expect.stringContaining('No se pudo enviar'), 'warning');
+  });
+
   it('con un vínculo aceptado no muestra invitaciones recibidas y el aceptado es el principal', async () => {
     const page = setup();
     partner.links.mockResolvedValue([

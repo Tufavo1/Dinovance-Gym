@@ -37,6 +37,9 @@ begin
   select count(*) into v_n from public.exercise_block_reasons('synthetic-manual-press');
   assert v_n = 0, 'bloqueó sin lesión';
 
+  -- Desde la 034 la base exige el consentimiento de salud para guardar lesiones.
+  insert into public.health_profiles (user_id, consent_health_data) values ('00000000-0000-4000-a000-0000000000c6', true)
+    on conflict (user_id) do update set consent_health_data = true;
   -- Lesión de tobillo CURADA: no bloquea.
   insert into public.injury_records (body_area, kind, status) values ('tobillo', 'lesion', 'recuperada');
   select count(*) into v_n from public.exercise_block_reasons('synthetic-manual-press');

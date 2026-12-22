@@ -7,8 +7,8 @@ describe('DeleteAccountModalComponent', () => {
     const fixture = TestBed.createComponent(DeleteAccountModalComponent);
     fixture.componentRef.setInput('busy', busy);
     fixture.detectChanges();
-    const confirmed: unknown[] = [];
-    fixture.componentInstance.confirmed.subscribe(() => confirmed.push(1));
+    const confirmed: string[] = [];
+    fixture.componentInstance.confirmed.subscribe((password) => confirmed.push(password));
     return { c: fixture.componentInstance, confirmed };
   }
 
@@ -27,22 +27,38 @@ describe('DeleteAccountModalComponent', () => {
     expect(c.ready()).toBe(false);
     expect(confirmed).toHaveLength(0);
     c.typed.set('ELIMINAR');
+    c.password.set('Clave123');
     c.submit();
     expect(c.ready()).toBe(true);
-    expect(confirmed).toHaveLength(1);
+    expect(confirmed).toEqual(['Clave123']);
+  });
+
+  it('VULN-004: además de ELIMINAR exige la contraseña', () => {
+    const { c, confirmed } = setup();
+    c.typed.set('ELIMINAR');
+    expect(c.ready()).toBe(false);
+    c.submit();
+    expect(confirmed).toHaveLength(0);
+    c.password.set('   ');
+    expect(c.ready()).toBe(false);
+    c.password.set('Clave123');
+    expect(c.ready()).toBe(true);
   });
 
   it('no confirma dos veces mientras elimina', () => {
     const { c, confirmed } = setup(true);
     c.typed.set('ELIMINAR');
+    c.password.set('Clave123');
     c.submit();
     expect(confirmed).toHaveLength(0);
   });
 
-  it('al cerrar borra lo escrito', () => {
+  it('al cerrar borra lo escrito, también la contraseña', () => {
     const { c } = setup();
     c.typed.set('ELIMINAR');
+    c.password.set('Clave123');
     c.dismissed();
     expect(c.typed()).toBe('');
+    expect(c.password()).toBe('');
   });
 });

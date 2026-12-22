@@ -358,6 +358,8 @@ export interface HealthProfile {
   medical_notes: string | null;
   consent_health_data: boolean;
   consent_at: string | null;
+  /** Versión de la política con la que se dio el consentimiento (la fija el cliente; la fecha, el servidor). Migración 033. */
+  consent_health_version?: string | null;
   /** Modo de la interfaz de entrenamiento. El motor es el mismo en ambos. Solo lo lee y cambia su dueña. */
   training_mode: TrainingMode;
   /** Escala con la que la persona ve y registra el esfuerzo por serie (migración 031). Se guarda siempre el RIR. */

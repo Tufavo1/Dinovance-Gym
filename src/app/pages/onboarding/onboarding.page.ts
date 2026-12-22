@@ -9,7 +9,7 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { quotaMessage } from '../../core/quota-error';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { IonBackButton } from '@ionic/angular/ion-back-button';
 import { IonButton } from '@ionic/angular/ion-button';
 import { IonButtons } from '@ionic/angular/ion-buttons';
@@ -124,6 +124,7 @@ const STEPS: readonly { title: string; why: string }[] = [
     '[style.--pz-accent-text]': 'stepDeep()',
   },
   imports: [
+    RouterLink,
     IonBackButton,
     IonButtons,
     IonHeader,
@@ -595,6 +596,9 @@ const STEPS: readonly { title: string; why: string }[] = [
               [multiple]="true"
               (choose)="consent.set($event.checked)"
             />
+            <p class="hint legal">
+              Lee cómo cuidamos tus datos en la <a routerLink="/privacidad">Política de privacidad</a>.
+            </p>
           }
         }
 
@@ -620,6 +624,12 @@ const STEPS: readonly { title: string; why: string }[] = [
     </ion-footer>
   `,
   styles: `
+    .legal a {
+      display: inline-block;
+      padding-block: var(--pz-space-3);
+      color: var(--pz-accent-text);
+      font-weight: 700;
+    }
     .step-count {
       margin: var(--pz-space-1) 0 0;
     }

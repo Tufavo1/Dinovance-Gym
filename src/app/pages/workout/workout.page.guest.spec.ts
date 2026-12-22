@@ -48,6 +48,8 @@ const presenceMock = {
   start: vi.fn(async () => undefined),
   update: vi.fn(async () => undefined),
   stop: vi.fn(async () => undefined),
+  stopOrphan: vi.fn(async () => undefined),
+  setResumeUrl: vi.fn(),
 };
 
 describe('WorkoutPage como invitado (fuentes en memoria)', () => {

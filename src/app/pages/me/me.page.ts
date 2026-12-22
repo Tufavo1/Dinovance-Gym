@@ -20,6 +20,7 @@ import {
   logOutOutline,
   personOutline,
   schoolOutline,
+  shieldCheckmarkOutline,
 } from 'ionicons/icons';
 
 import { AppUpdateService } from '../../core/app-update.service';
@@ -550,6 +551,12 @@ export class MePage implements OnInit {
           title: 'Mis datos',
           detail: 'Exportar, importar o borrar',
         },
+        {
+          url: '/privacidad',
+          icon: 'shield-checkmark-outline',
+          title: 'Privacidad',
+          detail: 'Cómo cuidamos tus datos',
+        },
       ],
     },
     {
@@ -624,6 +631,7 @@ export class MePage implements OnInit {
       chatbubbleEllipsesOutline,
       folderOpenOutline,
       schoolOutline,
+      shieldCheckmarkOutline,
       logOutOutline,
       chevronForwardOutline,
     });
@@ -705,11 +713,15 @@ export class MePage implements OnInit {
   async logout() {
     const pending = this.workouts.pendingCount();
     if (pending > 0) {
+      // VULN-005: con entrenamientos sin enviar se ofrece enviarlos; cerrar sin enviarlos exige descartarlos a propósito.
       const choice = await this.askLogoutWithPending(pending);
       if (choice === 'cancel') return;
       if (choice === 'discard') {
         if (!(await this.confirmDiscard(pending))) return;
         this.workouts.discardPending();
+      } else if (!(await this.sendPending())) {
+        await presentFeedbackToast(this.toasts, 'No se pudo enviar. Revisa tu internet.', 'warning');
+        return;
       }
     } else if (!(await this.confirmLogout())) {
       return;
@@ -718,6 +730,16 @@ export class MePage implements OnInit {
     this.profiles.reset();
     this.msgs.reset();
     await this.router.navigateByUrl('/login', { replaceUrl: true });
+  }
+
+  /** Envía lo pendiente; true solo si no queda nada sin enviar. */
+  private async sendPending(): Promise<boolean> {
+    try {
+      const r = await this.workouts.flushPending();
+      return r.pending === 0 && r.unsupported === 0;
+    } catch {
+      return false;
+    }
   }
 
   private async confirmLogout(): Promise<boolean> {
@@ -733,20 +755,20 @@ export class MePage implements OnInit {
     return (await alert.onDidDismiss()).role === 'confirm';
   }
 
-  /** Con entrenamientos sin enviar: seguir (quedan guardados), cancelar o descartarlos. */
-  private async askLogoutWithPending(n: number): Promise<'logout' | 'discard' | 'cancel'> {
+  /** Con entrenamientos sin enviar: enviarlos (principal), descartarlos o cancelar. */
+  private async askLogoutWithPending(n: number): Promise<'send' | 'discard' | 'cancel'> {
     const alert = await this.alerts.create({
       header: 'Cerrar sesión',
-      message: `Tienes ${count(n, 'entrenamiento', 'entrenamientos')} sin enviar. Si cierras sesión quedarán guardados en este teléfono hasta que vuelvas a entrar.`,
+      message: `Tienes ${count(n, 'entrenamiento', 'entrenamientos')} sin enviar.`,
       buttons: [
         { text: 'Cancelar', role: 'cancel' },
-        { text: 'Cerrar sesión', role: 'confirm' },
-        { text: 'Descartarlos y cerrar sesión', role: 'destructive' },
+        { text: 'Descartar y salir', role: 'destructive' },
+        { text: 'Enviar ahora', role: 'confirm' },
       ],
     });
     await alert.present();
     const { role } = await alert.onDidDismiss();
-    return role === 'confirm' ? 'logout' : role === 'destructive' ? 'discard' : 'cancel';
+    return role === 'confirm' ? 'send' : role === 'destructive' ? 'discard' : 'cancel';
   }
 
   private async confirmDiscard(n: number): Promise<boolean> {

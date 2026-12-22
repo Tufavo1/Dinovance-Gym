@@ -59,8 +59,8 @@ reset role;
 do $$
 begin
   -- Los 12 disparadores de la 028 , el de own_gear (030) y los de exercise_one_rm y routine_publications (031) existen con los topes documentados.
-  assert (select count(*) from pg_trigger where tgname like 'quota\_%' and not tgisinternal) = 16,
-    '1a: debían existir 16 disparadores de cuota';
+  assert (select count(*) from pg_trigger where tgname like 'quota\_%' and not tgisinternal) = 17,
+    '1a: debían existir 17 disparadores de cuota';
   assert (select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid
           where t.tgname = 'quota_workout_logs' and p.proname = 'enforce_row_quota') = 1, '1a: quota_workout_logs';
 end;
@@ -169,6 +169,9 @@ do $$
 declare v text;
 begin
   perform pg_temp.u('c3');
+  -- Desde la 034 la base exige el consentimiento de salud para guardar lesiones.
+  insert into public.health_profiles (user_id, consent_health_data) values (pg_temp.uid('c3'), true)
+    on conflict (user_id) do update set consent_health_data = true;
   insert into public.injury_records (body_area, kind) select 'rodilla', 'lesion' from generate_series(1, 200);
   v := pg_temp.intenta($q$insert into public.injury_records (body_area, kind) values ('rodilla', 'lesion')$q$);
   assert v like 'DG010 Llegaste al máximo de 200 lesiones%', format('1m: lesión 201; %s', v);
