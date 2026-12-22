@@ -4,11 +4,8 @@
  * de nuevo.
  */
 
-/**
- * Correo de contacto de la política. PENDIENTE DEL DUEÑO: reemplazar por el correo real antes de publicar (y subir la
- * versión de la política si ya estaba publicada).
- */
-export const CONTACT_EMAIL = '[correo de contacto que completa el dueño]';
+/** Correo de contacto público de la política. */
+export const CONTACT_EMAIL = 'dinovancejr1098@gmail.com';
 
 /** Resumen que se ve primero (5 viñetas). */
 export const PRIVACY_SUMMARY: readonly string[] = [

@@ -1,7 +1,7 @@
 // Revisa la carpeta compilada (www/) antes de publicar: sin mapas de código y sin secretos o cadenas de conexión.
 // Los registros de CI son públicos: solo imprime el nombre del archivo y el tipo de hallazgo, nunca el contenido.
 // Uso: node scripts/check-build.mjs [carpeta]   (por defecto www)
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.argv[2] ?? 'www';
@@ -14,13 +14,18 @@ const PATTERNS = [
 ];
 
 const found = [];
+// Se decide con el tipo que informa readdir (sin comprobar y luego usar) y se ignoran los enlaces simbólicos,
+// para no salir de la carpeta revisada.
 const walk = (dir) => {
-  for (const n of readdirSync(dir)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const n = entry.name;
     const p = join(dir, n);
-    if (statSync(p).isDirectory()) {
+    if (entry.isDirectory()) {
       walk(p);
       continue;
     }
+    if (!entry.isFile()) continue;
     if (/\.map$/.test(n)) found.push(`${p}: mapa de código publicado`);
     if (/\.(js|css|html|json|webmanifest|txt|svg)$/.test(n) || n === '_headers') {
       const text = readFileSync(p, 'utf8');

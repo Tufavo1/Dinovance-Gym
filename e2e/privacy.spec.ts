@@ -217,7 +217,7 @@ test.describe('/privacidad', () => {
       await first.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('details[open]')).toHaveCount(1);
-      await expect(page.getByText('[correo de contacto que completa el dueño]')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'dinovancejr1098@gmail.com' })).toBeVisible();
       for (const d of await details.all()) await d.evaluate((el) => ((el as HTMLDetailsElement).open = true));
       expect(await visiblePage(page).innerText()).not.toMatch(SYMBOLS);
     });

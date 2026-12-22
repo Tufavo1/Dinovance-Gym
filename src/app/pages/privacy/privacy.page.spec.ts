@@ -60,9 +60,10 @@ describe('contenido de la política (fuente: docs/POLITICA-PRIVACIDAD.md)', () =
     expect(doc).toContain(`Versión: ${PRIVACY_POLICY_VERSION}`);
   });
 
-  it('el correo de contacto es el texto del documento, para que el dueño lo complete', () => {
-    expect(CONTACT_EMAIL).toBe('[correo de contacto que completa el dueño]');
+  it('el correo de contacto es real, está en el documento y no quedan marcadores entre corchetes', () => {
+    expect(CONTACT_EMAIL).toMatch(/^[^\s@[\]]+@[^\s@[\]]+\.[a-z]{2,}$/i);
     expect(doc).toContain(CONTACT_EMAIL);
+    expect(doc).not.toMatch(/\[[^\]]*(correo|completa)[^\]]*\]/i);
   });
 });
 
@@ -93,6 +94,9 @@ describe('PrivacyPage', () => {
   it('el correo de contacto aparece tal como el documento', () => {
     const { el } = setup();
     expect(el.textContent).toContain(CONTACT_EMAIL);
+    expect(el.textContent).not.toMatch(/\[[^\]]*\]/);
+    const a = el.querySelector<HTMLAnchorElement>('a.mail')!;
+    expect(a.getAttribute('href')).toBe(`mailto:${CONTACT_EMAIL}`);
   });
 
   it('no muestra los símbolos ; = ≈ ~ → × ≥ ≤', () => {

@@ -8,7 +8,7 @@ import { IonToolbar } from '@ionic/angular/ion-toolbar';
 
 import { AuthService } from '../../core/auth.service';
 import { PRIVACY_POLICY_VERSION } from '../../core/privacy-policy-version';
-import { PRIVACY_SECTIONS, PRIVACY_SUMMARY } from './privacy-content';
+import { CONTACT_EMAIL, PRIVACY_SECTIONS, PRIVACY_SUMMARY } from './privacy-content';
 
 /**
  * Política de privacidad. Pública: se abre con sesión, sin sesión y en modo invitado. Arriba el resumen, siempre
@@ -49,7 +49,13 @@ import { PRIVACY_SECTIONS, PRIVACY_SUMMARY } from './privacy-content';
               <div class="body">
                 @for (b of s.blocks; track $index) {
                   @if (isParagraph(b)) {
-                    <p>{{ b.p }}</p>
+                    <p>
+                      {{ before(b.p) }}
+                      @if (hasEmail(b.p)) {
+                        <a class="mail" [href]="mailto">{{ email }}</a>
+                      }
+                      {{ after(b.p) }}
+                    </p>
                   } @else {
                     <ul>
                       @for (i of b.items; track $index) {
@@ -116,6 +122,18 @@ import { PRIVACY_SECTIONS, PRIVACY_SUMMARY } from './privacy-content';
     .body {
       padding: 0 var(--pz-space-4) var(--pz-space-3);
     }
+    .mail {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--pz-target);
+      color: var(--pz-accent-text);
+      text-decoration: underline;
+      overflow-wrap: anywhere;
+    }
+    .mail:focus-visible {
+      outline: 3px solid var(--pz-accent-text);
+      outline-offset: 2px;
+    }
     .body p {
       margin: 0 0 var(--pz-space-2);
       overflow-wrap: anywhere;
@@ -128,6 +146,19 @@ export class PrivacyPage {
   readonly version = PRIVACY_POLICY_VERSION;
   readonly summary = PRIVACY_SUMMARY;
   readonly sections = PRIVACY_SECTIONS;
+  readonly email = CONTACT_EMAIL;
+  readonly mailto = `mailto:${CONTACT_EMAIL}`;
+
+  /** Texto antes y después del correo en un párrafo (el correo se dibuja como enlace). */
+  hasEmail(p: string): boolean {
+    return p.includes(CONTACT_EMAIL);
+  }
+  before(p: string): string {
+    return p.split(CONTACT_EMAIL)[0];
+  }
+  after(p: string): string {
+    return p.split(CONTACT_EMAIL)[1] ?? '';
+  }
 
   /** Con sesión se vuelve a "Tú"; sin sesión (invitado), a su "Tú". */
   readonly backHref = computed(() => (this.auth.session() ? '/tu' : '/invitado/tu'));

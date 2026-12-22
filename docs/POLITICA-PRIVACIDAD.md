@@ -17,7 +17,7 @@ Versión: 2026-12-21
 ## Detalle (plegado)
 
 ### Quién es responsable
-Dinovance, responsable de la app Avanza. Contacto: [correo de contacto que completa el dueño].
+Dinovance, responsable de la app Avanza. Contacto: dinovancejr1098@gmail.com.
 
 ### Qué datos guardamos
 - **Cuenta**: correo y contraseña protegida. Nunca vemos tu contraseña.

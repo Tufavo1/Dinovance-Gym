@@ -117,6 +117,15 @@ describe('cadena de suministro (VULN-007, VULN-008, VULN-012)', () => {
       expect(ci).toContain('scripts/check-csp.mjs');
     });
 
+    it('check-build recorre sin stat→read (carrera de archivos) y no sigue enlaces simbólicos', () => {
+      const s = file('scripts/check-build.mjs');
+      expect(s).not.toContain('statSync');
+      expect(s).toContain('withFileTypes');
+      expect(s).toContain('isSymbolicLink()');
+      expect(s).toContain('isDirectory()');
+      expect(s).toContain('isFile()');
+    });
+
     it('Dependabot agrupa Capacitor y las acciones', () => {
       const d = file('.github/dependabot.yml');
       expect(d).toMatch(/capacitor:/);
