@@ -11,6 +11,12 @@
 #
 # Uso:  scripts/test-db.sh            (requiere `npm run db:start`)
 #       MIGRATIONS_BASE=012 scripts/test-db.sh   (migraciones que ya trae la base copiada)
+#       TEST_DB_BOOTSTRAP=1 scripts/test-db.sh   (CI: base Supabase recién creada, ver abajo)
+#
+# TEST_DB_BOOTSTRAP=1: si la base `postgres` del contenedor no tiene public.health_profiles (está
+# vacía de nuestro esquema), carga primero supabase/tests/base/000_base_012.sql (esquema en la 012 +
+# catálogo público, sin datos personales). Si ya tiene el esquema (la base local del dueño) no hace
+# nada. Solo usar en CI o en un stack desechable: escribe en `postgres`.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -92,6 +98,19 @@ run_tests() {
     run_step "$tag $(basename "$t")" -At < "$t" && grep -v '^NOTICE' <<< "$LAST_OUT" | tail -1 | sed 's/^/        /'
   done
 }
+
+# Base vacía (CI): construir el estado de la migración 012 una sola vez.
+if [[ "${TEST_DB_BOOTSTRAP:-}" == "1" ]]; then
+  has="$(psqlc -d postgres -At -c "select to_regclass('public.health_profiles') is not null")" || exit 1
+  if [[ "$has" == "f" ]]; then
+    echo "0/5 Base vacía: cargando el estado base de la migración 012…"
+    if ! out="$(psqlc -d postgres -o /dev/null < "$ROOT/supabase/tests/base/000_base_012.sql" 2>&1)"; then
+      echo "No se pudo cargar la base de la 012:" >&2; echo "$out" >&2; exit 1
+    fi
+  else
+    echo "   (TEST_DB_BOOTSTRAP: la base ya tiene el esquema; no se carga nada)"
+  fi
+fi
 
 echo "0/5 Reglas de seguridad: el SQL debe coincidir con contraindications.ts…"
 node "$ROOT/scripts/build-safety-sql.mjs" --check >/dev/null 2>&1 || { echo "   FALLA  020_safety_validation.sql desactualizado" >&2; FAILED+=("safety --check"); }

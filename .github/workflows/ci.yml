@@ -167,6 +167,8 @@ jobs:
         run: supabase start -x studio,mailpit,imgproxy,edge-runtime,logflare,vector,postgres-meta,supavisor,realtime > /dev/null
 
       - name: Migraciones, reversas y pruebas SQL
+        env:
+          TEST_DB_BOOTSTRAP: "1"
         run: scripts/test-db.sh
 
   seguridad:
